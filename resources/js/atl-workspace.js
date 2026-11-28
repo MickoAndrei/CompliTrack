@@ -1,5 +1,6 @@
 import { auditStatusLabel } from './audit-status';
 import { onDocumentReady } from './dom-ready';
+import { cycleParams, watchAuditCycle, cycleLoaded } from './audit-cycle';
 
 document.addEventListener('alpine:init', () => {
     Alpine.data('atlWorkspace', () => ({
@@ -7,19 +8,50 @@ document.addEventListener('alpine:init', () => {
         get meta() { return { total: this.data?.assignmentTotal || 0, lastPage: this.data?.assignmentPages || 1 }; },
         get attentionPages() { return Math.max(1, Math.ceil((this.data?.attention.length || 0) / this.attentionPerPage)); },
         get visibleAttention() { return (this.data?.attention || []).slice((this.attentionPage - 1) * this.attentionPerPage, this.attentionPage * this.attentionPerPage); },
-        init() { this.load(); },
+        get assignmentSegments() {
+            const counts = this.data?.assignmentStatusCounts || {};
+            return [ ['draft','Draft','#94a3b8'], ['ready','In Progress','#2563eb'],
+                ['submitted','Awaiting Review','#7c3aed'], ['returned','Returned','#d97706'],
+                ['accepted','Completed','#16a34a'], ['other','Other','#64748b'] ]
+                .map(([key,label,color]) => ({key,label,color,count:Number(counts[key] || 0)}))
+                .filter(segment => segment.key !== 'other' || segment.count > 0);
+        },
+        get completionRate() {
+            const total = this.data?.assignmentTotal || 0;
+            return total ? `${(100 * (this.data?.assignmentStatusCounts?.accepted || 0) / total).toFixed(1)}%` : '—';
+        },
+        get ncoSegments() {
+            const counts = this.data?.ncoOverview?.counts || {};
+            return [['N','Non-Conformance','#dc2626'], ['C','Compliant','#16a34a'], ['O','Observation','#d97706']]
+                .map(([key,label,color]) => ({key,label,color,count:Number(counts[key] || 0)}));
+        },
+        get ncoGradient() {
+            const total = this.data?.ncoOverview?.total || 0;
+            if (!total) return '#e2e8f0';
+            let offset = 0;
+            const stops = this.ncoSegments.filter(segment => segment.count > 0).map(segment => {
+                const start = offset; offset += segment.count / total * 100;
+                return `${segment.color} ${start}% ${Math.min(100, offset)}%`;
+            });
+            return `conic-gradient(${stops.join(', ')})`;
+        },
+        init() { watchAuditCycle(this, () => { this.page = 1; this.attentionPage = 1; return this.load(); }); },
+        destroy() { this.controller?.abort(); },
         label(value) { return auditStatusLabel(value); },
         async load(page = this.page) {
-            if (this.requesting) return;
-            this.requesting = true; this.loading = true; this.error = '';
+            const number = this.requestNumber = (this.requestNumber || 0) + 1;
+            this.controller?.abort(); this.controller = new AbortController();
+            this.requesting = true; this.loading = true; this.error = ''; this.data = null;
             try {
-                const response = await window.axios.get('/api/v1/admin/workspace', { params: { page, perPage: this.perPage } });
+                const response = await window.axios.get('/api/v1/admin/workspace', { params: { page, perPage: this.perPage, ...cycleParams() }, signal: this.controller.signal });
+                if (number !== this.requestNumber) return;
                 this.data = response.data.data;
+                cycleLoaded(this.data.auditRecordCount);
                 this.page = this.data.assignmentPage || page;
                 this.attentionPage = Math.min(this.attentionPage, this.attentionPages);
                 this.$nextTick(() => window.renderIcons?.());
-            } catch (error) { this.error = error.response?.data?.message || 'Unable to load your ATL workspace. Reload the page to retry.'; }
-            finally { this.loading = false; this.requesting = false; }
+            } catch (error) { if (number === this.requestNumber && error.code !== 'ERR_CANCELED') this.error = error.response?.data?.message || 'Unable to load audit cycle information. Please try again.'; }
+            finally { if (number === this.requestNumber) { this.loading = false; this.requesting = false; } }
         },
     }));
 });

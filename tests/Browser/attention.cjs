@@ -16,6 +16,11 @@ const resetNotices = () => {
     notices[0].isRead = false; notices[1].isRead = false; notices[2].isRead = true;
     notices.forEach(row => { row.isCleared = false; });
 };
+Object.assign(notices[2], {
+    type: 'admin_broadcast', category: 'Announcement', title: 'Engineering review',
+    announcement: { sender: 'Review coordinator', department: 'Engineering', priority: 'High',
+        details: { who: 'Active auditors', what: 'Review records', when: 'No specific schedule', where: 'CompliTrack Portal', how: 'Upload evidence' } },
+});
 const logs = [{ _id: '444444444444444444444444', action: 'Document uploaded', userName: 'Department Head', userId: '555555555555555555555555', entityType: 'archive_document', entityId: '666666666666666666666666', category: 'documents', outcome: 'success', createdAt: '2026-11-08T15:12:00Z', ipAddress: '127.0.0.1', method: 'POST', route: 'api/v1/archives/upload' }];
 const departmentRows = [{ _id: '777777777777777777777777', departmentName: 'Engineering Department', departmentCode: 'CET-ENG', collegeName: 'CET', campusName: 'Claveria', isActive: true }, { _id: '888888888888888888888888', departmentName: 'Technology Department', departmentCode: 'CET-TECH', collegeName: 'CET', campusName: 'Claveria', isActive: false }];
 const userRows = [{ _id: '999999999999999999999999', fullName: 'Test Auditor', email: 'auditor@example.test', userCode: 'AUD-001', roleId: 2, isActive: true, assignedDepartmentIds: [], organizationalUnits: [], organizationalColleges: [] }, { _id: 'aaaaaaaaaaaaaaaaaaaaaaaa', fullName: 'Test Auditee', email: 'auditee@example.test', userCode: 'ATE-001', roleId: 3, isActive: false, assignedDepartmentIds: [], organizationalUnits: [], organizationalColleges: [] }];
@@ -27,6 +32,19 @@ const json = (response, value, status = 200) => { response.writeHead(status, { '
 const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost');
     if (url.pathname.startsWith('/api/')) requests.push({ path: url.pathname, method: request.method, params: Object.fromEntries(url.searchParams) });
+    if (url.pathname === '/api/v1/notifications/broadcast' && request.method === 'POST') {
+        let body = '';
+        for await (const chunk of request) body += chunk;
+        const payload = JSON.parse(body);
+        assert.equal(payload.title, 'Audit review');
+        assert.deepEqual(payload.recipientIds, [userRows[0]._id]);
+        return json(response, { message: 'Broadcast notification sent successfully.' }, 201);
+    }
+    if (url.pathname === '/api/v1/notifications/broadcast-options') return json(response, {
+        departments: [{ id: departmentRows[0]._id, name: departmentRows[0].departmentName }],
+        allDepartments: true,
+        users: [{ id: userRows[0]._id, name: userRows[0].fullName, departmentId: departmentRows[0]._id, role: 2 }],
+    });
     if (url.pathname === '/api/v1/notifications' && request.method === 'GET') {
         if (notificationDelay) await pause(notificationDelay);
         if (failNotifications) return json(response, { message: 'Notifications are temporarily unavailable.' }, 503);
@@ -70,7 +88,7 @@ const server = http.createServer(async (request, response) => {
 (async () => {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     origin = `http://127.0.0.1:${server.address().port}`;
-    const profile = fs.mkdtempSync(path.join(directory, 'edge-'));
+    const { profile, remove } = require('./temporary-edge-profile.cjs')(directory);
     const browser = spawn('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', ['--headless', '--disable-gpu', '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { windowsHide: true, stdio: 'ignore' });
     let socket;
     try {
@@ -113,11 +131,49 @@ const server = http.createServer(async (request, response) => {
                 const state = await evaluate(`({ count: document.querySelectorAll('.notification-item').length, overflow: document.documentElement.scrollWidth > innerWidth, text: document.querySelector('.notification-inbox').textContent, table: !!document.querySelector('.notification-inbox table') })`);
                 assert.equal(state.count, 3); assert.equal(state.overflow, false, `Inbox role ${role}, ${width}px fits`); assert.equal(state.table, false);
                 assert.ok(state.text.includes('Evidence uploaded'));
-                if (role === 0) {
+                await waitFor("document.querySelector('.notification-item .broadcast-card')?.innerText.includes('Upload evidence')");
+                if (role <= 1) {
                     await evaluate('document.querySelector(".broadcast-trigger").click()');
-                    await waitFor('document.querySelector(".broadcast-is-open") && document.querySelectorAll(".broadcast-body select option").length>1');
+                    await waitFor('document.querySelector(".broadcast-is-open") && document.querySelector(".broadcast-body option[value=\'777777777777777777777777\']")');
                     assert.equal(await evaluate(`(()=>{const form=document.querySelector('.attention-broadcast'),box=form.getBoundingClientRect();return box.left>=0&&box.right<=innerWidth&&box.top>=0&&box.bottom<=innerHeight&&getComputedStyle(form.querySelector('header')).backgroundColor==='rgb(0, 32, 91)'&&getComputedStyle(form.querySelector('.is-primary')).backgroundColor==='rgb(255, 199, 44)'&&getComputedStyle(form.querySelector('.broadcast-body')).overflowY==='auto'&&getComputedStyle(document.body).overflowY==='hidden';})()`), true, 'Broadcast matches Create User styling and fits the viewport');
+                    assert.equal(await evaluate('document.querySelector(".attention-broadcast [type=submit]").disabled'), true);
+                    assert.equal(await evaluate(`(() => {
+                        const form = document.querySelector('.attention-broadcast');
+                        const body = form.querySelector('.broadcast-body');
+                        const footer = form.querySelector('footer');
+                        const footerTop = footer.getBoundingClientRect().top;
+                        body.scrollTop = body.scrollHeight;
+                        const preview = form.querySelector('.broadcast-preview').getBoundingClientRect();
+                        const fits = body.scrollTop > 0 && preview.bottom <= footerTop + 1
+                            && footer.getBoundingClientRect().top === footerTop;
+                        body.scrollTop = 0;
+                        return fits;
+                    })()`), true, 'The entire preview scrolls into view above the stationary footer');
+                    await evaluate(`(() => {
+                        const form = document.querySelector('.attention-broadcast');
+                        const fill = (field, value) => {
+                            const node = form.querySelector('[x-model="broadcastForm.' + field + '"]');
+                            node.value = value;
+                            node.dispatchEvent(new Event(node.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+                        };
+                        fill('title', 'Audit review'); fill('departmentId', '777777777777777777777777');
+                        fill('what', 'Review evidence'); fill('how', 'Upload records');
+                        fill('who', 'Unknown Recipient');
+                    })()`);
+                    await waitFor("document.querySelector('.attention-broadcast [type=submit]').disabled");
+                    await evaluate(`(() => {
+                        const input = document.querySelector('input[aria-labelledby="broadcast-who"]');
+                        input.value = 'Test Auditor';
+                        input.dispatchEvent(new Event('input', { bubbles: true }));
+                    })()`);
+                    await waitFor("!document.querySelector('.attention-broadcast [type=submit]').disabled && document.querySelector('.broadcast-preview').innerText.includes('Upload records')");
                     await evaluate('document.querySelector(".broadcast-close").click()');
+                    await waitFor('document.querySelector(".broadcast-confirmation[open]")?.innerText.includes("Discard announcement?")');
+                    await evaluate('document.querySelector(".broadcast-confirmation button").click()');
+                    assert.equal(await evaluate('document.querySelector(".broadcast-dialog").open'), true);
+                    await evaluate('document.querySelector(".attention-broadcast [type=submit]").click()');
+                    await waitFor('document.querySelector(".broadcast-confirmation[open]")?.innerText.includes("Engineering Department") && document.querySelector(".broadcast-confirmation").innerText.includes("1 eligible recipient")');
+                    await evaluate('document.querySelector(".broadcast-confirmation .is-primary").click()');
                     await waitFor('!document.querySelector(".broadcast-is-open")');
                 }
                 const header = await evaluate(`(() => {
@@ -227,5 +283,11 @@ const server = http.createServer(async (request, response) => {
         assert.deepEqual(exceptions, [], 'No browser JavaScript errors');
         console.log('Passed: notification inboxes, Activity Logs and both role Users/Departments pages at 1440/390/320px; live cards, responsive tables, read-only Admin directories, inbox actions and log details.');
         await send('Browser.close');
-    } finally { socket?.close(); browser.kill(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+    } finally {
+        socket?.close();
+        browser.kill();
+        server.closeAllConnections();
+        await new Promise(resolve => server.close(resolve));
+        await remove();
+    }
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -9,13 +9,14 @@ class SuperAdminDashboard
 {
     public function __construct(private RoleScopeService $scopes, private QmsArchiveAccess $archives) {}
 
-    public function summary(User $actor): array
+    public function summary(User $actor, ?DashboardCycle $cycle = null): array
     {
         abort_unless((int) $actor->roleId === 0 && $actor->isActive, 403);
         $departments = Department::where('collegeName', 'CET')->where('unitType', 'academic_department')
             ->where('ownershipVerified', true)
             ->orderBy('departmentName')->get();
-        $completed = Audit::where('status', 'accepted')->get(['departmentId', 'items']);
+        $auditQuery = $cycle ? $cycle->audits(Audit::query()) : Audit::query();
+        $completed = (clone $auditQuery)->where('status', 'accepted')->get(['departmentId', 'items']);
         $comparison = $departments->map(function ($department) use ($completed) {
             $counts = ['N' => 0, 'C' => 0, 'O' => 0];
             $audits = $completed->filter(fn ($audit) => (string) $audit->departmentId === (string) $department->getKey());
@@ -33,6 +34,7 @@ class SuperAdminDashboard
         })->values();
 
         $checks = $this->scopes->checks($actor);
+        if ($cycle) $cycle->checks($checks);
         $cars = (clone $checks)->where('result', 'non_compliant')->whereIn('correctiveStatus', \App\Support\CarStatus::storedValues(['open', 'in_progress', 'awaiting_verification', 'returned_for_revision']));
         $attention = (clone $cars)->get(['checkCode', 'departmentId', 'auditeeId', 'correctiveStatus', 'dueDate', 'createdAt', 'sourceAuditId']);
         $names = Department::get(['departmentName'])->mapWithKeys(fn ($unit) => [(string) $unit->getKey() => $unit->departmentName]);
@@ -50,11 +52,12 @@ class SuperAdminDashboard
                 ?: strcmp($a['reference'], $b['reference']);
         })->take(6)->values();
         $archiveQuery = $this->archives->summaryDocuments($actor);
+        if ($cycle) $cycle->documents($archiveQuery);
         $archiveBytes = (int) (clone $archiveQuery)->where(fn ($query) => $query->where('recordType', 'file')->orWhereNull('recordType'))->sum('fileSize');
-        $recent = Audit::orderBy('updatedAt', 'desc')->limit(6)->get(['auditCode', 'departmentId', 'status', 'updatedAt', 'createdAt']);
+        $recent = (clone $auditQuery)->orderBy('updatedAt', 'desc')->limit(6)->get(['auditCode', 'departmentId', 'status', 'updatedAt', 'createdAt']);
         return [
             'stats' => ['totalUsers' => $this->scopes->users($actor)->count(), 'cetDepartments' => $departments->count(),
-                'activeAudits' => Audit::whereIn('status', ['draft', 'ready', 'submitted', 'returned'])->count(),
+                'activeAudits' => (clone $auditQuery)->whereIn('status', ['draft', 'ready', 'submitted', 'returned'])->count(),
                 'openCars' => (clone $cars)->count(), 'archivedDocuments' => (clone $archiveQuery)->count(),
                 'archiveStorageBytes' => $archiveBytes],
             'departmentCompliance' => $comparison,
@@ -68,6 +71,8 @@ class SuperAdminDashboard
                     ->whereIn('correctiveStatus', \App\Support\CarStatus::storedValues(['open', 'in_progress', 'closed']))->count()],
             'userGrowth' => $this->userGrowth($actor),
             'generatedAt' => now()->toIso8601String(),
+            'cycle' => $cycle?->metadata(),
+            'auditRecordCount' => (clone $auditQuery)->count() + (clone $checks)->count() + (clone $archiveQuery)->count(),
         ];
     }
 

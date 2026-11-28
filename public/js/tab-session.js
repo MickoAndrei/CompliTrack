@@ -116,6 +116,46 @@
     }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['href', 'action'] });
     document.addEventListener('submit', event => scopeElement(event.target), true);
 
+    // A page can outlive its session, or another request can rotate its token.
+    // Refresh the token in this tab's session before submitting logout; the
+    // logout POST still goes through the normal CSRF middleware.
+    document.addEventListener('submit', async event => {
+        const form = event.target;
+        if (!(form instanceof HTMLFormElement) || !form.matches('[data-session-logout]')) return;
+        event.preventDefault();
+        if (form.dataset.logoutPending === 'true') return;
+        form.dataset.logoutPending = 'true';
+        const button = form.querySelector('button[type="submit"]');
+        if (button) button.disabled = true;
+        let message = form.querySelector('[data-logout-error]');
+        if (message) message.remove();
+        try {
+            const response = await fetch(window.tabUrl('/session/logout-token'), {
+                credentials: 'same-origin',
+                headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                cache: 'no-store',
+            });
+            if (response.status === 401 || response.status === 419) {
+                location.assign(window.tabUrl('/login'));
+                return;
+            }
+            if (!response.ok) throw new Error('Unable to refresh the session');
+            const data = await response.json();
+            const token = form.querySelector('input[name="_token"]');
+            if (!token || typeof data.token !== 'string' || !data.token) throw new Error('Missing session token');
+            token.value = data.token;
+            HTMLFormElement.prototype.submit.call(form);
+        } catch {
+            message = document.createElement('p');
+            message.dataset.logoutError = '';
+            message.setAttribute('role', 'alert');
+            message.textContent = 'Unable to sign out. Check your connection and try again.';
+            form.append(message);
+            delete form.dataset.logoutPending;
+            if (button) button.disabled = false;
+        }
+    });
+
     // Fetch is also used by server-rendered dialogs and HTML partials.
     const originalFetch = window.fetch.bind(window);
     window.fetch = (input, options) => {

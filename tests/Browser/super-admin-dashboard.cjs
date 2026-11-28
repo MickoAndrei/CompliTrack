@@ -52,12 +52,13 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
             window.clearInterval=id=>{window.clearedIntervals.push(id);nativeClear(id);};
             Object.defineProperty(window,'axios',{configurable:true,get(){return this.fixtureAxios},set(client){
                 client.defaults.adapter=async config=>{
-                    window.calls.push({url:config.url,method:config.method});let body={};
+                    window.calls.push({url:config.url,method:config.method,cycle:config.params?.auditCycleId});let body={};
                     if(config.url==='/api/v1/system/dashboard'&&window.holdDashboard)await new Promise(resolve=>window.pendingDashboard.push(resolve));
                     if(config.url.endsWith('/dashboard/health')&&window.holdHealth)await new Promise(resolve=>window.pendingHealth.push(resolve));
                     if(config.url.includes('/departments')&&window.holdDepartmentRecords)await new Promise(resolve=>window.pendingDepartmentRecords.push(resolve));
                     if((config.url.endsWith('/tree')||config.url.endsWith('/organization'))&&window.holdOrganization)await new Promise(resolve=>window.pendingOrganization.push(resolve));
-                    if(config.url==='/api/v1/system/dashboard'){if(window.failDashboard)throw Error('Fixture outage');body={data:structuredClone(data)};}
+                    if(config.url==='/api/v1/audit-cycles')body=window.cycleFixture ?? {cycles:[{id:id(1),name:'Current audit',status:'active'}],allowAll:true,defaultId:id(1)};
+                    else if(config.url==='/api/v1/system/dashboard'){if(window.failDashboard)throw Error('Fixture outage');body={data:structuredClone(data)};}
                     else if(config.url.endsWith('/dashboard/health'))body={data:{laravel:'ok',mongodb:'ok',realtime:window.healthOk?'ok':'unavailable',checkedAt:'2026-11-09T01:00:00Z',components:[{name:'Laravel',status:'Operational'},{name:'Node.js Service',status:window.healthOk?'Operational':'Unavailable'},{name:'MongoDB Cluster',status:'Operational'},{name:'FCM Push Service',status:window.healthOk?'Not Configured':'Unknown'}]}};
                     else if(config.url.endsWith('/tree'))body={campus:'USTP Claveria Campus',colleges:[{_id:id(1),name:'College of Engineering and Technology',code:'CET'}],units,categories:[],total:0,canManageOrganization:true};
                     else if(config.url.endsWith('/organization'))body={users:[{_id:id(90),name:'Department Head account',email:'browser@example.test',roleId:3,departmentId:id(10),responsibility:'department_head',unitIds:[id(10)],collegeIds:[]}],responsibilities:['department_head','college_dean','college_secretary','faculty_staff']};
@@ -80,6 +81,21 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
             await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
             await send('Page.navigate', { url: pathToFileURL(path.join(directory, 'dashboard.html')).href });
             await waitFor('window.pendingDashboard?.length===1 && window.pendingHealth?.length===1');
+            if (width === 1440) {
+                await evaluate('document.querySelector(".audit-cycle-trigger").click()');
+                await waitFor('document.querySelector("#audit-cycle-opt-all")?.getClientRects().length > 0');
+                await evaluate('document.querySelector("#audit-cycle-opt-all").click()');
+                await waitFor('window.calls.some(call => call.url === "/api/v1/system/dashboard" && call.cycle === "all")');
+                assert.equal(await evaluate('document.querySelector("#audit-cycle-trigger-text").textContent'), 'All Audit Cycles');
+                await evaluate('window.cycleFixture = {}; Alpine.store("auditCycleContext").fetchAuditCycles()');
+                await waitFor('document.querySelector(".audit-cycle-error").getClientRects().length > 0');
+                await evaluate('window.cycleFixture = {cycles: [], allowAll: false, defaultId: "none"}; document.querySelector(".audit-cycle-error button").click()');
+                await waitFor('document.querySelector("#audit-cycle-trigger-text").textContent === "No assigned audit cycles"');
+                assert.equal(await evaluate('document.querySelector(".audit-cycle-trigger").disabled'), true);
+                await evaluate('delete window.cycleFixture; Alpine.store("auditCycleContext").fetchAuditCycles()');
+                await waitFor('document.querySelector("#audit-cycle-trigger-text").textContent === "Current audit"');
+                console.log('PASS audit cycle selection, dashboard filtering, error recovery and empty state');
+            }
             await waitFor('document.querySelector(".sa-skeleton-comparison").getClientRects().length>0');
             assert.equal(await evaluate('[...document.querySelectorAll(".sa-skeleton-value")].filter(el=>el.getClientRects().length).length'), 6, 'Every metric has a loading skeleton');
             assert.equal(await evaluate('document.querySelectorAll(".sa-skeleton-comparison .sa-skeleton-row").length'), 5);

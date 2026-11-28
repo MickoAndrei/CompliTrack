@@ -1,0 +1,26 @@
+﻿/* Apply the stored preference before styles and page content are painted. */
+(() => {
+    const key = 'complitrack.appearance';
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const valid = value => ['light', 'dark', 'system'].includes(value) ? value : 'system';
+    let preference;
+    try { preference = valid(localStorage.getItem(key)); } catch { preference = 'system'; }
+    const apply = () => {
+        document.documentElement.dataset.theme = preference === 'system' ? (media.matches ? 'dark' : 'light') : preference;
+        document.documentElement.dataset.appearance = preference;
+        document.querySelectorAll('button[data-appearance]').forEach(button => {
+            button.setAttribute('aria-pressed', String(button.dataset.appearance === preference));
+        });
+    };
+    apply();
+    document.addEventListener('DOMContentLoaded', apply);
+    document.addEventListener('click', event => {
+        const button = event.target.closest?.('button[data-appearance]');
+        if (!button) return;
+        preference = valid(button.dataset.appearance);
+        try { localStorage.setItem(key, preference); } catch { /* The current page can still change appearance. */ }
+        apply();
+    });
+    media.addEventListener('change', () => { if (preference === 'system') apply(); });
+    window.addEventListener('storage', event => { if (event.key === key) { preference = valid(event.newValue); apply(); } });
+})();

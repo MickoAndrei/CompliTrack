@@ -9,6 +9,7 @@ const collections = [
   "compliance_checks",
   "audits",
   "archive_documents",
+  "audit_plans",
   "notifications",
   "audit_logs",
   "counters",
@@ -36,6 +37,16 @@ database.archive_documents.createIndex({ fileCode: 1 }, { unique: true, name: "a
 database.archive_documents.createIndex({ departmentId: 1, uploadedByUserId: 1 }, { name: "archives_department_uploader" });
 database.archive_documents.createIndex({ checksum: 1 }, { name: "archives_checksum" });
 database.archive_documents.createIndex({ referenceStandard: 1, createdAt: -1 }, { name: "archives_standard_created" });
+database.audit_plans.createIndex(
+  { iqaNoNormalized: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { iqaNoNormalized: { $type: "string", $gt: "" } },
+    name: "audit_plans_iqa_no_unique",
+  }
+);
+database.audit_plans.createIndex({ status: 1, updatedAt: -1 }, { name: "audit_plans_status_updated" });
+database.audit_plans.createIndex({ createdBy: 1, createdAt: -1 }, { name: "audit_plans_created_by" });
 database.compliance_checks.createIndex({ checkCode: 1 }, { unique: true, name: "checks_code_unique" });
 database.audits.createIndex({ auditCode: 1 }, { unique: true, name: "audits_code_unique" });
 database.audits.createIndex({ assignmentKey: 1 }, { unique: true, sparse: true, name: "audits_assignment_key_unique" });

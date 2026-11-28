@@ -32,7 +32,7 @@ class PasswordResetService
         }
     }
 
-    public function send(User $user, ?string $watch = null): void
+    public function send(User $user, ?string $watch = null, bool $accountSetup = false): void
     {
         $token = Str::random(64);
         PasswordResetToken::updateOrCreate(
@@ -51,6 +51,6 @@ class PasswordResetService
         ], false);
 
         Notification::route('mail', $user->email)
-            ->notify(new PasswordResetLink($resetUrl));
+            ->notify(new PasswordResetLink($resetUrl, $user->fullName, $accountSetup));
     }
 }

@@ -138,9 +138,23 @@ body {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  position: relative;
+  width: 42px;
+  height: 42px;
+  overflow: hidden;
 }
 
-.brand-logo-img,
+.logo-badge-wrapper .brand-logo-img {
+  position: absolute;
+  width: 344%;
+  max-width: none;
+  height: auto;
+  left: -16%;
+  top: -40%;
+  display: block;
+  transition: transform 0.25s ease;
+}
+
 .crest-icon {
   height: 42px;
   width: 42px;
@@ -150,7 +164,6 @@ body {
   transition: transform 0.25s ease;
 }
 
-.brand-logo:hover .brand-logo-img,
 .brand-logo:hover .crest-icon {
   transform: scale(1.06);
 }

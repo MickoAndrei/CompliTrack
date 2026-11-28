@@ -30,11 +30,16 @@
 Homestead.json
 Homestead.yaml
 Thumbs.db
+[Dd]esktop.ini
+/.tmp.driveupload/
+/.tmp.drivedownload/
 settings.local.json
 /.scheduler.pid
 /.laravel.pid
 /.realtime.pid
 /.vite.pid
+/.adb-home/
+/logs/
 /complitrack_web_temp/
 /dataset_files/mock_academic_directory_400.xlsx
 /old_complitrack/

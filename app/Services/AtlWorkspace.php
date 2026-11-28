@@ -27,10 +27,11 @@ class AtlWorkspace
             ->whereIn('correctiveStatus', \App\Support\CarStatus::storedValues(['open', 'in_progress', 'awaiting_verification', 'returned_for_revision', 'closed']));
     }
 
-    public function dashboard(User $actor, int $page = 1, int $perPage = 5): array
+    public function dashboard(User $actor, int $page = 1, int $perPage = 5, ?DashboardCycle $cycle = null): array
     {
         $this->authorize($actor);
         $query = $this->audits($actor);
+        if ($cycle) $cycle->audits($query);
         $audits = (clone $query)->get(['auditCode', 'title', 'departmentId', 'departmentName', 'auditorId', 'schedule', 'status', 'items', 'updatedAt']);
         $departments = $this->scopes->departments($actor)->where('unitType', 'academic_department')->where('ownershipVerified', true)
             ->orderBy('departmentName')->get();
@@ -43,7 +44,9 @@ class AtlWorkspace
             'auditor' => $people[(string) $audit->auditorId] ?? 'Account unavailable', 'status' => $audit->status,
             'schedule' => $audit->schedule, 'progress' => AuditChecklist::progress($audit->items ?? []),
         ])->values();
-        $cars = $this->cars($actor)->get(['checkCode', 'departmentId', 'correctiveStatus', 'dueDate']);
+        $carQuery = $this->cars($actor);
+        if ($cycle) $cycle->checks($carQuery);
+        $cars = $carQuery->get(['checkCode', 'departmentId', 'correctiveStatus', 'dueDate']);
         $openCars = $cars->whereIn('correctiveStatus', ['open', 'in_progress', 'awaiting_verification', 'returned_for_revision']);
         $overdue = $openCars->filter(fn ($car) => $this->isOverdue($car));
         $attention = $assignments->whereIn('status', ['submitted', 'returned'])->sortBy(fn ($a) => $a['status'] === 'submitted' ? 0 : 1)
@@ -64,16 +67,35 @@ class AtlWorkspace
             return ['id' => (string) $department->getKey(), 'name' => $department->departmentName, 'counts' => $counts,
                 'completedAudits' => $completed->count(), 'percentage' => $applicable ? round(100 * $counts['C'] / $applicable, 1) : null];
         })->values();
+        // Count current accepted checklist items across every scoped audit, including offices.
+        $nco = ['N' => 0, 'C' => 0, 'O' => 0];
+        foreach ($audits->where('status', 'accepted') as $audit) {
+            foreach ($audit->items ?? [] as $item) {
+                if (isset($nco[$item['result'] ?? ''])) { $nco[$item['result']]++; }
+            }
+        }
+        $statusCounts = array_fill_keys(['draft', 'ready', 'submitted', 'returned', 'accepted', 'other'], 0);
+        foreach ($audits as $audit) {
+            $status = $audit->status ?? '';
+            $statusCounts[array_key_exists($status, $statusCounts) ? $status : 'other']++;
+        }
+        $applicable = $nco['C'] + $nco['N'];
         $perPage = in_array($perPage, [5, 10, 20, 50, 100], true) ? $perPage : 5;
         $pages = max(1, (int) ceil($assignments->count() / $perPage));
         $page = max(1, min($page, $pages));
         return ['stats' => ['activeAudits' => $audits->whereIn('status', ['draft', 'ready', 'submitted', 'returned'])->count(),
             'pendingReviews' => $audits->where('status', 'submitted')->count(), 'openCars' => $openCars->count(), 'overdueCars' => $overdue->count()],
-            'people' => ['auditors' => $this->scopes->users($actor)->where('roleId', 2)->where('isActive', true)->count(),
-                'auditees' => $this->scopes->users($actor)->where('roleId', 3)->where('isActive', true)->count()],
+            'people' => ['auditors' => $this->scopes->users($actor)->where('roleId', 2)->where('isActive', true)
+                    ->when($cycle, fn ($q) => $q->whereIn('_id', app(AuditCycleCatalog::class)->ids($audits->pluck('auditorId'))))->count(),
+                'auditees' => $this->scopes->users($actor)->where('roleId', 3)->where('isActive', true)
+                    ->when($cycle, fn ($q) => $q->whereIn('departmentId', app(AuditCycleCatalog::class)->ids($audits->pluck('departmentId'))))->count()],
             'attention' => $attention, 'assignments' => $assignments->slice(($page - 1) * $perPage, $perPage)->values(),
             'assignmentPages' => $pages, 'assignmentPage' => $page, 'assignmentTotal' => $assignments->count(),
             'assignmentPerPage' => $perPage, 'departmentCompliance' => $comparison,
+            'assignmentStatusCounts' => $statusCounts,
+            'ncoOverview' => ['counts' => $nco, 'total' => array_sum($nco),
+                'percentage' => $applicable ? round(100 * $nco['C'] / $applicable, 1) : null],
+            'cycle' => $cycle?->metadata(), 'auditRecordCount' => $audits->count() + $cars->count(),
             'generatedAt' => now()->toIso8601String()];
     }
 

@@ -240,6 +240,30 @@
                     </label>
                     <label x-show="userForm.roleId === 3" class="user-modal-wide-field">Office name<input x-model="userForm.officeName" :required="userForm.roleId === 3" maxlength="255" placeholder="Enter office name"></label>
                 </div>
+                <div class="um-status-section" role="radiogroup" aria-labelledby="rp-account-status-heading">
+                    <div class="um-status-heading">
+                        <span id="rp-account-status-heading">Account Status</span>
+                        <span class="um-status-selected-pill" :class="userForm.isActive ? 'is-active' : 'is-inactive'" x-text="userForm.isActive ? 'Selected: Active' : 'Selected: Inactive'"></span>
+                    </div>
+                    <div class="um-status-cards">
+                        <label class="um-status-card" :class="{ 'is-selected is-active': Boolean(userForm.isActive), 'is-disabled': Number(userForm.roleId) === 0 }">
+                            <input type="radio" name="rpUserAccountStatus" value="true" :checked="Boolean(userForm.isActive)" @change="userForm.isActive = true" :disabled="Number(userForm.roleId) === 0">
+                            <span class="um-status-card-icon is-active" aria-hidden="true"><i data-lucide="user-check"></i></span>
+                            <span class="um-status-card-copy">
+                                <strong>Active</strong>
+                                <small>Allow the user to access the system after completing account setup.</small>
+                            </span>
+                        </label>
+                        <label class="um-status-card" :class="{ 'is-selected is-inactive': !userForm.isActive, 'is-disabled': Number(userForm.roleId) === 0 }">
+                            <input type="radio" name="rpUserAccountStatus" value="false" :checked="!userForm.isActive" @change="userForm.isActive = false" :disabled="Number(userForm.roleId) === 0">
+                            <span class="um-status-card-icon is-inactive" aria-hidden="true"><i data-lucide="user"></i></span>
+                            <span class="um-status-card-copy">
+                                <strong>Inactive</strong>
+                                <small>Create the account but restrict system access until an authorized administrator activates it.</small>
+                            </span>
+                        </label>
+                    </div>
+                </div>
             </div>
             <footer class="user-modal-footer"><span>New users will receive an account setup email.</span><div><button type="button" @click="userModalOpen = false" class="user-modal-cancel">Cancel</button><button type="submit" :disabled="saving" class="user-modal-submit"><i data-lucide="user-round-plus" aria-hidden="true"></i><span x-text="saving ? 'Saving...' : (userForm._id ? 'Save changes' : 'Create User')"></span></button></div></footer>
         </form>
@@ -263,15 +287,7 @@
             <footer class="user-modal-footer"><span>Changes apply to this department record.</span><div><button type="button" @click="departmentModalOpen = false" class="user-modal-cancel">Cancel</button><button type="submit" :disabled="saving" class="user-modal-submit"><i data-lucide="building-2" aria-hidden="true"></i><span x-text="saving ? 'Saving...' : (departmentForm._id ? 'Save changes' : 'Add Department')"></span></button></div></footer>
         </form>
     </div>
-    <div x-cloak x-show="broadcastModalOpen" class="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ustp-dark/50 p-4" @keydown.escape.window="broadcastModalOpen = false">
-        <form @submit.prevent="sendBroadcast()" class="my-auto w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-xl">
-            <div class="flex items-start justify-between"><div><h3 class="font-heading text-xl font-bold text-ustp-navy">Broadcast notification</h3><p class="mt-1 text-sm text-ustp-muted">This message will be sent to active auditors and auditees in the chosen department.</p></div><button type="button" @click="broadcastModalOpen = false" aria-label="Close" class="rounded-lg p-2 hover:bg-ustp-light"><i data-lucide="x" class="size-5"></i></button></div>
-            <template x-if="error"><x-alert-banner type="error"><span x-text="error"></span></x-alert-banner></template>
-            <label class="block text-sm font-medium">Department<select x-model="broadcastForm.departmentId" required class="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5"><option value="">Choose a department</option><template x-for="department in departments" :key="department._id"><option :value="department._id" x-text="department.departmentName"></option></template></select></label>
-            <label class="block text-sm font-medium">Message<textarea x-model="broadcastForm.message" required maxlength="2000" rows="5" class="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5"></textarea></label>
-            <div class="flex justify-end gap-3"><button type="button" @click="broadcastModalOpen = false" class="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold">Cancel</button><button :disabled="saving" class="rounded-xl bg-ustp-navy px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60" x-text="saving ? 'Sending…' : 'Send broadcast'"></button></div>
-        </form>
-    </div>
+    @if($allowBroadcast) @include('components.partials.notification-broadcast') @endif
     <div x-cloak x-show="resetConfirmOpen" class="user-modal-overlay fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ustp-dark/50 p-4" @keydown.escape.window="closeResetModals()" @click.self="closeResetModals()" role="dialog" aria-modal="true">
         <div class="my-auto w-full max-w-md rounded-2xl bg-white shadow-xl overflow-hidden">
             <header class="user-modal-header">
@@ -325,7 +341,7 @@
                 </button>
             </header>
             <div class="user-modal-body">
-                <p class="text-sm text-ustp-muted" x-show="deactivateType === 'user'">Are you sure you want to deactivate <span class="font-semibold text-ustp-dark" x-text="deactivateTarget?.fullName"></span> (<span x-text="deactivateTarget?.email"></span>)? They will lose access.</p>
+                <p class="text-sm text-ustp-muted" x-show="deactivateType === 'user'">Are you sure you want to deactivate this account? The user will no longer be able to access CompliTrack. Existing audit records and historical activities will be preserved.</p>
                 <p class="text-sm text-ustp-muted" x-show="deactivateType === 'department'">Are you sure you want to deactivate department <span class="font-semibold text-ustp-dark" x-text="deactivateTarget?.departmentName"></span>? Users in this department will be affected.</p>
             </div>
             <footer class="user-modal-footer">

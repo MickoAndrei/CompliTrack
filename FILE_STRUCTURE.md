@@ -13,7 +13,80 @@ CompliTrack/
 │       ├── deploy-backend.yml
 │       └── main.yml
 ├── .gitignore
+├── .tmp.driveupload
+│   ├── 190304
+│   ├── 190364
+│   ├── 190484
+│   ├── 191786
+│   ├── 191804
+│   ├── 191896
+│   ├── 192118
+│   ├── 192126
+│   ├── 192420
+│   ├── 192426
+│   ├── 192428
+│   ├── 192469
+│   ├── 192471
+│   ├── 192473
+│   ├── 192475
+│   ├── 192477
+│   ├── 192479
+│   ├── 192481
+│   ├── 192698
+│   ├── 192776
+│   ├── 192811
+│   ├── 192843
+│   ├── 193039
+│   ├── 193049
+│   ├── 193235
+│   ├── 193267
+│   ├── 193297
+│   ├── 193299
+│   ├── 193311
+│   ├── 193313
+│   ├── 193317
+│   ├── 193319
+│   ├── 193321
+│   ├── 193323
+│   ├── 193325
+│   ├── 193327
+│   ├── 193335
+│   ├── 193345
+│   ├── 193349
+│   ├── 193357
+│   ├── 193359
+│   ├── 193363
+│   ├── 193365
+│   ├── 193367
+│   ├── 193369
+│   ├── 193371
+│   ├── 193375
+│   ├── 193383
+│   ├── 193389
+│   ├── 193393
+│   ├── 193638
+│   ├── 193658
+│   ├── 193684
+│   ├── 193688
+│   ├── 193800
+│   ├── 193804
+│   ├── 193810
+│   ├── 193812
+│   ├── 193814
+│   ├── 193820
+│   ├── 193822
+│   ├── 193824
+│   ├── 193826
+│   ├── 193830
+│   ├── 193832
+│   ├── 193850
+│   ├── 3424
+│   ├── 3432
+│   ├── 3440
+│   └── 3442
 ├── app
+│   ├── Auth
+│   │   └── PortalUserProvider.php
 │   ├── Casts
 │   │   ├── NullableObjectId.php
 │   │   └── ObjectIdArray.php
@@ -83,6 +156,7 @@ CompliTrack/
 │   │   ├── AppServiceProvider.php
 │   │   └── RateLimitServiceProvider.php
 │   ├── Services
+│   │   ├── AllTargetLogout.php
 │   │   ├── AnnualAuditReport.php
 │   │   ├── ArchiveEncryptionService.php
 │   │   ├── ArchiveKeyRotationService.php
@@ -550,6 +624,7 @@ CompliTrack/
 │   │   ├── car-details.css
 │   │   ├── car-register.css
 │   │   ├── corrective-actions.css
+│   │   ├── database-switch.css
 │   │   ├── fonts.css
 │   │   ├── my-assigned-audits.css
 │   │   ├── page-notices.css
@@ -633,7 +708,8 @@ CompliTrack/
 │   │   ├── app.css
 │   │   ├── archive-preview.css
 │   │   ├── attention.css
-│   │   └── directories.css
+│   │   ├── directories.css
+│   │   └── table-sorting.css
 │   ├── js
 │   │   ├── annual-report.js
 │   │   ├── app.js
@@ -652,6 +728,8 @@ CompliTrack/
 │   │   ├── bootstrap.js
 │   │   ├── car-history.js
 │   │   ├── corrective-actions.js
+│   │   ├── database-switch-control.js
+│   │   ├── database-switch.js
 │   │   ├── document-editor.js
 │   │   ├── dom-ready.js
 │   │   ├── icons.js
@@ -664,6 +742,7 @@ CompliTrack/
 │   │   ├── qms-archives.js
 │   │   ├── super-admin-dashboard.js
 │   │   ├── system-settings.js
+│   │   ├── table-sorting.js
 │   │   └── user-management.js
 │   └── views
 │       ├── admin
@@ -732,10 +811,12 @@ CompliTrack/
 │       │   ├── dashboard-page.blade.php
 │       │   ├── dashboard-skeleton.blade.php
 │       │   ├── data-table.blade.php
+│       │   ├── database-switch-dialog.blade.php
 │       │   ├── kpi-card.blade.php
 │       │   ├── notification-dropdown.blade.php
 │       │   ├── notification-inbox.blade.php
 │       │   ├── organizational-responsibility.blade.php
+│       │   ├── page-size.blade.php
 │       │   ├── pagination-controls.blade.php
 │       │   ├── partials
 │       │   │   ├── attention-pagination.blade.php
@@ -748,6 +829,8 @@ CompliTrack/
 │       │   ├── qms-loading-skeleton.blade.php
 │       │   ├── resource-page.blade.php
 │       │   ├── role-badge.blade.php
+│       │   ├── server-page-size.blade.php
+│       │   ├── server-pagination.blade.php
 │       │   ├── status-badge.blade.php
 │       │   ├── timeline-stepper.blade.php
 │       │   └── upload-zone.blade.php
@@ -789,6 +872,7 @@ CompliTrack/
 │   ├── apply-user-list-index.php
 │   ├── bump-version.js
 │   ├── bump-version.test.js
+│   ├── copy-remote-to-local.cjs
 │   ├── correct-demo-it-college.php
 │   ├── database-switch.ps1
 │   ├── download-fonts.mjs
@@ -869,6 +953,7 @@ CompliTrack/
 │   │   ├── qms-development-live.cjs
 │   │   ├── super-admin-dashboard.cjs
 │   │   ├── tab-session.cjs
+│   │   ├── table-sorting.cjs
 │   │   ├── user-management.cjs
 │   │   └── walkthrough.cjs
 │   ├── Feature
@@ -890,6 +975,7 @@ CompliTrack/
 │   │   ├── MongoConnectivityCommandTest.php
 │   │   ├── NotificationActivityMongoTest.php
 │   │   ├── OnlyOfficeMongoTest.php
+│   │   ├── PaginationControlsTest.php
 │   │   ├── PasswordResetLinkTest.php
 │   │   ├── PasswordResetMailTest.php
 │   │   ├── ProfileImageDatabaseTest.php
@@ -915,12 +1001,20 @@ CompliTrack/
 │   │   ├── qms-archives.php
 │   │   ├── super-admin-dashboard.php
 │   │   └── walkthrough-ui.php
+│   ├── js
+│   │   ├── database-switch-control.test.mjs
+│   │   └── database-switch.test.mjs
+│   ├── scripts
+│   │   ├── database-switch-launcher.test.ps1
+│   │   ├── database-switch-restart.test.ps1
+│   │   └── database-switch.test.ps1
 │   ├── Support
 │   │   ├── AuthorizesAuditPlan.php
 │   │   ├── MongoCommandCounter.php
 │   │   └── QmsQueryProbe.php
 │   ├── TestCase.php
 │   └── Unit
+│       ├── AllTargetLogoutTest.php
 │       ├── attention.test.cjs
 │       ├── audit-assignment-filter.test.cjs
 │       ├── audit-log-export.test.cjs
@@ -931,6 +1025,7 @@ CompliTrack/
 │       ├── AuditReviewSubmissionTest.php
 │       ├── CarTimelineTest.php
 │       ├── corrective-actions.test.cjs
+│       ├── database-copy.test.cjs
 │       ├── dev-router.test.cjs
 │       ├── DocumentEditorTokenTest.php
 │       ├── ExampleTest.php
@@ -938,6 +1033,7 @@ CompliTrack/
 │       ├── frontend-performance.test.cjs
 │       ├── my-assigned-audits.test.cjs
 │       ├── notification-badge.test.cjs
+│       ├── notification-filter.test.cjs
 │       ├── page-work.test.cjs
 │       ├── password-reset-watch.test.cjs
 │       ├── portal-date.test.cjs

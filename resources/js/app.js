@@ -8,6 +8,7 @@ import { onDocumentReady } from './dom-ready';
 import { markPerformance, pageInitialized } from './page-work';
 import { clearNotificationRequests } from './notification-data';
 import './pages';
+import './audit-cycle';
 
 window.Alpine = Alpine;
 markPerformance('entry');

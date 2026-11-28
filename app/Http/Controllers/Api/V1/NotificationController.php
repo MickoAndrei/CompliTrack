@@ -7,6 +7,7 @@ use App\Models\Notification;
 use App\Services\AtlWorkspace;
 use App\Services\AuditLogService;
 use App\Services\RoleScopeService;
+use App\Services\StructuredBroadcast;
 use App\Support\MongoId;
 use Illuminate\Http\Request;
 
@@ -119,8 +120,17 @@ class NotificationController extends Controller
         return response()->json(['message' => 'Notifications cleared.']);
     }
 
-    public function broadcast(Request $request)
+    public function broadcastOptions(Request $request, StructuredBroadcast $broadcast)
     {
+        return response()->json($broadcast->options($request->user()));
+    }
+
+    public function broadcast(Request $request, StructuredBroadcast $broadcast)
+    {
+        if (! $request->has('message') || $request->hasAny(['submissionId', 'title', 'audience'])) {
+            return $broadcast->send($request);
+        }
+
         $data = $request->validate([
             'departmentId' => ['required', 'string', 'regex:/^[a-f0-9]{24}$/'],
             'message' => ['required', 'string', 'not_regex:/^\s*$/', 'max:2000'],
@@ -170,6 +180,7 @@ class NotificationController extends Controller
             'title' => $notification->title ?: 'Account update',
             'message' => $notification->message,
             'type' => $type,
+            'announcement' => $notification->announcement,
             'category' => match (true) {
                 str_contains($type, 'evidence') => 'Evidence',
                 str_contains($type, 'audit') => 'Audit',

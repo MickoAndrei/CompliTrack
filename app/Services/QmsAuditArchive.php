@@ -1,7 +1,7 @@
 <?php
 namespace App\Services;
 
-use App\Models\{ArchiveDocument, Audit, Campus, College, ComplianceCheck, Department, User};
+use App\Models\{ArchiveDocument, Audit, AuditPlan, Campus, College, ComplianceCheck, Department, User};
 use App\Support\MongoId;
 use Illuminate\Http\Request;
 
@@ -63,14 +63,16 @@ class QmsAuditArchive
         return true;
     }
 
-    private function approved(Audit $audit, ArchiveDocument $plan): bool
+    private function approved(Audit $audit, ArchiveDocument|AuditPlan $plan): bool
     {
         $snapshot = $audit->planAuthorizationSnapshot ?? [];
         if (!is_array($snapshot) || ($snapshot['status'] ?? '') !== 'authorized' || empty($snapshot['approvedBy']) || empty($snapshot['approvedAt'])
             || !in_array((string) $audit->departmentId, array_map('strval', $snapshot['unitIds'] ?? []), true)
             || !in_array((string) $audit->reviewerId, array_map('strval', $snapshot['reviewerIds'] ?? []), true)) { return false; }
-        if (app(AuditAssignment::class)->complete($plan) && $this->authorizationMatches($snapshot, $plan->assignmentAuthorization ?? [])) { return true; }
-        foreach (($plan->auditPlan ?? [])['history'] ?? [] as $event) {
+        $authorization = $plan->assignmentAuthorization ?? [];
+        if (app(AuditAssignment::class)->complete($plan) && $this->authorizationMatches($snapshot, $authorization)) { return true; }
+        $history = $plan instanceof AuditPlan ? ($plan->history ?? []) : (($plan->auditPlan ?? [])['history'] ?? []);
+        foreach ($history as $event) {
             $previous = $event['previousAuthorization'] ?? [];
             if (($event['previousStatus'] ?? '') === 'accepted' && ($previous['status'] ?? '') === 'authorized'
                 && $this->authorizationMatches($snapshot, $previous)) { return true; }
@@ -84,21 +86,30 @@ class QmsAuditArchive
         if (request()->attributes->has($key)) { return request()->attributes->get($key); }
         $audits = $this->assignments($actor)->whereNotNull('planId')->get();
         $access = app(QmsArchiveAccess::class);
-        $plans = ArchiveDocument::whereIn('_id', $access->ids($audits->pluck('planId')->all()))->where('ownershipVerified', true)->get()->keyBy(fn ($item) => (string) $item->getKey());
+        $planIds = $access->ids($audits->pluck('planId')->all());
+        $legacyPlans = ArchiveDocument::whereIn('_id', $planIds)->where('ownershipVerified', true)->get()->keyBy(fn ($item) => (string) $item->getKey());
+        $independentPlans = AuditPlan::whereIn('_id', $planIds)->get()->keyBy(fn ($item) => (string) $item->getKey());
         $units = Department::whereIn('_id', $access->ids($audits->pluck('departmentId')->all()))->get()->keyBy(fn ($item) => (string) $item->getKey());
         $colleges = College::whereIn('_id', $access->ids($units->pluck('collegeId')->all()))->get()->keyBy(fn ($item) => (string) $item->getKey());
         $campuses = Campus::whereIn('_id', $access->ids($colleges->pluck('campusId')->all()))->where('isActive', true)->get()->keyBy(fn ($item) => (string) $item->getKey());
         $people = User::whereIn('_id', $access->ids($audits->pluck('auditorId')->all()))->get()->keyBy(fn ($item) => (string) $item->getKey());
         $rows = [];
         foreach ($audits as $audit) {
-            $plan = $plans->get((string) $audit->planId); $unit = $units->get((string) $audit->departmentId);
+            $planId = (string) $audit->planId;
+            $plan = $independentPlans->get($planId) ?: $legacyPlans->get($planId);
+            $unit = $units->get((string) $audit->departmentId);
             $college = $unit ? $colleges->get((string) $unit->collegeId) : null;
             $campus = $college ? $campuses->get((string) $college->campusId) : null;
             if (!$plan || !$unit || !$college || !$campus || !$this->approved($audit, $plan)) { continue; }
             if ($unit->campusId && (string) $unit->campusId !== (string) $campus->getKey()) { continue; }
             if ($unit->campusName && app(QmsCampusReferences::class)->officialName($unit->campusName) !== app(QmsCampusReferences::class)->officialName($college->campusName)) { continue; }
-            $reference = $plan->documentReference ?: (($plan->sourceMetadata ?? [])['documentCode'] ?? $plan->fileCode);
-            $title = $plan->title ?: $plan->originalName;
+            if ($plan instanceof AuditPlan) {
+                $reference = $plan->iqaNo ?: (($plan->header['iqaNo'] ?? null));
+                $title = $plan->title ?: $reference;
+            } else {
+                $reference = $plan->documentReference ?: (($plan->sourceMetadata ?? [])['documentCode'] ?? $plan->fileCode);
+                $title = $plan->title ?: $plan->originalName;
+            }
             if (!$title) { continue; } // Never substitute an assignment title or a generated season.
             $rows[] = ['audit' => $audit, 'planId' => (string) $plan->getKey(), 'auditorId' => (string) $audit->auditorId,
                 'campusId' => (string) $campus->getKey(), 'collegeId' => (string) $college->getKey(), 'unitId' => (string) $unit->getKey(),

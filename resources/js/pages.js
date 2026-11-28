@@ -1,3 +1,4 @@
+import { broadcastComposer } from './broadcast-composer';
 import { portalDate } from './portal-date';
 import { enhancedUserManagement } from './user-management';
 import { deferAfterPrimaryReady } from './page-work';
@@ -327,9 +328,9 @@ document.addEventListener('alpine:init', () => {
         reactivateError: null,
         reactivateErrorOpen: false,
         departments: [],
-        userForm: { _id: null, fullName: '', email: '', roleId: 2, departmentId: '', officeName: '' },
+        userForm: { _id: null, fullName: '', email: '', roleId: 2, departmentId: '', officeName: '', isActive: false },
         departmentForm: { _id: null, departmentCode: '', departmentName: '', collegeName: 'CET', campusName: 'Claveria' },
-        broadcastForm: { departmentId: '', message: '' },
+        ...(config.allowBroadcast ? broadcastComposer() : {}),
 
         init() {
             this.refreshOnFocus = () => {
@@ -535,8 +536,9 @@ document.addEventListener('alpine:init', () => {
 
         async startUserCreate() {
             this.error = null;
-            this.userForm = { _id: null, fullName: '', email: '', roleId: 2, departmentId: '', officeName: '' };
+            this.userForm = { _id: null, fullName: '', email: '', roleId: 2, departmentId: '', officeName: '', isActive: false };
             this.userModalOpen = true;
+            this.$nextTick(() => window.renderIcons?.());
             try {
                 const { data } = await axios.get(apiPath('departments'), { params: { perPage: 100 } });
                 this.departments = data.data || [];
@@ -554,8 +556,10 @@ document.addEventListener('alpine:init', () => {
                 roleId: Number(row.roleId),
                 departmentId: row.departmentId || '',
                 officeName: row.officeName || '',
+                isActive: this.isRowActive(row),
             };
             this.userModalOpen = true;
+            this.$nextTick(() => window.renderIcons?.());
             try {
                 const { data } = await axios.get(apiPath('departments'), { params: { perPage: 100 } });
                 this.departments = data.data || [];
@@ -571,6 +575,7 @@ document.addEventListener('alpine:init', () => {
             try {
                 const { _id, ...payload } = this.userForm;
                 payload.roleId = Number(payload.roleId);
+                payload.isActive = payload.roleId === 0 ? true : Boolean(payload.isActive);
                 if (_id) {
                     await axios.patch(apiPath(`users/${encodeURIComponent(_id)}`), payload);
                 } else {
@@ -765,34 +770,6 @@ document.addEventListener('alpine:init', () => {
             this.deactivateType = 'department';
             this.deactivateConfirmOpen = true;
             this.$nextTick(() => window.renderIcons?.());
-        },
-
-        async startBroadcast() {
-            this.error = null;
-            this.message = null;
-            this.broadcastForm = { departmentId: '', message: '' };
-            this.broadcastModalOpen = true;
-            try {
-                const { data } = await axios.get(apiPath('departments'), { params: { perPage: 100 } });
-                this.departments = data.data || [];
-            } catch (error) {
-                this.error = responseMessage(error, 'Unable to load departments for the broadcast.');
-            }
-        },
-
-        async sendBroadcast() {
-            this.saving = true;
-            this.error = null;
-            try {
-                const { data } = await axios.post(apiPath('notifications/broadcast'), this.broadcastForm);
-                this.broadcastModalOpen = false;
-                this.message = `Broadcast sent to ${data.recipientCount} recipient(s) in ${data.departmentName}.`;
-                await this.load(1);
-            } catch (error) {
-                this.error = responseMessage(error, 'Unable to send the broadcast.');
-            } finally {
-                this.saving = false;
-            }
         },
 
         statusOptions(row) {

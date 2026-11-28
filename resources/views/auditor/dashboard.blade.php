@@ -1,4 +1,5 @@
 @extends('layouts.app')
+@section('audit-cycle-selector', 'enabled')
 @section('title', 'Auditor Dashboard')
 @section('heading', 'Auditor Dashboard')
 @section('content')

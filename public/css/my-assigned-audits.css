@@ -27,8 +27,31 @@
 .maa-final-note{margin-top:10px}
 .maa-page .app-pagination{margin-top:12px}
 .maa-page .maa-pagination > .app-pagination-button{border-radius:999px}
-html:has([data-my-audits]),body:has([data-my-audits]),#main-content:has(> .maa-page){scrollbar-width:none}
-html:has([data-my-audits])::-webkit-scrollbar,body:has([data-my-audits])::-webkit-scrollbar,#main-content:has(> .maa-page)::-webkit-scrollbar{display:none}
+html:has(body[data-portal-role="2"] .maa-page),
+body[data-portal-role="2"]:has(.maa-page) {
+    height:100dvh;
+    max-height:100dvh;
+    overflow:hidden;
+    overscroll-behavior:none;
+}
+body[data-portal-role="2"]:has(.maa-page) > .app-container {
+    height:100dvh;
+    min-height:0;
+    overflow:hidden;
+}
+body[data-portal-role="2"]:has(.maa-page) .main-wrapper {
+    height:100dvh;
+    min-height:0;
+    overflow:hidden;
+}
+body[data-portal-role="2"]:has(.maa-page) .main-wrapper > .app-header { flex-shrink:0; }
+body[data-portal-role="2"]:has(.maa-page) #main-content {
+    flex:1;
+    min-height:0;
+    overflow-y:auto;
+    overscroll-behavior:contain;
+    scrollbar-gutter:stable;
+}
 .maa-pills a{transition:background-color 160ms ease,color 160ms ease,box-shadow 160ms ease}.maa-pills a[aria-current=page]{box-shadow:0 2px 5px #14274026}@media(prefers-reduced-motion:reduce){.maa-pills a{transition:none}}
 .maa-skeleton-card{border:1px solid #e1e7ef;background:#fff;border-radius:12px;padding:18px;min-width:0}
 .maa-skeleton-toolbar{display:flex;justify-content:space-between;gap:16px;margin-bottom:34px}.maa-skeleton-toolbar span:first-child{width:65%;height:30px}.maa-skeleton-toolbar span:last-child{width:65px;height:24px}.maa-skeleton-card>span,.maa-skeleton-card .maa-card-heading>span,.maa-skeleton-toolbar>span{display:block;border-radius:6px;background:linear-gradient(100deg,#edf1f6 20%,#f8fafc 45%,#edf1f6 70%);background-size:200% 100%;animation:maa-shimmer 1.4s ease-in-out infinite}.maa-skeleton-title{width:58%;height:20px}.maa-skeleton-badge{width:75px;height:24px}.maa-skeleton-reference{width:30%;height:12px;margin-top:8px}.maa-skeleton-meta{width:76%;height:14px;margin:24px 0}.maa-skeleton-progress{width:100%;height:8px}.maa-skeleton-action{width:130px;height:36px;margin:24px 0 0 auto}@keyframes maa-shimmer{to{background-position:-200% 0}}@media(prefers-reduced-motion:reduce){.maa-skeleton-card>span,.maa-skeleton-card .maa-card-heading>span,.maa-skeleton-toolbar>span{animation:none}}

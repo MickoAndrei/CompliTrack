@@ -1,4 +1,5 @@
 @extends('layouts.app')
+@section('audit-cycle-selector', 'enabled')
 @section('title', 'Super Admin Dashboard')
 @section('body-class', 'super-admin-dashboard-page')
 @section('heading', 'Super Admin Dashboard')

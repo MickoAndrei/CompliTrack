@@ -93,6 +93,11 @@ class AtlWorkspaceMongoTest extends TestCase
             ->assertJsonPath('data.stats.openCars', 3)->assertJsonPath('data.stats.overdueCars', 2)
             ->assertJsonPath('data.people.auditors', 1)->assertJsonPath('data.people.auditees', 1)
             ->assertJsonCount(5, 'data.departmentCompliance')->assertJsonCount(4, 'data.attention')
+            ->assertJsonPath('data.ncoOverview.counts.N', 1)->assertJsonPath('data.ncoOverview.counts.C', 1)
+            ->assertJsonPath('data.ncoOverview.counts.O', 2)->assertJsonPath('data.ncoOverview.total', 4)
+            ->assertJsonPath('data.ncoOverview.percentage', 50)
+            ->assertJsonPath('data.assignmentStatusCounts.ready', 1)->assertJsonPath('data.assignmentStatusCounts.submitted', 1)
+            ->assertJsonPath('data.assignmentStatusCounts.returned', 1)->assertJsonPath('data.assignmentStatusCounts.accepted', 2)
             ->assertJsonCount(5, 'data.assignments')->assertDontSee('PRIVATE OTHER REVIEW')->assertDontSee('PRIVATE OUTSIDE');
         $comparison = collect($response->json('data.departmentCompliance'))->keyBy('id');
         $this->assertSame(50, $comparison[(string) $this->units[0]->getKey()]['percentage']);

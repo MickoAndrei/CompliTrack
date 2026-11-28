@@ -17,15 +17,23 @@ class AuditeeController extends Controller
     public function dashboard(Request $request)
     {
         abort_unless($request->user()->isActive, 403);
-        $checks = $this->scopes->checks($request->user())->orderBy('createdAt', 'desc')->get();
-        $requests = Audit::where('departmentId', MongoId::parse((string) $request->user()->departmentId))
-            ->where('evidenceRequests.auditeeId', (string) $request->user()->getKey())->get()
+        return view('auditee.dashboard', ['checks' => collect(), 'requests' => collect(), 'notifications' => collect(), 'published' => collect()]);
+    }
+
+    public function dashboardData(Request $request)
+    {
+        abort_unless($request->user()->isActive, 403);
+        $cycle = \App\Services\DashboardCycle::fromRequest($request, true);
+        $checks = $cycle->checks($this->scopes->checks($request->user()))->orderBy('createdAt', 'desc')->get();
+        $requests = $cycle->audits($this->evidence->addressedAudits($request->user()))->get()
             ->flatMap(fn ($audit) => collect($audit->evidenceRequests ?? [])->filter(fn ($entry) => $entry['auditeeId'] === (string) $request->user()->getKey())
                 ->map(fn ($entry) => ['auditCode' => $audit->auditCode, 'auditTitle' => $audit->title, 'auditStatus' => $audit->status] + $entry));
-        $notifications = $this->scopes->notifications($request->user())->orderBy('createdAt', 'desc')->limit(4)->get();
-        $published = $this->published($request->user());
-        $oversight = app(\App\Services\QmsOversightService::class)->summary($request->user());
-        return view('auditee.dashboard', compact('checks', 'requests', 'notifications', 'published', 'oversight'));
+        $notifications = $cycle->notifications($this->scopes->notifications($request->user()), $request->user())->orderBy('createdAt', 'desc')->limit(5)->get();
+        $published = $this->published($request->user(), $cycle);
+        $oversight = app(\App\Services\QmsOversightService::class)->summary($request->user(), $cycle);
+        $cycleReadOnly = $cycle->metadata()['readOnly'];
+        return response()->json(['html' => view('auditee.partials.dashboard-content', compact('checks', 'requests', 'notifications', 'published', 'oversight', 'cycleReadOnly'))->render(),
+            'auditRecordCount' => $checks->count() + $requests->count() + ($oversight['audits'] ?? 0), 'cycle' => $cycle->metadata()])->header('Cache-Control', 'private, no-store');
     }
 
     public function requests(Request $request)
@@ -71,7 +79,14 @@ class AuditeeController extends Controller
         $data = $request->validate(['itemId' => 'required|uuid', 'auditeeId' => 'required|string',
             'description' => 'required|string|max:2000', 'allowUpload' => 'sometimes|boolean',
             'referenceStandard' => 'required|in:ARTA-3days,ARTA-7days,ARTA-20days,ISO9001-9.2']);
-        abort_unless(collect($audit->items ?? [])->contains('id', $data['itemId']), 404);
+        $item = collect($audit->items ?? [])->firstWhere('id', $data['itemId']);
+        abort_unless($item, 404);
+        if (!empty($item['checklistId'])) {
+            $group = collect($audit->checklists ?? [])->firstWhere('id', $item['checklistId']);
+            abort_unless($group && in_array($data['auditeeId'], $group['auditeeIds'] ?? [], true)
+                && ($item['auditeeId'] ?? null) === $data['auditeeId'], 403);
+            $data['checklistId'] = $item['checklistId'];
+        }
         $person = User::where('_id', MongoId::parse($data['auditeeId']))->where('roleId', 3)->where('isActive', true)->firstOrFail();
         abort_unless((string) $person->departmentId === (string) $audit->departmentId, 403);
         $requests = $audit->evidenceRequests ?? [];
@@ -176,6 +191,7 @@ class AuditeeController extends Controller
     {
         abort_unless((int) $request->user()->roleId === 2, 403);
         $audit = $this->evidence->audit($request->user(), $id);
+        app(\App\Services\AuditCycleGuard::class)->ensureWritable($audit);
         abort_unless($audit->status === 'accepted', 403, 'Only accepted results may be shared.');
         $requests = $audit->evidenceRequests;
         $index = $this->evidence->requestIndex($audit, $requestId, $request->user());
@@ -194,10 +210,10 @@ class AuditeeController extends Controller
         return back()->with('status', 'Accepted result shared with the addressed auditee.');
     }
 
-    private function published(User $actor)
+    private function published(User $actor, ?\App\Services\DashboardCycle $cycle = null)
     {
-        return Audit::where('departmentId', MongoId::parse((string) $actor->departmentId))->where('status', 'accepted')
-            ->where('evidenceRequests.auditeeId', (string) $actor->getKey())->get()
+        $query = $this->evidence->addressedAudits($actor)->where('status', 'accepted');
+        return ($cycle ? $cycle->audits($query) : $query)->get()
             ->flatMap(fn ($audit) => collect($audit->evidenceRequests ?? [])->filter(fn ($entry) => $entry['auditeeId'] === (string) $actor->getKey() && !empty($entry['published']))
                 ->map(fn ($entry) => ['auditCode' => $audit->auditCode, 'department' => $audit->departmentName, 'requestId' => $entry['id']] + $entry['published']))->sortByDesc('at');
     }

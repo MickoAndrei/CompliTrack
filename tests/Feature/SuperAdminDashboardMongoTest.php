@@ -37,6 +37,21 @@ class SuperAdminDashboardMongoTest extends TestCase
         return User::create(['fullName' => 'Dashboard test', 'email' => bin2hex(random_bytes(5)).'@example.test', 'roleId' => $role, 'isActive' => true]);
     }
 
+    public function test_dashboard_requests_validate_cycle_filters_and_enforce_role_scope(): void
+    {
+        $cycle = \App\Models\AuditCycle::create(['cycleName' => 'Current cycle', 'status' => 'active']);
+        $this->actingAs($this->actor());
+        foreach (['all', (string) $cycle->getKey()] as $id) {
+            $this->getJson('/api/v1/system/dashboard?auditCycleId='.$id)->assertOk();
+        }
+
+        $this->actingAs($this->actor(2));
+        $metrics = '/api/v1/auditor/metrics?auditCycleId=';
+        $this->getJson($metrics.'none')->assertOk()->assertJsonPath('cycle.auditCycleId', 'none');
+        $this->getJson($metrics.'all')->assertForbidden();
+        $this->getJson($metrics.'invalid')->assertUnprocessable()->assertJsonValidationErrors('auditCycleId');
+    }
+
     public function test_dashboard_distinguishes_completed_evaluations_legacy_checks_cars_and_authorized_storage(): void
     {
         $super = $this->actor();

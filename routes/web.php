@@ -9,6 +9,15 @@ Route::middleware('guest:web')->group(function () {
     Route::view('/login', 'auth.login')->name('login');
 });
 
+// A bookmarked or refreshed logout URL must never perform a sign-out by GET.
+Route::get('/logout', function (\Illuminate\Http\Request $request) {
+    if ($request->user()) {
+        return redirect('/profile')->with('status', 'Use Log Out to securely end your session.');
+    }
+
+    return redirect()->route('login');
+});
+
 Route::middleware('throttle:5,1')->group(function () {
     Route::get('/forgot-password', [AuthController::class, 'showForgotForm'])->name('password.request');
     Route::post('/forgot-password', [AuthController::class, 'sendCode'])->name('password.email');
@@ -22,6 +31,8 @@ Route::middleware(['auth', \App\Http\Middleware\SystemAccess::class])->group(fun
             || app(\App\Services\AuditPlanPermissions::class)->allows($request->user())), 403);
         return view('audit-plans.index');
     });
+    Route::get('/audit-plans/{id}/print', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'print'])
+        ->where('id', '[a-fA-F0-9]{24}');
     Route::middleware('role:1,2')->group(function () {
         Route::post('/audits/{id}/requests', [\App\Http\Controllers\Web\AuditeeController::class, 'createRequest']);
         Route::post('/audits/{id}/requests/{requestId}/review', [\App\Http\Controllers\Web\AuditeeController::class, 'review']);
@@ -33,10 +44,13 @@ Route::middleware(['auth', \App\Http\Middleware\SystemAccess::class])->group(fun
         Route::post('/audits/{id}', [\App\Http\Controllers\Web\AuditController::class, 'update']);
     });
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+    Route::get('/session/logout-token', fn (\Illuminate\Http\Request $request) => response()
+        ->json(['token' => $request->session()->token()])
+        ->header('Cache-Control', 'private, no-store'))->name('logout.token');
     Route::patch('/profile', [ProfileController::class, 'updateProfile'])
         ->name('profile.update');
     Route::patch('/profile/password', [ProfileController::class, 'updatePassword'])
-        ->name('profile.password.update');
+        ->middleware('throttle:5,1')->name('profile.password.update');
     Route::get('/profile', [ProfileController::class, 'redirectToRoleProfile']);
 
     Route::middleware('role:0')->prefix('super-admin')->group(function () {

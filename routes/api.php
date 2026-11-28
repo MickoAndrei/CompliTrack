@@ -28,15 +28,21 @@ Route::prefix('v1')->group(function () {
 
     // Auth (public)
     Route::post('/auth/login', [AuthController::class, 'login'])->middleware(['throttle:5,1', \App\Http\Middleware\SystemAccess::class]);
-    Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword']);
-    Route::post('/auth/reset-password', [AuthController::class, 'resetPassword']);
+    Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:5,1');
+    Route::post('/auth/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:5,1');
     Route::post('/auth/password-reset-status', [AuthController::class, 'resetStatus'])->middleware('throttle:60,1');
 
     Route::middleware(['auth:sanctum,api', EnsureUserIsActive::class, \App\Http\Middleware\SystemAccess::class])->group(function () {
         Route::get('/auth/me', [AuthController::class, 'me']);
+        Route::middleware('role:0,1,2,3')->group(function () {
+            Route::get('/audit-cycles', [\App\Http\Controllers\Api\V1\AuditCycleController::class, 'index']);
+            Route::get('/audit-cycles/active', [\App\Http\Controllers\Api\V1\AuditCycleController::class, 'active']);
+            Route::get('/audit-cycles/{id}', [\App\Http\Controllers\Api\V1\AuditCycleController::class, 'show'])->where('id', '[a-fA-F0-9]{24}');
+        });
+        Route::middleware('role:3')->get('/auditee/dashboard', [\App\Http\Controllers\Web\AuditeeController::class, 'dashboardData']);
         Route::get('/auth/avatar', [AuthController::class, 'avatar']);
         Route::post('/auth/logout', [AuthController::class, 'logout']);
-        Route::patch('/auth/password', [AuthController::class, 'changePassword']);
+        Route::patch('/auth/password', [AuthController::class, 'changePassword'])->middleware('throttle:5,1');
         Route::post('/auth/avatar', [AuthController::class, 'uploadAvatar']);
 
         Route::middleware('role:0,1,2')->get('/directory/auditees', [UserController::class, 'auditees']);
@@ -49,10 +55,14 @@ Route::prefix('v1')->group(function () {
         Route::middleware('role:0')->get('/roles', [\App\Http\Controllers\Api\V1\RolePermissionController::class, 'index']);
         Route::middleware(['role:0', 'throttle:10,1'])->patch('/roles/{id}/permissions', [\App\Http\Controllers\Api\V1\RolePermissionController::class, 'update']);
         Route::get('/audit-plans', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'index']);
+        Route::post('/audit-plans', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'store']);
         Route::post('/audit-plans/{id}', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'update']);
+        Route::delete('/audit-plans/{id}', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'destroy']);
+        Route::post('/audit-plans/{id}/assignments', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'generateAssignments']);
         Route::middleware('role:0,1')->group(function () {
             Route::apiResource('users', UserController::class)->only(['index', 'show'])->parameters(['users' => 'id']);
             Route::apiResource('departments', DepartmentController::class)->only(['index', 'show'])->parameters(['departments' => 'id']);
+            Route::get('/notifications/broadcast-options', [NotificationController::class, 'broadcastOptions']);
             Route::post('/notifications/broadcast', [NotificationController::class, 'broadcast']);
         });
         Route::middleware('role:0')->group(function () {

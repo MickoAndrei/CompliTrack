@@ -15,6 +15,7 @@ use App\Services\PasswordResetService;
 use App\Services\RoleScopeService;
 use App\Support\MongoId;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
@@ -154,6 +155,7 @@ class UserController extends Controller
         }
 
         $prefix = [0 => 'SA', 1 => 'ADM', 2 => 'AUD', 3 => 'ATE'][$roleId];
+        $isActive = $roleId === 0 ? true : (array_key_exists('isActive', $data) ? filter_var($data['isActive'], FILTER_VALIDATE_BOOLEAN) : false);
         $user = User::create([
             'userCode' => $this->counters->next($prefix),
             'fullName' => trim($data['fullName']),
@@ -167,14 +169,26 @@ class UserController extends Controller
                 $data['assignedDepartmentIds'] ?? ($roleId === 2 && $departmentId ? [(string) $departmentId] : []),
             ),
             'officeName' => $data['officeName'] ?? null,
-            'isActive' => $data['isActive'] ?? true,
+            'isActive' => $isActive,
             ...$organization,
         ]);
 
-        $this->auditLogs->record($request, 'Created user', 'user', $user->getKey());
+        $this->auditLogs->record(
+            $request,
+            'Created user',
+            'user',
+            $user->getKey(),
+            details: [
+                'affectedUserId' => (string) $user->getKey(),
+                'affectedUserName' => $user->fullName,
+                'affectedUserEmail' => $user->email,
+                'previousStatus' => null,
+                'updatedStatus' => $isActive ? 'active' : 'inactive',
+            ],
+        );
         $setupEmailSent = true;
         try {
-            $this->passwordResets->send($user);
+            $this->passwordResets->send($user, accountSetup: true);
         } catch (TransportExceptionInterface $exception) {
             $setupEmailSent = false;
             report($exception);
@@ -209,8 +223,13 @@ class UserController extends Controller
             'assignedDepartmentIds.*' => ['string', 'regex:/^[a-f0-9]{24}$/'],
             'officeName' => ['sometimes', 'nullable', 'string', 'max:255'],
             'isActive' => ['sometimes', 'boolean'],
+            'reason' => ['nullable', 'string', 'max:500'],
+            'deactivationReason' => ['nullable', 'string', 'max:500'],
             ...$this->organizationRules(),
         ]);
+
+        $reason = trim((string) ($data['deactivationReason'] ?? $data['reason'] ?? ''));
+        unset($data['reason'], $data['deactivationReason']);
 
         $requestedInactive = array_key_exists('isActive', $data)
             && ! filter_var($data['isActive'], FILTER_VALIDATE_BOOLEAN);
@@ -279,22 +298,74 @@ class UserController extends Controller
         } else { unset($data['assignedDepartmentIds']); }
         $permissionsChanged = isset($data['roleId']) || array_key_exists('departmentId', $data) || isset($data['assignedDepartmentIds'])
             || array_key_exists('archiveResponsibility', $data) || array_key_exists('archiveUnitIds', $data);
+        $wasActive = $this->isStoredAsActive($user->getRawOriginal('isActive'));
         $user->fill($data)->save();
+        $nowActive = $this->isStoredAsActive($user->isActive);
+        $baseDetails = [
+            'affectedUserId' => (string) $user->getKey(),
+            'affectedUserName' => $user->fullName,
+            'affectedUserEmail' => $user->email,
+        ];
 
-        $this->auditLogs->record($request, $permissionsChanged ? 'Updated user permissions' : 'Updated user', 'user', $user->getKey());
+        if ($wasActive && ! $nowActive) {
+            $this->invalidateUserSessions($user);
+            $this->auditLogs->record(
+                $request,
+                'Deactivated user',
+                'user',
+                $user->getKey(),
+                details: $baseDetails + [
+                    'previousStatus' => 'active',
+                    'updatedStatus' => 'inactive',
+                    ...($reason !== '' ? ['reason' => $reason] : []),
+                ],
+            );
+        } elseif (! $wasActive && $nowActive) {
+            $this->auditLogs->record(
+                $request,
+                'Activated user',
+                'user',
+                $user->getKey(),
+                details: $baseDetails + [
+                    'previousStatus' => 'inactive',
+                    'updatedStatus' => 'active',
+                ],
+            );
+        } else {
+            $this->auditLogs->record($request, $permissionsChanged ? 'Updated user permissions' : 'Updated user', 'user', $user->getKey(), details: $baseDetails);
+        }
 
         return response()->json(['data' => $this->serialize($user->fresh())]);
     }
 
     public function destroy(Request $request, string $id)
     {
+        $validated = $request->validate([
+            'reason' => ['nullable', 'string', 'max:500'],
+        ]);
         $user = $this->scopes->users($request->user())
             ->where('_id', MongoId::parse($id))
             ->firstOrFail();
         $this->guardDeactivation($request, $user);
+        $wasActive = $this->isStoredAsActive($user->getRawOriginal('isActive'));
         $user->isActive = false;
         $user->save();
-        $this->auditLogs->record($request, 'Deactivated user', 'user', $user->getKey());
+        $this->invalidateUserSessions($user);
+        $reason = trim((string) ($validated['reason'] ?? ''));
+        $this->auditLogs->record(
+            $request,
+            'Deactivated user',
+            'user',
+            $user->getKey(),
+            details: [
+                'affectedUserId' => (string) $user->getKey(),
+                'affectedUserName' => $user->fullName,
+                'affectedUserEmail' => $user->email,
+                'previousStatus' => $wasActive ? 'active' : 'inactive',
+                'updatedStatus' => 'inactive',
+                ...($reason !== '' ? ['reason' => $reason] : []),
+            ],
+        );
 
         return response()->json(['message' => 'User deactivated.']);
     }
@@ -320,9 +391,22 @@ class UserController extends Controller
                     .$inactiveDepartments->implode(', ').') before reactivating this user.',
             ], 422);
         }
+        $wasActive = $this->isStoredAsActive($user->getRawOriginal('isActive'));
         $user->isActive = true;
         $user->save();
-        $this->auditLogs->record($request, 'Reactivated user', 'user', $user->getKey());
+        $this->auditLogs->record(
+            $request,
+            'Reactivated user',
+            'user',
+            $user->getKey(),
+            details: [
+                'affectedUserId' => (string) $user->getKey(),
+                'affectedUserName' => $user->fullName,
+                'affectedUserEmail' => $user->email,
+                'previousStatus' => $wasActive ? 'active' : 'inactive',
+                'updatedStatus' => 'active',
+            ],
+        );
 
         return response()->json(['message' => 'User reactivated.']);
     }
@@ -482,9 +566,29 @@ class UserController extends Controller
     private function guardDeactivation(Request $request, User $user): void
     {
         abort_if((string) $request->user()->getKey() === (string) $user->getKey(), 422, 'You cannot deactivate your current account.');
-        // Existing policy protects every Super Admin, which also protects the last active Super Admin without a count race.
-        abort_if((int) $user->roleId === 0, 422, 'Super Admin accounts cannot be deactivated or demoted.');
+        // Protect Super Admin accounts (and explicitly prevent deactivating the last active Super Admin).
+        abort_if((int) $user->roleId === 0 || ((int) $user->roleId === 0 && User::where('roleId', 0)->where('isActive', true)->count() <= 1), 422, 'Super Admin accounts cannot be deactivated or demoted.');
         abort_if($this->isAuditTeamLeader($user), 422, 'Preserve the existing Admin account serving as Audit Team Leader.');
+    }
+
+    private function invalidateUserSessions(User $user): void
+    {
+        try {
+            $user->tokens()->delete();
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
+        try {
+            if (config('session.driver') === 'mongodb') {
+                $userId = (string) $user->getKey();
+                DB::connection(config('session.connection', 'mongodb'))
+                    ->getMongoDB()
+                    ->selectCollection(config('session.table', 'sessions'))
+                    ->deleteMany(['user_id' => ['$in' => [$userId, MongoId::parse($userId)]]]);
+            }
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
     }
 
     private function ensureDepartmentsActive(?ObjectId $departmentId, array $assignedIds): void

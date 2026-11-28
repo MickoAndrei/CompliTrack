@@ -1,6 +1,10 @@
+import { cycleParams, watchAuditCycle, cycleLoaded } from './audit-cycle';
+
 document.addEventListener('alpine:init', () => {
     window.Alpine.data('auditorOverview', () => ({
         loading: true, error: '', stats: {}, changes: [], assignments: [],
+        init() { watchAuditCycle(this, () => this.load()); },
+        destroy() { this.controller?.abort(); },
         count(value) { return Math.max(0, Number(value) || 0); },
         get classifiedTotal() { return this.count(this.stats.compliantChecks) + this.count(this.stats.nonCompliantChecks); },
         get compliantPercent() { return this.classifiedTotal ? this.count(this.stats.compliantChecks) / this.classifiedTotal * 100 : 0; },
@@ -30,14 +34,17 @@ document.addEventListener('alpine:init', () => {
         progress(a) { return Math.min(100,this.count(a.progress?.percent)); },
         activityTime(value) { const t=new Date(value); if(!Number.isFinite(t.getTime()))return '—'; const minutes=Math.max(0,Math.floor((Date.now()-t.getTime())/60000)); return minutes<1?'Just now':minutes<60?`${minutes}m ago`:minutes<1440?`${Math.floor(minutes/60)}h ago`:minutes<2880?'Yesterday':t.toLocaleDateString(); },
         async load() {
-            if(this.requesting)return;
-            this.requesting=true; this.loading=true; this.error='';
+            const number = this.requestNumber = (this.requestNumber || 0) + 1;
+            this.controller?.abort(); this.controller = new AbortController();
+            this.requesting=true; this.loading=true; this.error=''; this.stats={}; this.changes=[]; this.assignments=[];
             try {
-                const { data } = await window.axios.get('/api/v1/auditor/metrics');
+                const { data } = await window.axios.get('/api/v1/auditor/metrics', { params: cycleParams(), signal: this.controller.signal });
+                if (number !== this.requestNumber) return;
                 this.stats = data.data || {}; this.changes = data.changes || []; this.assignments = data.dashboardAssignments || data.assignments || [];
                 if (!this.stats.assignmentStatuses || !this.stats.checklistResults) throw new Error('Dashboard API update required');
-            } catch { this.error = 'Unable to load your audit overview. Ensure the dashboard update is installed, then retry.'; }
-            finally { this.loading = false; this.requesting=false; this.$nextTick(() => window.renderIcons?.()); }
+                cycleLoaded(data.auditRecordCount);
+            } catch (error) { if (number === this.requestNumber && error.code !== 'ERR_CANCELED') this.error = 'Unable to load audit cycle information. Please try again.'; }
+            finally { if (number === this.requestNumber) { this.loading = false; this.requesting=false; this.$nextTick(() => window.renderIcons?.()); } }
         },
     }));
 });

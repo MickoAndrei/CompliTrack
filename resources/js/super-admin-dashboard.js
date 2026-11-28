@@ -1,5 +1,6 @@
 import { databaseSwitchControl } from './database-switch-control';
 import { portalDate } from './portal-date';
+import { cycleParams, watchAuditCycle, cycleLoaded } from './audit-cycle';
 export function formatArchiveBytes(value) {
     const bytes = Math.max(0, Number(value) || 0);
     const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -11,15 +12,21 @@ document.addEventListener('alpine:init', () => {
     window.Alpine.data('superAdminDashboard', () => ({
         loading: true, error: '', data: null, health: null, healthError: '', healthLoading: false, healthRefreshTimer: null,
         init() {
-            this.load(); this.loadHealth();
+            watchAuditCycle(this, () => this.load()); this.loadHealth();
             this.healthRefreshTimer = window.setInterval(() => this.loadHealth(), 60000);
         },
-        destroy() { window.clearInterval(this.healthRefreshTimer); },
+        destroy() { window.clearInterval(this.healthRefreshTimer); this.controller?.abort(); },
         async load() {
-            this.loading = true; this.error = '';
-            try { this.data = (await window.axios.get('/api/v1/system/dashboard')).data.data; }
-            catch { this.error = 'Dashboard records could not be loaded. Retry to get current data.'; }
-            finally { this.loading = false; this.$nextTick(() => window.renderIcons?.()); }
+            const number = this.requestNumber = (this.requestNumber || 0) + 1;
+            this.controller?.abort(); this.controller = new AbortController();
+            this.loading = true; this.error = ''; this.data = null;
+            try {
+                const response = await window.axios.get('/api/v1/system/dashboard', { params: cycleParams(), signal: this.controller.signal });
+                if (number !== this.requestNumber) return;
+                this.data = response.data.data; cycleLoaded(this.data.auditRecordCount);
+            } catch (error) {
+                if (number === this.requestNumber && error.code !== 'ERR_CANCELED') this.error = 'Unable to load audit cycle information. Please try again.';
+            } finally { if (number === this.requestNumber) { this.loading = false; this.$nextTick(() => window.renderIcons?.()); } }
         },
         async loadHealth() {
             if (this.healthLoading) return;

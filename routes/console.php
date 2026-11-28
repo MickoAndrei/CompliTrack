@@ -11,6 +11,12 @@ use App\Services\SystemSettingsService;
 use App\Services\SystemBackupService;
 use App\Services\DatabaseSwitchService;
 
+Artisan::command('audit-cycles:sync {--apply : Save cycles from verified audit plan schedules}', function () {
+    $result = app(\App\Services\AuditCycleCatalog::class)->sync((bool) $this->option('apply'));
+    $this->info(json_encode($result));
+    if (!$this->option('apply')) $this->comment('Preview only. Use --apply to save cycle metadata; historical audit records are never reassigned.');
+})->purpose('Import audit cycles from existing plan schedules using stable plan IDs');
+
 Artisan::command('complitrack:backup', function () {
     try {
         $file = app(SystemBackupService::class)->create();

@@ -33,7 +33,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
         };
         await send('Emulation.setDeviceMetricsOverride',{width:1440,height:960,deviceScaleFactor:1,mobile:false});
         await login('CET-IT:department_head');
-        assert.equal(await evaluate('document.body.innerText.includes("Authorized oversight")'),true,'Department head sees scoped oversight');
+        assert.equal(await evaluate('document.body.innerText.includes("Authorized Oversight")'),true,'Department head sees scoped oversight');
         await send('Page.navigate',{url:'http://localhost:8000/auditee/documents'});
         await waitFor('!!document.querySelector(".qms-document") && !Alpine.$data(document.querySelector(".qms-explorer")).loading');
         assert.equal(await evaluate('Alpine.$data(document.querySelector(".qms-explorer")).tree.units.length'),1,'Department Head sees one department');

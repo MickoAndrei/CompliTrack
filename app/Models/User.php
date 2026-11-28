@@ -86,6 +86,8 @@ class User extends Authenticatable implements JWTSubject
             'createdAt' => 'datetime',
             'updatedAt' => 'datetime',
             'lastLoginAt' => 'datetime',
+            'passwordChangedAt' => 'datetime',
+            'passwordChangeRequired' => 'boolean',
             // Read timestamps created before this model used camelCase names.
             'created_at' => 'datetime',
             'updated_at' => 'datetime',

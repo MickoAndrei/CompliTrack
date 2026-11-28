@@ -56,6 +56,24 @@ class ProfileTest extends TestCase
         }
         $this->patch('/profile', ['fullName' => 'Other Name'])->assertRedirect('/login');
         $this->patch('/profile/password', [])->assertRedirect('/login');
+        $this->getJson('/session/logout-token')->assertUnauthorized();
+        $this->get('/logout')->assertRedirect('/login');
+    }
+
+    public function test_authenticated_logout_token_uses_the_current_session(): void
+    {
+        $this->actor(0);
+        $response = $this->getJson('/session/logout-token')->assertOk();
+        $this->assertSame(session()->token(), $response->json('token'));
+        $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
+    }
+
+    public function test_get_logout_returns_to_profile_without_signing_out(): void
+    {
+        $user = $this->actor(0);
+        $this->get('/logout')->assertRedirect('/profile')
+            ->assertSessionHas('status', 'Use Log Out to securely end your session.');
+        $this->assertAuthenticatedAs($user);
     }
 
     public function test_users_cannot_open_another_roles_profile_url(): void

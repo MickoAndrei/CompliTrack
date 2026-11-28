@@ -1,4 +1,5 @@
 import { portalDate } from './portal-date.js';
+window.__complitrackUserStatusVite = true;
 const endpoint = '/api/v1/users';
 const message = (error, fallback) => error.response?.data?.message || fallback;
 
@@ -6,14 +7,14 @@ const message = (error, fallback) => error.response?.data?.message || fallback;
 export function enhancedUserManagement(config) {
     if (!config.enhancedUsers) return {};
     return {
-        userForm: { _id: null, fullName: '', email: '', roleId: 3, departmentId: '', isActive: true, assignedDepartmentIds: [], archiveResponsibility: '', archiveUnitIds: [], archiveCollegeIds: [], archiveCluster: '' },
+        userForm: { _id: null, fullName: '', email: '', roleId: 3, departmentId: '', isActive: false, assignedDepartmentIds: [], archiveResponsibility: '', archiveUnitIds: [], archiveCollegeIds: [], archiveCluster: '' },
         summary: null, options: { departments: [], colleges: [], responsibilities: [] },
         optionsLoadedAt: 0,
         userOptionsLoading: false,
         userRequestController: null,
         filters: { roleId: '', departmentId: '', responsibility: '', status: '' },
         requestNumber: 0, detailRequest: 0, details: null, detailLoading: false, detailError: '',
-        formError: '', fieldErrors: {}, originalUser: null, menuTarget: null, menuTrigger: null, actionTarget: null, action: '', actionError: '',
+        formError: '', fieldErrors: {}, originalUser: null, menuTarget: null, menuTrigger: null, actionTarget: null, action: '', actionError: '', actionReason: '',
         collegeResponsibility() { return ['college_dean', 'college_secretary', 'cluster_administrator'].includes(this.userForm.archiveResponsibility); },
         clusterPosition() { return this.userForm.archiveResponsibility === 'cluster_administrator'; },
         changeCluster() {
@@ -74,10 +75,11 @@ export function enhancedUserManagement(config) {
             this.closeUserMenu(); this.originalUser = row ? structuredClone(Alpine.raw(row)) : null;
             this.formError = ''; this.fieldErrors = {};
             this.userForm = { _id: row?._id || null, fullName: row?.fullName || '', email: row?.email || '', roleId: Number(row?.roleId ?? 3),
-                departmentId: row?.departmentId || '', isActive: row?.isActive ?? true,
+                departmentId: row?.departmentId || '', isActive: row ? Boolean(row.isActive) : false,
                 assignedDepartmentIds: [...(row?.assignedDepartmentIds || [])], archiveResponsibility: row?.archiveResponsibility || '',
                 archiveUnitIds: [...(row?.archiveUnitIds || [])], archiveCollegeIds: [...(row?.archiveCollegeIds || [])], archiveCluster: row?.archiveCluster || '' };
             this.$refs.userEditor.showModal();
+            this.$nextTick(() => window.renderIcons?.());
         },
         changeResponsibility() {
             this.userForm.archiveUnitIds = []; this.userForm.archiveCollegeIds = []; this.userForm.archiveCluster = '';
@@ -85,6 +87,7 @@ export function enhancedUserManagement(config) {
         },
         changePrimaryRole() {
             if (this.userForm.roleId !== 2) this.userForm.assignedDepartmentIds = [];
+            if (Number(this.userForm.roleId) === 0) this.userForm.isActive = true;
         },
         async saveUser() {
             if (this.saving) return;
@@ -137,7 +140,7 @@ export function enhancedUserManagement(config) {
             finally { if (number === this.detailRequest) this.detailLoading = false; }
         },
         requestUserAction(action, row) {
-            this.closeUserMenu(); this.action = action; this.actionTarget = row; this.actionError = '';
+            this.closeUserMenu(); this.action = action; this.actionTarget = row; this.actionError = ''; this.actionReason = '';
             this.$refs.userAction.showModal();
         },
         async confirmUserAction() {
@@ -145,8 +148,12 @@ export function enhancedUserManagement(config) {
             this.saving = true; this.actionError = '';
             try {
                 const url = `${endpoint}/${encodeURIComponent(this.actionTarget._id)}`;
-                if (this.action === 'deactivate') await axios.delete(url);
-                else await axios.post(`${url}/${this.action === 'reset' ? 'reset-password' : 'reactivate'}`);
+                if (this.action === 'deactivate') {
+                    const reason = this.actionReason.trim();
+                    await axios.delete(url, { data: reason ? { reason } : {} });
+                } else {
+                    await axios.post(`${url}/${this.action === 'reset' ? 'reset-password' : 'reactivate'}`);
+                }
                 this.$refs.userAction.close(); this.showSuccessPopup(this.action === 'reset' ? 'Password reset link sent.' : 'Account status updated.');
                 await this.load(this.page, { refreshOptions: true });
             } catch (error) { this.actionError = message(error, 'This action could not be completed.'); }

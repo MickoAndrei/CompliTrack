@@ -53,7 +53,7 @@ class SettingsController extends Controller
         return response()->json($databaseSwitch->progress($requestId))->header('Cache-Control', 'no-store');
     }
 
-    public function update(Request $request, SystemSettingsService $settings)
+    public function update(Request $request, SystemSettingsService $settings, DatabaseSwitchService $databaseSwitch)
     {
         $data = $request->validate([
             'backupsEnabled' => ['sometimes', 'required', 'boolean'],
@@ -61,7 +61,7 @@ class SettingsController extends Controller
         ]);
         app(SystemOperationLock::class)->run(fn () => $settings->update(fn ($state) => array_replace($state, $data)));
 
-        return $this->show($settings);
+        return $this->show($settings, $databaseSwitch);
     }
 
     public function backup(SystemBackupService $backup)

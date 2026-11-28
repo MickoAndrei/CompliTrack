@@ -11,7 +11,7 @@ class SuperAdminDashboardController extends Controller
 {
     public function summary(Request $request, SuperAdminDashboard $dashboard)
     {
-        return response()->json(['data' => $dashboard->summary($request->user())])->header('Cache-Control', 'no-store');
+        return response()->json(['data' => $dashboard->summary($request->user(), \App\Services\DashboardCycle::fromRequest($request))])->header('Cache-Control', 'no-store');
     }
 
     public function health()

@@ -462,7 +462,8 @@ class QmsArchivesMongoTest extends TestCase
             ->assertJsonMissing(['_id' => (string) $doc->getKey()])->assertJsonMissing(['_id' => (string) $nested->getKey()]);
         $this->getJson('/api/v1/documents?view=department')->assertOk()->assertJsonPath('meta.total', 3)->assertJsonMissing(['_id' => (string) $shared->getKey()]);
         $this->getJson('/api/v1/documents?view=my')->assertOk()->assertJsonPath('meta.total', 4)->assertJsonMissing(['_id' => (string) $foreign->getKey()]);
-        $this->getJson('/api/v1/documents?view=recent')->assertOk()->assertJsonPath('meta.total', 4);
+        // Recent lists files actually opened by this user, not newly created records.
+        $this->getJson('/api/v1/documents?view=recent')->assertOk()->assertJsonPath('meta.total', 0);
         $this->getJson('/api/v1/documents?view=cycles')->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0._id', (string) $shared->getKey());
         $this->getJson('/api/v1/documents?view=assigned')->assertOk()->assertJsonPath('meta.total', 0);
         $this->getJson('/api/v1/documents/'.$latest->getKey())->assertOk()->assertJsonCount(2, 'versions');
@@ -754,7 +755,7 @@ class QmsArchivesMongoTest extends TestCase
         $restricted = ArchiveDocument::where('mockSeedKey', \App\Services\QmsDevelopmentData::KEY.':document:CET-IT:restricted')->firstOrFail();
         $this->actingAs($other)->getJson('/api/v1/documents/'.$restricted->getKey())->assertNotFound();
         $this->actingAs($head)->getJson('/api/v1/documents/'.$restricted->getKey())->assertOk();
-        $this->get('/auditee/dashboard')->assertOk()->assertSee('Authorized oversight')->assertDontSee('QMS-DEMO-RETURNED');
+        $this->get('/auditee/dashboard')->assertOk()->assertSee('Authorized Oversight')->assertDontSee('QMS-DEMO-RETURNED');
         $submitted = Audit::where('mockSeedKey', \App\Services\QmsDevelopmentData::KEY.':audit:submitted')->firstOrFail();
         $this->actingAs($atl)->get('/audits/'.$submitted->getKey())->assertOk();
         $kitPlan = ArchiveDocument::where('sourceImportKey', 'complitrack-claveria-cet-demo-v1:DOC-PLAN-001')->firstOrFail();

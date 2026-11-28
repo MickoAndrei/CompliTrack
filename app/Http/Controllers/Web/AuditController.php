@@ -82,7 +82,9 @@ class AuditController extends Controller
     public function metrics(Request $request)
     {
         abort_unless((int) $request->user()->roleId === 2, 403);
-        $checks = $this->scopes->checks($request->user())->whereIn('departmentId', $this->scopes->assignedDepartmentIds($request->user()))->get();
+        $cycle = \App\Services\DashboardCycle::fromRequest($request);
+        $checkQuery = $this->scopes->checks($request->user())->whereIn('departmentId', $this->scopes->assignedDepartmentIds($request->user()));
+        $checks = ($cycle ? $cycle->checks($checkQuery) : $checkQuery)->get();
         $stats = ['totalChecks' => $checks->whereIn('result', ['compliant', 'non_compliant'])->count(),
             'compliantChecks' => $checks->where('result', 'compliant')->count(),
             'openCars' => $checks->whereIn('correctiveStatus', ['open', 'in_progress', 'awaiting_verification', 'returned_for_revision'])->count(),
@@ -90,7 +92,8 @@ class AuditController extends Controller
             'nonconformities' => $checks->where('result', 'non_compliant')->count(), 'pendingChecks' => 0,
             'nonCompliantChecks' => $checks->where('result', 'non_compliant')->count(),
             'closedThisMonth' => $checks->filter(fn ($check) => $check->correctiveStatus === 'closed' && $check->closedAt?->gte(now()->startOfMonth()))->count()];
-        $audits = $this->query($request)->orderBy('updatedAt', 'desc')->get();
+        $auditQuery = $this->query($request);
+        $audits = ($cycle ? $cycle->audits($auditQuery) : $auditQuery)->orderBy('updatedAt', 'desc')->get();
         $stats['observations'] = 0;
         // Dashboard-only counters: keep existing API metrics compatible with other clients.
         $stats['checklistResults'] = ['N' => 0, 'C' => 0, 'O' => 0];
@@ -137,7 +140,7 @@ class AuditController extends Controller
         });
         $changes = $changes->map(fn ($change) => $change + ['url' => '/auditor/checks/'.$change['id']])
             ->concat($auditActivity)->filter(fn ($change) => $change['at'])->sortByDesc('at')->take(4)->values();
-        return response()->json(['data' => $stats, 'changes' => $changes,
+        return response()->json(['data' => $stats, 'changes' => $changes, 'cycle' => $cycle?->metadata(), 'auditRecordCount' => $audits->count() + $checks->count(),
             'assignments' => $audits->take(3)->map(fn ($audit) => [
                 'id' => (string) $audit->getKey(), 'code' => $audit->auditCode, 'title' => $audit->title,
                 'status' => $audit->status, 'department' => $audit->departmentName,
@@ -180,6 +183,8 @@ class AuditController extends Controller
     {
         abort_unless((int) $request->user()->roleId === 1 && $request->user()->isActive, 403);
         $audit = $this->query($request)->where('_id', MongoId::parse($id))->firstOrFail();
+        app(\App\Services\AuditCycleGuard::class)->ensureWritable($audit);
+        abort_if(!empty($audit->sourceScheduleEntryId), 403, 'Assignments generated from an approved plan must be changed through an authorized plan revision.');
         $request->validate(['version' => 'required|integer', 'changeReason' => 'required|string|max:2000']);
         abort_unless((int) $audit->version === (int) $request->input('version'), 409);
         abort_unless(in_array($audit->status, ['draft', 'ready'], true)
@@ -220,13 +225,15 @@ class AuditController extends Controller
             foreach ($audit->evidenceRequests ?? [] as $entry) { foreach ($entry['responses'] ?? [] as $response) { if (!empty($response['archiveId'])) { $ids[] = $response['archiveId']; } } }
             $attachments = app(\App\Services\AtlWorkspace::class)->evidence($request->user(), $ids);
             $actorIds = collect($audit->history ?? [])->pluck('actor')->push((string) $audit->auditorId)->filter()->unique()->values()->all();
-            $people = User::whereIn('_id', $actorIds)->get(['fullName'])->keyBy(fn ($u) => (string) $u->getKey());
+            foreach ($audit->checklists ?? [] as $group) { $actorIds = array_merge($actorIds, $group['auditeeIds'] ?? []); }
+            $people = User::whereIn('_id', array_values(array_unique($actorIds)))->get(['fullName'])->keyBy(fn ($u) => (string) $u->getKey());
             $previous = collect($audit->history ?? [])->where('action', 'return')->last();
             $revisionBaseline = isset($previous['previousItems']) ? collect($previous['previousItems'])->keyBy('id') : null;
             return response()->view('admin.audit-review', compact('audit', 'progress', 'linkedCars', 'attachments', 'people', 'revisionBaseline'))->header('Cache-Control', 'no-store');
         }
         $readiness = AuditChecklist::readiness($audit->items ?? [], $audit->evidenceRequests ?? []);
         $peopleIds = [(string) $audit->auditorId, (string) $audit->reviewerId];
+        foreach ($audit->checklists ?? [] as $group) { $peopleIds = array_merge($peopleIds, $group['auditeeIds'] ?? []); }
         foreach ($audit->history ?? [] as $event) { $peopleIds[] = $event['actor'] ?? ''; }
         foreach ($audit->items ?? [] as $item) {
             foreach ($item['evidence'] ?? [] as $evidence) { $peopleIds[] = $evidence['reviewedBy'] ?? ''; }
@@ -247,7 +254,8 @@ class AuditController extends Controller
     public function update(Request $request, string $id)
     {
         $audit = $this->query($request)->where('_id', MongoId::parse($id))->firstOrFail();
-        $request->validate(['version' => 'required|integer', 'action' => 'required|in:add,edit,remove,move,ready,evaluate,evidence,interview,submit,accept,return']);
+        app(\App\Services\AuditCycleGuard::class)->ensureWritable($audit);
+        $request->validate(['version' => 'required|integer', 'action' => 'required|in:create_checklist,add,edit,remove,move,ready,evaluate,evidence,interview,submit,accept,return']);
         abort_unless((int) $request->input('version') === (int) $audit->version, 409, 'This audit changed. Refresh before saving again.');
         $action = $request->input('action');
         $review = in_array($action, ['accept', 'return'], true);
@@ -255,12 +263,35 @@ class AuditController extends Controller
             : (int) $request->user()->roleId === 2 && in_array($audit->status, ['draft', 'ready', 'returned'], true), 403);
         $items = $audit->items ?? [];
         $changes = [];
+        $groups = $audit->checklists ?? [];
+        $groupId = null;
         if (in_array($action, ['edit', 'remove', 'move', 'evaluate', 'evidence'], true)) {
             $request->validate(['item' => 'required|integer|min:0']);
             $index = (int) $request->input('item');
             abort_unless(isset($items[$index]), 404);
+            $groupId = $items[$index]['checklistId'] ?? null;
         }
-        if (in_array($action, ['add', 'edit', 'remove', 'move'], true)) {
+        if ($action === 'create_checklist') {
+            abort_unless($audit->status === 'draft', 403);
+            abort_if(!empty($audit->sourceScheduleEntryId), 403,
+                'DPMs outside the approved schedule must be added through an authorized plan revision.');
+            $data = $request->validate(['documentCode' => 'required|string|max:160', 'documentTitle' => 'required|string|max:500',
+                'auditeeIds' => 'required|array|min:1|max:50', 'auditeeIds.*' => 'required|distinct|regex:/^[a-f0-9]{24}$/i']);
+            $ids = array_map('strval', $data['auditeeIds']);
+            $valid = User::whereIn('_id', array_map(fn ($id) => MongoId::parse($id), $ids))
+                ->whereIn('departmentId', [MongoId::parse((string) $audit->departmentId), (string) $audit->departmentId])
+                ->where('roleId', 3)->where('isActive', true)->count();
+            abort_unless($valid === count($ids), 403);
+            abort_if(count($groups) >= 100, 422);
+            foreach ($groups as $group) {
+                if (strcasecmp(trim($group['documentCode']), trim($data['documentCode'])) === 0) {
+                    throw ValidationException::withMessages(['documentCode' => 'A checklist for this document already exists.']);
+                }
+            }
+            $groupId = (string) \Illuminate\Support\Str::uuid();
+            $groups[] = $data + ['id' => $groupId];
+            $changes['checklists'] = $groups;
+        } elseif (in_array($action, ['add', 'edit', 'remove', 'move'], true)) {
             if (in_array($action, ['edit', 'remove'], true)) {
                 abort_if(collect($audit->evidenceRequests ?? [])->contains('itemId', $items[$index]['id']), 403, 'A requested check item must be retained.');
             }
@@ -268,6 +299,29 @@ class AuditController extends Controller
             if ($action === 'add') {
                 $data = $request->validate(['question' => 'required|string|max:2000', 'reference' => 'nullable|string|max:500']);
                 abort_if(count($items) >= 200, 422, 'Maximum 200 items per audit.');
+                $groupId = $request->input('checklistId');
+                $group = collect($groups)->firstWhere('id', $groupId);
+                // Older clients may still add flat items to existing legacy-only audits.
+                if ($groups || $groupId) {
+                    abort_unless($group, 422, 'Select an existing DPM checklist.');
+                    $data['checklistId'] = $groupId;
+                    $person = $request->validate(['auditeeId' => 'required|string'])['auditeeId'];
+                    $auditee = User::where('_id', MongoId::parse($person))
+                        ->whereIn('departmentId', [MongoId::parse((string) $audit->departmentId), (string) $audit->departmentId])
+                        ->where('roleId', 3)->where('isActive', true)->first();
+                    abort_unless($auditee, 403, 'Select an active auditee from this audit department or office.');
+                    if (!in_array($person, $group['auditeeIds'] ?? [], true)) {
+                        foreach ($groups as &$candidate) {
+                            if (($candidate['id'] ?? null) === $groupId) {
+                                $candidate['auditeeIds'] = array_values(array_unique(array_merge($candidate['auditeeIds'] ?? [], [$person])));
+                                break;
+                            }
+                        }
+                        unset($candidate);
+                        $changes['checklists'] = $groups;
+                    }
+                    $data['auditeeId'] = $person;
+                }
                 $items[] = $data + ['id' => (string) \Illuminate\Support\Str::uuid(), 'result' => null, 'remarks' => '', 'evidence' => []];
             } elseif ($action === 'edit') {
                 $data = $request->validate(['question' => 'required|string|max:2000', 'reference' => 'nullable|string|max:500']);
@@ -275,17 +329,18 @@ class AuditController extends Controller
             } elseif ($action === 'remove') {
                 array_splice($items, $index, 1);
             } else {
-                if ($index > 0) { [$items[$index - 1], $items[$index]] = [$items[$index], $items[$index - 1]]; }
+                for ($previous = $index - 1; $previous >= 0; $previous--) { if (($items[$previous]['checklistId'] ?? null) === $groupId) { [$items[$previous], $items[$index]] = [$items[$index], $items[$previous]]; break; } }
             }
         } elseif ($action === 'ready') {
             abort_unless($audit->status === 'draft' && count($items), 422);
+            foreach ($groups as $group) { abort_unless(collect($items)->contains('checklistId', $group['id']), 422, 'Every DPM must have a check item.'); }
             $changes['status'] = 'ready';
         } elseif ($action === 'evaluate') {
             abort_if($audit->status === 'draft', 422, 'Mark the checklist ready first.');
             if (empty($items[$index]['evidence'])) {
                 throw ValidationException::withMessages(['evidence' => 'Record an evidence review before choosing N/C/O. No file upload is required.']);
             }
-            $data = $request->validate(['result' => 'required|in:N,C,O', 'remarks' => 'required|string|max:5000', 'finding' => 'nullable|string|max:5000']);
+            $data = $request->validate(['result' => 'required|in:N,C,O', 'remarks' => 'required|string|max:5000', 'finding' => 'required_if:result,N|nullable|string|max:5000']);
             if ($data['result'] === 'C') { $data['finding'] = null; }
             $items[$index] = array_replace($items[$index], $data, ['evaluatedBy' => (string) $request->user()->getKey(), 'evaluatedAt' => now()->utc()->toIso8601String()]);
         } elseif ($action === 'evidence') {
@@ -307,6 +362,7 @@ class AuditController extends Controller
         }
         $history = $audit->history ?? [];
         $history[] = ['action' => $action, 'actor' => (string) $request->user()->getKey(), 'at' => now()->utc()->toIso8601String(),
+            'checklistId' => $groupId, 'itemId' => isset($index) ? ($audit->items[$index]['id'] ?? null) : ($action === 'add' ? ($items[array_key_last($items)]['id'] ?? null) : null),
             'notes' => $request->input('reviewNotes'), 'previousItems' => $audit->items ?? [], 'previousStatus' => $audit->status];
         $updated = $this->query($request)->where('_id', $audit->getKey())->where('version', (int) $audit->version)->where('status', $audit->status)
             ->update($changes + ['items' => $items, 'history' => $history, 'version' => (int) $audit->version + 1]);
@@ -322,6 +378,6 @@ class AuditController extends Controller
                 $request->user()->getKey());
         }
         if ($request->expectsJson()) { return response()->json(['message' => $review ? 'Audit review recorded.' : 'Audit saved.', 'status' => $changes['status'] ?? $audit->status]); }
-        return back()->with('status', 'Audit saved.');
+        return back()->with('status', 'Audit saved.')->with('workspaceChecklist', $groupId);
     }
 }

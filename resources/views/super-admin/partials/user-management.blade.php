@@ -22,7 +22,7 @@
         <label>Department / office<select x-model="filters.departmentId" @change="load(1)"><option value="">All departments / offices</option><template x-for="unit in options.departments" :key="unit._id"><option :value="unit._id" x-text="unit.name"></option></template></select></label>
         <label>Position<select x-model="filters.responsibility" @change="load(1)"><option value="">All positions</option><template x-for="responsibility in options.responsibilities" :key="responsibility"><option :value="responsibility" x-text="responsibilityName(responsibility)"></option></template></select></label>
         <label>Account status<select x-model="filters.status" @change="load(1)"><option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select></label>
-        <div class="directory-filter-actions"><button class="um-primary user-create-trigger" type="button" @click="startUserCreate()" :disabled="loading || !summary"><i data-lucide="user-round-plus" aria-hidden="true"></i>Create User</button><button class="um-secondary" type="button" @click="clearUserFilters()">Clear filters</button></div>
+        <div class="directory-filter-actions"><button class="um-primary user-create-trigger" type="button" @click="startUserCreate(); if (!window.__complitrackUserStatusVite) userForm.isActive = false;" :disabled="loading || !summary"><i data-lucide="user-round-plus" aria-hidden="true"></i>Create User</button><button class="um-secondary" type="button" @click="clearUserFilters()">Clear filters</button></div>
     </div>
     <div class="um-loading" x-show="loading"><span class="sr-only" role="status">Loading users...</span><x-dashboard-skeleton type="table" :columns="7" /></div>
     <div x-page-notice class="um-error" role="alert" x-show="error" x-cloak><p x-text="error"></p><button class="um-secondary" type="button" @click="load()">Retry</button></div>
@@ -46,9 +46,9 @@
     @include('components.partials.attention-pagination', ['label' => 'User pages'])
 </div>
 <div class="um-menu" x-ref="userMenu" popover="auto" role="menu" aria-label="User actions" @keydown="menuKey($event)" @toggle="if ($event.newState === 'closed') menuTarget = null">
-    <button role="menuitem" type="button" @click="viewUser(menuTarget)">View User Details</button><button role="menuitem" type="button" @click="startUserEdit(menuTarget)">Edit user</button><button role="menuitem" type="button" @click="requestUserAction('reset', menuTarget)">Send password reset link</button>
-    <button role="menuitem" type="button" x-show="menuTarget?.isActive" :disabled="!menuTarget?.canDeactivate || menuTarget?._id === @js((string) auth()->id())" @click="requestUserAction('deactivate', menuTarget)" class="um-danger">Deactivate account</button>
-    <button role="menuitem" type="button" x-show="menuTarget && !menuTarget.isActive" @click="requestUserAction('reactivate', menuTarget)">Reactivate account</button>
+    <button role="menuitem" type="button" @click="viewUser(menuTarget)">View Account Details</button><button role="menuitem" type="button" @click="startUserEdit(menuTarget)">Edit User Information</button><button role="menuitem" type="button" @click="requestUserAction('reset', menuTarget)">Send password reset link</button>
+    <button role="menuitem" type="button" x-show="menuTarget?.isActive" :disabled="!menuTarget?.canDeactivate || menuTarget?._id === @js((string) auth()->id())" @click="requestUserAction('deactivate', menuTarget)" class="um-danger">Deactivate Account</button>
+    <button role="menuitem" type="button" x-show="menuTarget && !menuTarget.isActive" @click="requestUserAction('reactivate', menuTarget)">Activate Account</button>
 </div>
 <dialog class="um-dialog" x-ref="userEditor" aria-labelledby="um-editor-title" @cancel="if (saving) $event.preventDefault()">
     <form @submit.prevent="saveUser()">
@@ -65,7 +65,37 @@
             </div><p x-show="clusterPosition()">Select the group this Cluster Administrator belongs to.</p><p x-show="collegeResponsibility() && !clusterPosition()">College-level positions apply to the selected college, not an individual department.</p><p x-show="Number(userForm.roleId) === 2">Auditors receive access only to explicitly assigned audits and permitted evidence.</p></fieldset>
             <fieldset :disabled="saving"><legend>Security and Permissions</legend><div class="um-fields">
                 <label>Primary account role<select x-model.number="userForm.roleId" @change="changePrimaryRole()" :disabled="!!originalUser && (Number(originalUser.roleId) === 0 || !!originalUser.isAuditTeamLeader)" aria-describedby="um-role-hint" required>@foreach ([0 => 'Super Admin', 1 => 'Admin', 2 => 'Auditor', 3 => 'Auditee'] as $id => $name)<option :value="{{ $id }}">{{ $name }}</option>@endforeach</select><span id="um-role-hint" class="um-field-hint" x-show="originalUser && (Number(originalUser.roleId) === 0 || originalUser.isAuditTeamLeader)"><i data-lucide="lock-keyhole" aria-hidden="true"></i><span x-text="Number(originalUser?.roleId) === 0 ? 'Locked: Super Admin accounts cannot be demoted.' : 'Locked to preserve the Audit Team Leader role and audit assignments.'"></span></span></label>
-                <label class="um-account-field"><span class="um-account-spacer" aria-hidden="true">&nbsp;</span><span class="um-account-control"><input type="checkbox" x-model="userForm.isActive" :disabled="originalUser && (!originalUser.canDeactivate || originalUser._id === @js((string) auth()->id())) || Number(userForm.roleId) === 0"><span>Account is active</span></span></label>
+            </div>
+            <div class="um-status-section" role="radiogroup" aria-labelledby="um-account-status-heading">
+                <div class="um-status-heading">
+                    <span id="um-account-status-heading">Account Status</span>
+                    <span class="um-status-selected-pill" :class="userForm.isActive ? 'is-active' : 'is-inactive'" x-text="userForm.isActive ? 'Selected: Active' : 'Selected: Inactive'"></span>
+                </div>
+                <div class="um-status-cards">
+                    <label class="um-status-card" :class="{ 'is-selected is-active': Boolean(userForm.isActive), 'is-disabled': (originalUser && (!originalUser.canDeactivate || originalUser._id === @js((string) auth()->id()))) || Number(userForm.roleId) === 0 }">
+                        <input type="radio" name="userAccountStatus" value="true"
+                            :checked="Boolean(userForm.isActive)"
+                            @change="userForm.isActive = true"
+                            :disabled="(originalUser && (!originalUser.canDeactivate || originalUser._id === @js((string) auth()->id()))) || Number(userForm.roleId) === 0">
+                        <span class="um-status-card-icon is-active" aria-hidden="true"><i data-lucide="user-check"></i></span>
+                        <span class="um-status-card-copy">
+                            <strong>Active</strong>
+                            <small>Allow the user to access the system after completing account setup.</small>
+                        </span>
+                    </label>
+                    <label class="um-status-card" :class="{ 'is-selected is-inactive': !userForm.isActive, 'is-disabled': (originalUser && (!originalUser.canDeactivate || originalUser._id === @js((string) auth()->id()))) || Number(userForm.roleId) === 0 }">
+                        <input type="radio" name="userAccountStatus" value="false"
+                            :checked="!userForm.isActive"
+                            @change="userForm.isActive = false"
+                            :disabled="(originalUser && (!originalUser.canDeactivate || originalUser._id === @js((string) auth()->id()))) || Number(userForm.roleId) === 0">
+                        <span class="um-status-card-icon is-inactive" aria-hidden="true"><i data-lucide="user"></i></span>
+                        <span class="um-status-card-copy">
+                            <strong>Inactive</strong>
+                            <small>Create the account but restrict system access until an authorized administrator activates it.</small>
+                        </span>
+                    </label>
+                </div>
+                <span class="um-field-hint" x-show="Number(userForm.roleId) === 0"><i data-lucide="lock-keyhole" aria-hidden="true"></i>Super Admin accounts remain active and cannot be set to Inactive.</span>
             </div><div class="um-audit-assignment" x-show="Number(userForm.roleId) === 2"><p>Choose where this auditor is eligible for assignments. Access is granted through explicitly assigned audits.</p><label>Eligible audit departments/offices<select data-auditor-unit-picker @change="if ($event.target.value && !userForm.assignedDepartmentIds.includes($event.target.value)) userForm.assignedDepartmentIds.push($event.target.value); $event.target.value = ''" aria-describedby="um-audit-units-hint"><option value="">Select a department/office</option><template x-for="unit in options.departments.filter(unit => unit.auditEligible ?? unit.authorizedCet)" :key="unit._id"><option :value="unit._id" :disabled="userForm.assignedDepartmentIds.includes(unit._id)" x-text="unit.name"></option></template></select><span class="um-field-hint" id="um-audit-units-hint">Select departments/offices one at a time. Remove a selection using its remove button.</span></label><div class="um-selected-units"><template x-for="id in userForm.assignedDepartmentIds" :key="id"><span class="um-selected-unit"><span x-text="options.departments.find(unit => unit._id === id)?.name || id"></span><button type="button" @click="userForm.assignedDepartmentIds = userForm.assignedDepartmentIds.filter(value => value !== id)" :aria-label="'Remove ' + (options.departments.find(unit => unit._id === id)?.name || id)">&times;</button></span></template></div></div>
             <p class="um-account-note" x-show="!userForm._id">A secure account setup link will be emailed. No existing credentials are changed.</p><p class="um-account-note" x-show="userForm._id">Passwords are managed through the existing password reset flow. Positions do not change the primary role.</p><p class="um-account-note" x-show="originalUser?.isAuditTeamLeader">This Admin is an Audit Team Leader. Its role and audit assignments are protected.</p></fieldset>
         </div><footer><button class="um-secondary" type="button" :disabled="saving" @click="$refs.userEditor.close()">Cancel</button><button class="um-primary user-create-submit" type="submit" :disabled="saving" x-text="saving ? 'Saving...' : (userForm._id ? 'Save changes' : 'Create User')"></button></footer>
@@ -89,6 +119,6 @@
         </div></template>
     </div><footer><button class="um-secondary" type="button" @click="$refs.userDetails.close()">Close</button></footer>
 </dialog>
-<dialog class="um-dialog um-confirm" :class="{'um-password-reset': action === 'reset', 'um-deactivate': action === 'deactivate'}" x-ref="userAction" aria-labelledby="um-action-title" @cancel="if (saving) $event.preventDefault()">
-    <header><h2 id="um-action-title" x-text="action === 'reset' ? 'Send password reset link?' : action === 'deactivate' ? 'Deactivate account?' : 'Reactivate account?'"></h2></header><div class="um-dialog-body"><p x-text="actionTarget ? `${actionTarget.fullName} · ${actionTarget.email}` : ''"></p><p x-show="action === 'deactivate'">This user will lose access. Their records and relationships will be retained.</p><p x-show="action === 'reset'">Send a secure, time-limited link to the account email. The current password stays valid until the user completes the reset.</p><p x-page-notice class="um-error" role="alert" x-show="actionError" x-text="actionError"></p></div><footer><button class="um-secondary" type="button" :disabled="saving" @click="$refs.userAction.close()">Cancel</button><button class="um-primary" type="button" :disabled="saving" @click="confirmUserAction()" x-text="saving ? 'Working...' : (action === 'deactivate' ? 'Deactivate' : 'Confirm')"></button></footer>
+<dialog class="um-dialog um-confirm" :class="{'um-password-reset': action === 'reset', 'um-deactivate': action === 'deactivate'}" x-ref="userAction" x-init="if (typeof actionReason === 'undefined') actionReason = ''" aria-labelledby="um-action-title" @cancel="if (saving) $event.preventDefault()">
+    <header><h2 id="um-action-title" x-text="action === 'reset' ? 'Send password reset link?' : action === 'deactivate' ? 'Deactivate account?' : 'Activate account?'"></h2></header><div class="um-dialog-body"><p x-text="actionTarget ? `${actionTarget.fullName} · ${actionTarget.email}` : ''"></p><p x-show="action === 'deactivate'">Are you sure you want to deactivate this account? The user will no longer be able to access CompliTrack. Existing audit records and historical activities will be preserved.</p><p x-show="action === 'reactivate'">Activate this account so the user can sign in and access their assigned CompliTrack dashboard.</p><p x-show="action === 'reset'">Send a secure, time-limited link to the account email. The current password stays valid until the user completes the reset.</p><label class="um-action-reason" x-show="action === 'deactivate'">Reason for deactivation (optional)<textarea x-model="actionReason" maxlength="500" placeholder="Record why this account is being deactivated"></textarea></label><p x-page-notice class="um-error" role="alert" x-show="actionError" x-text="actionError"></p></div><footer><button class="um-secondary" type="button" :disabled="saving" @click="$refs.userAction.close()">Cancel</button><button class="um-primary" type="button" :disabled="saving" @click="confirmUserAction()" x-text="saving ? 'Working...' : (action === 'deactivate' ? 'Deactivate Account' : action === 'reactivate' ? 'Activate Account' : 'Confirm')"></button></footer>
 </dialog>

@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Models\{ArchiveDocument, Audit, Department, Role, User};
+use App\Models\{ArchiveDocument, Audit, AuditPlan, Department, Role, User};
 use App\Services\{AuditAssignment, AuditPlanPermissions};
 use Illuminate\Support\Facades\{DB, File, Hash};
 use MongoDB\BSON\ObjectId;
@@ -86,6 +86,117 @@ class AuditPlanApprovalMongoTest extends TestCase
     {
         $this->action($this->atl, 'save', $this->header)->assertOk()->assertJsonPath('status', 'draft');
         $this->action($this->atl, 'submit')->assertOk()->assertJsonPath('status', 'submitted');
+    }
+
+    private function modernHeader(): array
+    {
+        $referenceId = 'meta-'.hash('sha256', 'dpm-001|Data Management Procedure');
+        return [
+            'iqaNo' => 'IQA-CET-2026-001', 'auditType' => 'Regular / Full', 'campus' => 'Claveria', 'college' => 'CET',
+            'unitIds' => [(string) $this->unit->getKey()], 'scheduleStart' => '2026-11-20', 'scheduleEnd' => '2026-11-20',
+            'referenceStandards' => ['USTP Charter'], 'objectives' => ['Verify the selected process against approved requirements.'],
+            'scopeItems' => ['Review the selected process and its controlled records.'],
+            'auditTeamLeaderId' => (string) $this->atl->getKey(), 'reviewerIds' => [(string) $this->atl->getKey()],
+            'teamMemberIds' => [(string) $this->auditor->getKey()],
+            'scheduleDays' => [['date' => '2026-11-20', 'secretaryId' => (string) $this->atl->getKey()]],
+            'scheduleEntries' => [[
+                'id' => 'd14f8e98-55a4-4e31-bf09-dc0928b07a1e', 'type' => 'session', 'date' => '2026-11-20',
+                'startTime' => '09:00', 'endTime' => '10:00', 'processArea' => 'Document control',
+                'referenceDocumentIds' => [$referenceId],
+                'referenceDocuments' => [['id' => $referenceId, 'code' => 'DPM-001', 'title' => 'Data Management Procedure', 'metadataOnly' => true]],
+                'applicableReferenceStandards' => ['USTP Charter'], 'auditorIds' => [(string) $this->auditor->getKey()],
+                'departmentIds' => [(string) $this->unit->getKey()],
+            ]],
+        ];
+    }
+
+    public function test_schedule_plan_approval_generates_idempotent_dpm_checklists_and_rejects_overlaps(): void
+    {
+        $header = $this->modernHeader();
+        $this->action($this->atl, 'save', $header)->assertOk()->assertJsonPath('status', 'draft');
+        $this->actingAs($this->atl)->getJson('/api/v1/audit-plans')->assertOk()
+            ->assertJsonPath('teamMembers.0.name', $this->auditor->fullName);
+
+        $overlap = $header;
+        $overlap['scheduleEntries'][] = array_replace($header['scheduleEntries'][0], [
+            'id' => 'e14f8e98-55a4-4e31-bf09-dc0928b07a1e', 'startTime' => '09:30', 'endTime' => '10:30',
+        ]);
+        $this->action($this->atl, 'save', $overlap)->assertUnprocessable()->assertJsonValidationErrors('scheduleEntries');
+        $withoutSession = $header;
+        $withoutSession['scheduleEntries'] = [];
+        $this->action($this->atl, 'save', $withoutSession)->assertOk();
+        $this->action($this->atl, 'submit')->assertUnprocessable()->assertJsonValidationErrors('scheduleEntries');
+        $this->action($this->atl, 'save', $header)->assertOk();
+
+        $duplicatePlan = ArchiveDocument::create(['title' => 'Second controlled audit plan', 'departmentId' => $this->unit->getKey(),
+            'ownershipVerified' => true, 'uploadedByUserId' => $this->atl->getKey(), 'recordType' => 'physical-original',
+            'documentReference' => 'ISOLATED-PLAN-SECOND', 'physicalLocation' => 'Isolated test cabinet', 'visibility' => 'owner']);
+        $this->actingAs($this->atl)->postJson('/api/v1/audit-plans/'.$duplicatePlan->getKey(), $header + [
+            'action' => 'save', 'version' => 0, 'confirmPlanDocument' => true,
+            'classificationReason' => 'Verified this controlled document against the audit-plan register', 'remarks' => 'Duplicate reference check',
+        ])->assertUnprocessable()->assertJsonPath('message', 'This IQA reference number is already in use.');
+
+        $this->action($this->atl, 'submit')->assertOk()->assertJsonPath('status', 'submitted');
+        $this->permission(3, true)->assertOk();
+        $this->action($this->approver, 'approve')->assertOk()->assertJsonPath('status', 'accepted');
+
+        $audit = Audit::where('planReference', 'IQA-CET-2026-001')->firstOrFail();
+        $this->assertSame('IQA-CET-2026-001', $audit->planReference);
+        $this->assertSame('d14f8e98-55a4-4e31-bf09-dc0928b07a1e', $audit->sourceScheduleEntryId);
+        $this->assertCount(1, $audit->checklists);
+        $this->assertTrue($audit->checklists[0]['metadataOnly']);
+        $this->assertSame((string) $this->archive->getKey(), $audit->checklists[0]['originatingPlanId']);
+        $this->assertSame($audit->sourceScheduleEntryId, $audit->checklists[0]['scheduleEntryId']);
+        $this->assertCount(0, $audit->items, 'Approval seeds DPM groups but never invents checklist questions.');
+        $this->assertSame(2, Audit::count(), 'The pre-existing legacy audit must remain unchanged.');
+
+        $this->actingAs($this->approver)->postJson('/api/v1/audit-plans/'.$this->archive->getKey().'/assignments')
+            ->assertOk()->assertJsonPath('created', 0);
+        $this->assertSame(2, Audit::count());
+        $this->assertCount(1, $audit->fresh()->checklists);
+
+        $this->actingAs($this->approver)->get('/audit-plans/'.$this->archive->getKey().'/print')->assertOk()
+            ->assertSee('FM-USTP-007-2')->assertSee('IQA-CET-2026-001')->assertSee('DPM-001');
+        $auditee = User::create(['fullName' => 'Scheduled Unit Auditee', 'roleId' => 3, 'isActive' => true, 'departmentId' => $this->unit->getKey()]);
+        $this->actingAs($this->auditor)->post('/audits/'.$audit->getKey(), [
+            'action' => 'add', 'version' => $audit->version, 'checklistId' => $audit->checklists[0]['id'],
+            'auditeeId' => (string) $auditee->getKey(), 'question' => 'Verify controlled-document approval.',
+            'reference' => 'USTP Charter',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $updated = $audit->fresh();
+        $this->assertSame((string) $auditee->getKey(), $updated->items[0]['auditeeId']);
+        $this->assertSame((string) $auditee->getKey(), $updated->checklists[0]['auditeeIds'][0]);
+        $this->post('/audits/'.$audit->getKey(), [
+            'action' => 'create_checklist', 'version' => $updated->version, 'documentCode' => 'DPM-EXTRA',
+            'documentTitle' => 'Unscheduled procedure', 'auditeeIds' => [(string) $auditee->getKey()],
+        ])->assertForbidden();
+        $this->get('/audits/'.$audit->getKey())->assertOk()->assertSee('DPM-001')
+            ->assertSee('Data Management Procedure')->assertSee('Scheduled Unit Auditee')
+            ->assertSee('Verify controlled-document approval.');
+
+        $audit->fresh()->delete();
+        $this->unit->update(['campusName' => 'Ozamiz']);
+        $this->actingAs($this->approver)->postJson('/api/v1/audit-plans/'.$this->archive->getKey().'/assignments')
+            ->assertUnprocessable()->assertJsonValidationErrors('scheduleEntries');
+        $this->assertSame(0, Audit::where('planReference', 'IQA-CET-2026-001')->count());
+        $this->unit->update(['campusName' => 'Claveria']);
+        $this->actingAs($this->approver)->postJson('/api/v1/audit-plans/'.$this->archive->getKey().'/assignments')
+            ->assertOk()->assertJsonPath('created', 1);
+        $this->assertSame(1, Audit::where('planReference', 'IQA-CET-2026-001')->count());
+    }
+
+    public function test_draft_can_omit_secretary_and_use_scp_reference(): void
+    {
+        $header = $this->modernHeader();
+        $header['scheduleDays'][0]['secretaryId'] = null;
+        $id = 'meta-'.hash('sha256', 'scp-001|System Control Procedure');
+        $header['scheduleEntries'][0]['referenceDocumentIds'] = [$id];
+        $header['scheduleEntries'][0]['referenceDocuments'] = [['id' => $id, 'code' => 'SCP-001', 'title' => 'System Control Procedure', 'metadataOnly' => true]];
+        $this->action($this->atl, 'save', $header)->assertOk();
+        $this->action($this->atl, 'submit')->assertUnprocessable();
+        $header['scheduleDays'][0]['secretaryId'] = (string) $this->atl->getKey();
+        $this->action($this->atl, 'save', $header)->assertOk();
+        $this->action($this->atl, 'submit')->assertOk();
     }
 
     public function test_document_classification_and_placeholder_procedures_are_enforced_by_api(): void
@@ -219,7 +330,7 @@ class AuditPlanApprovalMongoTest extends TestCase
     public function test_approval_metadata_access_does_not_grant_general_archives_or_preparation_and_legacy_records_are_not_autoapproved(): void
     {
         $legacy = $this->archive->toArray();
-        $this->actingAs($this->atl)->getJson('/api/v1/audit-plans')->assertOk()->assertJsonCount(0, 'plans')->assertJsonCount(1, 'archives');
+        $this->actingAs($this->atl)->getJson('/api/v1/audit-plans')->assertOk()->assertJsonCount(0, 'plans')->assertJsonCount(0, 'archives');
         $this->assertSame($legacy, $this->archive->fresh()->toArray());
         $this->submit(); $this->permission(3, true)->assertOk();
         $this->actingAs($this->approver)->get('/audit-plans')->assertOk()->assertSee('Audit Plans');
@@ -275,5 +386,183 @@ class AuditPlanApprovalMongoTest extends TestCase
         }
         $this->assertSame(4, Role::count()); $this->assertSame(4, User::count());
         $this->assertSame(1, ArchiveDocument::count()); $this->assertSame(1, Audit::count());
+    }
+
+    private function createIndependent(array $extra = [])
+    {
+        return $this->actingAs($this->atl)->postJson('/api/v1/audit-plans', array_replace([
+            'action' => 'save', 'remarks' => 'Independent draft saved',
+        ], $this->modernHeader(), $extra));
+    }
+
+    public function test_atl_can_create_independent_plan_without_archive_document(): void
+    {
+        $beforeArchives = ArchiveDocument::count();
+        $beforePlans = AuditPlan::count();
+        $response = $this->createIndependent()->assertCreated()
+            ->assertJsonPath('status', 'draft')
+            ->assertJsonStructure(['id', 'version', 'status']);
+        $planId = $response->json('id');
+        $this->assertNotSame((string) $this->archive->getKey(), $planId);
+        $this->assertSame($beforeArchives, ArchiveDocument::count());
+        $this->assertSame($beforePlans + 1, AuditPlan::count());
+        $this->assertNull($this->archive->fresh()->auditPlan);
+        $plan = AuditPlan::find($planId);
+        $this->assertSame('draft', $plan->status);
+        $this->assertSame('IQA-CET-2026-001', $plan->iqaNo);
+        $this->assertNull($plan->legacyArchiveId);
+        $this->assertNull($plan->finalizedArchiveId);
+
+        $this->actingAs($this->atl)->postJson('/api/v1/audit-plans/'.$planId, array_replace($this->modernHeader(), [
+            'action' => 'save', 'version' => 1, 'remarks' => 'Edited existing draft', 'objectives' => ['Updated objective'],
+        ]))->assertOk()->assertJsonPath('id', $planId)->assertJsonPath('version', 2);
+        $this->assertSame(1, AuditPlan::count());
+        $this->assertSame('Updated objective', $plan->fresh()->header['objectives'][0]);
+    }
+
+    public function test_opening_wizard_does_not_create_orphan_and_incomplete_draft_is_allowed(): void
+    {
+        $this->actingAs($this->atl)->getJson('/api/v1/audit-plans')->assertOk();
+        $this->assertSame(0, AuditPlan::count());
+        $this->actingAs($this->atl)->postJson('/api/v1/audit-plans', [
+            'action' => 'save', 'remarks' => 'Partial draft', 'iqaNo' => '', 'auditType' => 'Regular / Full',
+            'campus' => 'Claveria', 'college' => 'CET', 'unitIds' => [], 'reviewerIds' => [(string) $this->atl->getKey()],
+            'auditTeamLeaderId' => (string) $this->atl->getKey(), 'teamMemberIds' => [],
+            'scheduleStart' => null, 'scheduleEnd' => null, 'referenceStandards' => [], 'objectives' => [],
+            'scopeItems' => [], 'scheduleDays' => [], 'scheduleEntries' => [],
+        ])->assertCreated()->assertJsonPath('status', 'draft');
+        $this->assertSame(1, AuditPlan::count());
+        $this->assertNull(AuditPlan::first()->iqaNoNormalized);
+    }
+
+    public function test_duplicate_incomplete_draft_creation_is_rejected(): void
+    {
+        $this->createIndependent(['iqaNo' => ''])->assertCreated();
+        $this->createIndependent(['iqaNo' => ''])->assertConflict()
+            ->assertJsonPath('message', 'An incomplete draft already exists. Continue it instead of creating another.');
+        $this->assertSame(1, AuditPlan::count());
+    }
+
+    public function test_preparer_can_delete_only_an_unassigned_draft(): void
+    {
+        $planId = $this->createIndependent()->assertCreated()->json('id');
+
+        $this->actingAs($this->auditor)->deleteJson('/api/v1/audit-plans/'.$planId, ['version' => 1])->assertForbidden();
+        $this->actingAs($this->atl)->deleteJson('/api/v1/audit-plans/'.$planId, ['version' => 2])->assertConflict();
+        $this->actingAs($this->atl)->deleteJson('/api/v1/audit-plans/'.$planId, ['version' => 1])
+            ->assertOk()->assertJsonPath('message', 'Draft audit plan deleted.');
+        $this->assertNull(AuditPlan::find($planId));
+
+        $acceptedId = $this->createIndependent()->assertCreated()->json('id');
+        $accepted = AuditPlan::find($acceptedId);
+        $accepted->status = 'accepted';
+        $accepted->save();
+        $this->actingAs($this->atl)->deleteJson('/api/v1/audit-plans/'.$acceptedId, ['version' => 1])->assertConflict();
+        $this->assertNotNull(AuditPlan::find($acceptedId));
+    }
+
+    public function test_independent_duplicate_iqa_and_unauthorized_create_are_rejected(): void
+    {
+        $this->createIndependent()->assertCreated();
+        $this->createIndependent(['iqaNo' => 'IQA-CET-2026-001'])->assertUnprocessable()
+            ->assertJsonPath('message', 'This IQA reference number is already in use.');
+        $this->actingAs($this->auditor)->postJson('/api/v1/audit-plans', $this->modernHeader() + [
+            'action' => 'save', 'remarks' => 'Unauthorized',
+        ])->assertForbidden();
+        $this->actingAs($this->approver)->postJson('/api/v1/audit-plans', $this->modernHeader() + [
+            'action' => 'save', 'remarks' => 'Unauthorized',
+        ])->assertForbidden();
+    }
+
+    public function test_independent_plan_approval_generates_assignments_and_print_without_archive(): void
+    {
+        $create = $this->createIndependent()->assertCreated();
+        $planId = $create->json('id');
+        $version = $create->json('version');
+        $this->actingAs($this->atl)->postJson('/api/v1/audit-plans/'.$planId, [
+            'action' => 'submit', 'version' => $version, 'remarks' => 'Submit independent plan',
+        ])->assertOk()->assertJsonPath('status', 'submitted');
+        $this->permission(3, true)->assertOk();
+        $this->actingAs($this->approver)->postJson('/api/v1/audit-plans/'.$planId, [
+            'action' => 'approve', 'version' => $version + 1, 'remarks' => 'Approve independent plan',
+        ])->assertOk()->assertJsonPath('status', 'accepted');
+
+        $audit = Audit::where('planReference', 'IQA-CET-2026-001')->firstOrFail();
+        $this->assertSame($planId, (string) $audit->planId);
+        $this->assertSame($planId, $audit->checklists[0]['originatingPlanId']);
+        $this->assertCount(0, $audit->items);
+        $this->assertSame(2, Audit::count());
+        $this->actingAs($this->approver)->postJson('/api/v1/audit-plans/'.$planId.'/assignments')
+            ->assertOk()->assertJsonPath('created', 0);
+        $this->assertSame('complete', AuditPlan::find($planId)->generationStatus);
+        $this->actingAs($this->approver)->get('/audit-plans/'.$planId.'/print')->assertOk()
+            ->assertSee('FM-USTP-007-2')->assertSee('IQA-CET-2026-001')->assertSee('DPM-001');
+        $this->assertNull(AuditPlan::find($planId)->finalizedArchiveId);
+        $this->assertNull($this->archive->fresh()->auditPlan);
+
+        $auditee = User::create(['fullName' => 'Independent Plan Auditee', 'roleId' => 3, 'isActive' => true, 'departmentId' => $this->unit->getKey()]);
+        $this->actingAs($this->auditor)->post('/audits/'.$audit->getKey(), [
+            'action' => 'add', 'version' => $audit->version, 'checklistId' => $audit->checklists[0]['id'],
+            'auditeeId' => (string) $auditee->getKey(), 'question' => 'Verify process controls.',
+            'reference' => 'USTP Charter',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $updated = $audit->fresh();
+        $this->post('/audits/'.$audit->getKey(), [
+            'action' => 'create_checklist', 'version' => $updated->version, 'documentCode' => 'DPM-EXTRA',
+            'documentTitle' => 'Unscheduled procedure', 'auditeeIds' => [(string) $auditee->getKey()],
+        ])->assertForbidden();
+    }
+
+    public function test_independent_incomplete_submit_and_parallel_sessions_rules(): void
+    {
+        $header = $this->modernHeader();
+        $header['scheduleDays'][0]['secretaryId'] = null;
+        $create = $this->actingAs($this->atl)->postJson('/api/v1/audit-plans', $header + [
+            'action' => 'save', 'remarks' => 'Draft without secretary',
+        ])->assertCreated();
+        $planId = $create->json('id');
+        $this->actingAs($this->atl)->postJson('/api/v1/audit-plans/'.$planId, [
+            'action' => 'submit', 'version' => 1, 'remarks' => 'Should fail secretary validation',
+        ])->assertUnprocessable();
+
+        $header['scheduleDays'][0]['secretaryId'] = (string) $this->atl->getKey();
+        $overlap = $header;
+        $overlap['scheduleEntries'][] = array_replace($header['scheduleEntries'][0], [
+            'id' => 'e14f8e98-55a4-4e31-bf09-dc0928b07a1e', 'startTime' => '09:30', 'endTime' => '10:30',
+        ]);
+        $this->actingAs($this->atl)->postJson('/api/v1/audit-plans/'.$planId, $overlap + [
+            'action' => 'save', 'version' => 1, 'remarks' => 'Same auditor overlap',
+        ])->assertUnprocessable()->assertJsonValidationErrors('scheduleEntries');
+
+        $secondAuditor = User::create(['fullName' => 'Second Eligible Auditor', 'roleId' => 2, 'isActive' => true,
+            'departmentId' => Department::where('departmentCode', 'CET-ENV')->first()->getKey(),
+            'assignedDepartmentIds' => [$this->unit->getKey()]]);
+        $parallel = $header;
+        $parallel['teamMemberIds'] = [(string) $this->auditor->getKey(), (string) $secondAuditor->getKey()];
+        $parallel['scheduleEntries'][] = array_replace($header['scheduleEntries'][0], [
+            'id' => 'f14f8e98-55a4-4e31-bf09-dc0928b07a1e', 'startTime' => '09:30', 'endTime' => '10:30',
+            'auditorIds' => [(string) $secondAuditor->getKey()],
+            'referenceDocumentIds' => ['meta-'.hash('sha256', 'dpm-002|Parallel Procedure')],
+            'referenceDocuments' => [['id' => 'meta-'.hash('sha256', 'dpm-002|Parallel Procedure'),
+                'code' => 'DPM-002', 'title' => 'Parallel Procedure', 'metadataOnly' => true]],
+        ]);
+        $this->actingAs($this->atl)->postJson('/api/v1/audit-plans/'.$planId, $parallel + [
+            'action' => 'save', 'version' => 1, 'remarks' => 'Legitimate parallel sessions',
+        ])->assertOk();
+    }
+
+    public function test_legacy_archive_linked_plans_remain_accessible_alongside_independent_plans(): void
+    {
+        $this->submit();
+        $independent = $this->createIndependent(['iqaNo' => 'IQA-CET-2026-LEGACY-COMPARE'])->assertCreated();
+        $list = $this->actingAs($this->atl)->getJson('/api/v1/audit-plans')->assertOk()->json('plans');
+        $ids = collect($list)->pluck('id')->all();
+        $this->assertContains((string) $this->archive->getKey(), $ids);
+        $this->assertContains($independent->json('id'), $ids);
+        $legacyRow = collect($list)->firstWhere('id', (string) $this->archive->getKey());
+        $independentRow = collect($list)->firstWhere('id', $independent->json('id'));
+        $this->assertTrue($legacyRow['legacyArchive']);
+        $this->assertTrue($independentRow['independent']);
+        $this->assertSame(1, Audit::where('auditCode', 'LEGACY-PLAN-TEST')->count());
     }
 }

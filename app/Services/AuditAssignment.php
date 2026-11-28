@@ -2,7 +2,7 @@
 
 namespace App\Services;
 
-use App\Models\{ArchiveDocument, Department, User};
+use App\Models\{ArchiveDocument, AuditPlan, Department, User};
 use App\Support\MongoId;
 use Illuminate\Validation\ValidationException;
 
@@ -12,26 +12,41 @@ class AuditAssignment
     // Authorization is issued by the permission-checked approval workflow.
     public function plans(User $actor)
     {
-        return app(QmsArchiveAccess::class)->documents($actor)
+        $legacy = app(QmsArchiveAccess::class)->documents($actor)
             ->where('assignmentAuthorization.status', 'authorized')
             ->where('auditPlan.status', 'accepted')
             ->whereIn('assignmentAuthorization.reviewerIds', [MongoId::parse((string) $actor->getKey()), (string) $actor->getKey()])
             ->get()->filter(fn ($plan) => $this->complete($plan));
+
+        $independent = AuditPlan::where('status', 'accepted')
+            ->where('assignmentAuthorization.status', 'authorized')
+            ->whereIn('assignmentAuthorization.reviewerIds', [MongoId::parse((string) $actor->getKey()), (string) $actor->getKey()])
+            ->get()->filter(fn ($plan) => $this->complete($plan));
+
+        return $legacy->concat($independent)->values();
     }
 
-    public function complete(ArchiveDocument $plan): bool
+    public function complete(ArchiveDocument|AuditPlan $plan): bool
     {
-        $a = $plan->assignmentAuthorization ?? [];
+        $workflow = app(AuditPlanWorkflow::class);
+        $a = $workflow->authorization($plan) ?? [];
         if (!is_array($a)) { return false; }
-        $decision = $plan->auditPlan ?? [];
+        $decision = $workflow->planData($plan);
         if (($decision['status'] ?? null) !== 'accepted' || empty($decision['approvedBy']) || empty($decision['approvedAt'])
             || ($a['approvalVersion'] ?? null) !== ($decision['version'] ?? null)
             || (string) ($a['approvedBy'] ?? '') !== (string) $decision['approvedBy']
             || ($a['approvedAt'] ?? null) !== $decision['approvedAt']) { return false; }
-        if ((int) ($decision['documentVersion'] ?? 0) !== (int) ($plan->versionNumber ?: 1)
-            || ($decision['documentChecksum'] ?? null) !== $plan->checksum) { return false; }
+        if ($plan instanceof ArchiveDocument) {
+            if ((int) ($decision['documentVersion'] ?? 0) !== (int) ($plan->versionNumber ?: 1)
+                || ($decision['documentChecksum'] ?? null) !== $plan->checksum) { return false; }
+        }
         $header = $decision['header'] ?? [];
-        foreach (['scope', 'criteria', 'scheduleStart', 'scheduleEnd', 'procedureReference'] as $field) {
+        $fields = ['scope', 'criteria', 'scheduleStart', 'scheduleEnd', 'procedureReference'];
+        if (array_key_exists('scheduleEntries', $header)) {
+            $fields = array_merge($fields, ['iqaNo', 'auditType', 'campus', 'college', 'objectives', 'scopeItems',
+                'referenceStandards', 'auditTeamLeaderId', 'teamMemberIds', 'scheduleDays', 'scheduleEntries']);
+        }
+        foreach ($fields as $field) {
             if (($a[$field] ?? null) !== ($header[$field] ?? null)) { return false; }
         }
         foreach (['unitIds', 'reviewerIds'] as $field) {
@@ -40,15 +55,25 @@ class AuditAssignment
             sort($authorized); sort($approved);
             if ($authorized !== $approved) { return false; }
         }
-        return !\Illuminate\Support\Facades\Validator::make($a, [
+        $rules = [
             'unitIds' => 'required|array|min:1', 'unitIds.*' => ['required', function ($attribute, $value, $fail) {
                 if (!is_scalar($value) && !$value instanceof \MongoDB\BSON\ObjectId) { $fail('Invalid unit reference.'); return; }
                 if (!preg_match('/^[a-f0-9]{24}$/i', (string) $value)) { $fail('Invalid unit reference.'); }
             }],
             'scope' => 'required|string|max:3000', 'criteria' => 'required|string|max:3000',
             'scheduleStart' => 'required|date_format:Y-m-d', 'scheduleEnd' => 'required|date_format:Y-m-d|after_or_equal:scheduleStart',
-            'procedureReference' => 'required|string|max:1000',
-        ])->fails();
+        ];
+        if (array_key_exists('scheduleEntries', $header)) {
+            $rules += ['iqaNo' => 'required|string|max:32', 'auditType' => 'required|in:Regular / Full,Special',
+                'campus' => 'required|in:Claveria', 'college' => 'required|in:CET',
+                'referenceStandards' => 'required|array|min:1', 'objectives' => 'required|array|min:1',
+                'scopeItems' => 'required|array|min:1', 'auditTeamLeaderId' => 'required|string',
+                'teamMemberIds' => 'required|array|min:1', 'scheduleDays' => 'required|array|min:1',
+                'scheduleEntries' => 'required|array|min:1'];
+        } else {
+            $rules['procedureReference'] = 'required|string|max:1000';
+        }
+        return !\Illuminate\Support\Facades\Validator::make($a, $rules)->fails();
     }
 
     public function units()
@@ -77,7 +102,10 @@ class AuditAssignment
         $fail = fn ($key, $message) => throw ValidationException::withMessages([$key => $message]);
         $plan = $this->plans($request->user())->first(fn ($p) => (string) $p->getKey() === $data['planId']);
         if (!$plan) { $fail('planId', 'Select a plan with confirmed assignment authorization and scope.'); }
-        $authorization = $plan->assignmentAuthorization;
+        $authorization = app(AuditPlanWorkflow::class)->authorization($plan);
+        if (array_key_exists('scheduleEntries', $authorization ?? [])) {
+            $fail('planId', 'This approved plan assigns auditors from its approved schedule. Make additional assignments through an authorized plan revision.');
+        }
         if (!\App\Support\IndependenceProcedure::meaningful($authorization['procedureReference'] ?? null)) {
             $fail('planId', 'The legacy approved plan has an incomplete independence procedure. Revise and obtain approval before new assignments. Existing assignments retain their snapshots.');
         }
@@ -93,8 +121,11 @@ class AuditAssignment
         if ($data['schedule'] < $authorization['scheduleStart'] || $data['schedule'] > $authorization['scheduleEnd']) {
             $fail('schedule', 'Schedule must be within the authorized plan dates.');
         }
+        $planTitle = $plan instanceof AuditPlan
+            ? ($plan->title ?: ($authorization['iqaNo'] ?? 'Internal Quality Audit Plan'))
+            : ($plan->title ?: $plan->originalName);
         return $data + ['scope' => $authorization['scope'], 'criteria' => $authorization['criteria'],
-            'departmentName' => $unit->departmentName, 'planTitle' => $plan->title ?: $plan->originalName,
+            'departmentName' => $unit->departmentName, 'planTitle' => $planTitle,
             'planAuthorizationSnapshot' => $authorization];
     }
 }

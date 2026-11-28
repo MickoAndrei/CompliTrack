@@ -122,6 +122,7 @@ class AuditLogController extends Controller
             'ipAddress' => $log->ipAddress,
             'method' => $log->method,
             'route' => $log->route,
+            ...($log->details ? ['details' => $log->details] : []),
         ];
     }
 }
