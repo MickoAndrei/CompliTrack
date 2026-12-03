@@ -8,6 +8,27 @@ All notable changes to CompliTrack are documented here.
 
 - Fixed **Clear all** for Super Admin, Admin, Auditor, and Auditee accounts. Read and unread notifications now stay cleared from the bell and inbox after a refresh. The Auditee dashboard also removes cleared notifications from Recent Activity immediately.
 
+## [Unreleased] - 2026-11-24
+
+### Added
+
+- Added Super Admin controls for switching between local and remote MongoDB targets, with connection checks, restart handling, and maintenance documentation.
+- Added document scanning to mobile evidence uploads, along with mobile directory and corrective-action improvements.
+- Added shared page-size controls and table sorting, with browser, backend, mobile, and database-switch regression coverage.
+
+### Changed
+
+- Refined Audit Assignments and Corrective Action Monitoring with clearer numeric date formats, compact tables and summary cards, updated pagination, and sticky register controls and column headings.
+- Matched audit review and corrective-action detail tabs to the System Activity Logs style, and reduced spacing in ATL department and user tables.
+- Added a shared Profile and Logout menu to the portal header, removed the Auditee sidebar Profile link, and aligned profile role and responsibility details.
+- Refined the Super Admin and ATL dashboards, audit-plan screens, user management, and mobile department management.
+
+### Fixed
+
+- Corrected the profile photo camera control for Auditor and Auditee accounts and improved the layout of long responsibility labels.
+- Improved audit workflow and QMS archive handling, mobile corrective-action data fetching, and logout across database targets.
+- Updated database-switch restart and connection handling, tunnel assets, and user pagination behavior.
+
 ## [Unreleased] - 2026-11-18
 
 ### Added

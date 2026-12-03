@@ -19,5 +19,5 @@
         <p>Use at least 12 characters.</p>
         <button class="auditor-gold-button" type="submit">Update Password</button>
     </form>
-    <form method="POST" action="{{ route('logout') }}" class="auditor-profile-signout">@csrf<button type="submit">Sign out</button></form>
+    <form method="POST" action="{{ route('logout') }}" class="auditor-profile-signout" data-session-logout>@csrf<button type="submit">Sign out</button></form>
 </section>

@@ -1,12 +1,40 @@
 @if(!empty($oversight))
-<section class="workflow-card" aria-labelledby="qms-oversight-title">
-    <div class="dashboard-section-heading"><h2 id="qms-oversight-title">{{ $oversight['responsibility'] }} · Authorized oversight</h2><a href="/auditee/documents">Browse archives</a></div>
-    <p>{{ $oversight['units'] }} authorized departments / offices · {{ $oversight['audits'] }} audits · {{ $oversight['openCars'] }} outstanding corrective actions</p>
-    <p class="workflow-muted">Read-only organizational summaries. Evidence responses and audit review actions remain with their assigned accounts.</p>
-    @forelse($oversight['records'] as $record)
-        <article class="dashboard-record"><div class="dashboard-section-heading"><h3>{{ $record['reference'] }}</h3><span class="dashboard-badge">{{ $record['status'] }}</span></div><p>{{ $record['department'] }}</p></article>
-    @empty
-        <p class="workflow-muted">No audits have been assigned within your authorized scope.</p>
-    @endforelse
+@php($records = collect($oversight['records']))
+<section class="workflow-card oversight-card" aria-labelledby="qms-oversight-title"
+    x-data="{ search: '', status: '', count: {{ $records->count() }}, more: false,
+        matches(row) { const term = this.search.trim().toLocaleLowerCase(); return (!term || (row.dataset.reference + ' ' + row.dataset.department).toLocaleLowerCase().includes(term)) && (!this.status || row.dataset.status === this.status); },
+        update() { this.count = Array.from(this.$refs.rows.querySelectorAll('tr[data-reference]')).filter(row => this.matches(row)).length; this.$refs.scroll.scrollTop = 0; this.$nextTick(() => this.checkScroll()); },
+        checkScroll() { const el = this.$refs.scroll; this.more = el.scrollHeight - el.scrollTop - el.clientHeight > 2; } }"
+    x-init="$nextTick(() => checkScroll())" @resize.window="checkScroll()">
+    <div class="dashboard-section-heading oversight-heading">
+        <h2 id="qms-oversight-title"><i data-lucide="building-2" aria-hidden="true"></i> {{ $oversight['responsibility'] }} · Authorized Oversight</h2>
+        <span class="oversight-readonly">Read-only access</span>
+    </div>
+    <div class="oversight-metrics">
+        <div><strong>{{ $oversight['units'] }}</strong><span>Authorized departments or offices</span></div>
+        <div><strong>{{ $oversight['audits'] }}</strong><span>Department audits</span></div>
+        <div><strong>{{ $oversight['openCars'] }}</strong><span>Outstanding corrective actions</span></div>
+    </div>
+    <p class="workflow-muted oversight-description">Read-only organizational summaries. Evidence responses and audit review actions remain with their assigned accounts.</p>
+    <div class="oversight-controls">
+        <label><span class="sr-only">Search audit reference or department</span><input type="search" placeholder="Search reference or department…" x-model="search" @input="update()"></label>
+        <label><span class="sr-only">Filter audits by status</span><select x-model="status" @change="update()"><option value="">All statuses</option>@foreach($records->unique(fn ($record) => $record['statusValue'] ?? $record['status']) as $record)<option value="{{ $record['statusValue'] ?? $record['status'] }}">{{ $record['status'] }}</option>@endforeach</select></label>
+        <a href="/auditee/documents">Browse archives <span aria-hidden="true">↗</span></a>
+    </div>
+    <div class="oversight-scroll" x-ref="scroll" @scroll.passive="checkScroll()" tabindex="0" role="region" aria-label="Authorized audit records" aria-describedby="oversight-count">
+        <table class="oversight-table">
+            <thead><tr><th scope="col">Audit reference</th><th scope="col">Department or office</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+            <tbody x-ref="rows">
+                @foreach($records as $record)
+                <tr data-reference="{{ $record['reference'] }}" data-department="{{ $record['department'] }}" data-status="{{ $record['statusValue'] ?? $record['status'] }}" x-show="matches($el)">
+                    <td>{{ $record['reference'] }}</td><td>{{ $record['department'] }}</td><td><span class="oversight-status">{{ $record['status'] }}</span></td><td><a href="/auditee/documents" aria-label="Browse archives for {{ $record['reference'] }}">View archives</a></td>
+                </tr>
+                @endforeach
+            </tbody>
+        </table>
+        <p class="oversight-empty" x-cloak x-show="count === 0">{{ $records->isEmpty() ? 'No audits have been assigned within your authorized scope.' : 'No audit records match your search and status filter.' }}</p>
+        @if($records->isEmpty())<noscript><p class="oversight-empty">No audits have been assigned within your authorized scope.</p></noscript>@endif
+    </div>
+    <footer class="oversight-footer" id="oversight-count"><span><span x-text="count">{{ $records->count() }}</span> of {{ $oversight['audits'] }} authorized audits · Read-only organizational access</span><span x-cloak x-show="more">Scroll to view more ↓</span></footer>
 </section>
 @endif

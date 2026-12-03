@@ -45,40 +45,62 @@
     if ($roleId === 1 || app(\App\Services\AuditPlanPermissions::class)->allows(auth()->user(), false)) {
         array_splice($menus[$roleId], 1, 0, [['Audit Plans', '/audit-plans', 'clipboard-list']]);
     }
-    $roleNames = ['Super Admin', 'Admin', 'Auditor', 'Auditee'];
-    $homePaths = [0 => '/super-admin/dashboard', 1 => '/admin/dashboard', 2 => '/auditor/dashboard', 3 => '/auditee/dashboard'];
-    $userAvatarUrl = auth()->user()->avatarUrl();
-    $userInitials = collect(explode(' ', auth()->user()->fullName ?? 'U'))->filter()->take(2)->map(fn ($part) => mb_substr($part, 0, 1))->implode('');
+    $groups = [
+        'audit' => ['Audit Management', 'clipboard-list', ['Audit Plans', 'Audit Assignments', 'Audit Reviews', 'Corrective Monitoring', 'My Assigned Audits', 'My Audit Results', 'Evidence Requests', 'Corrective Actions']],
+        'administration' => ['Administration', 'building-2', ['Departments', 'Users', 'Roles', 'System Activity Logs', 'Settings']],
+        'resources' => ['Resources', 'folder-open', ['Documents', 'Reports', 'Help & Standards']],
+    ];
+    $items = collect($menus[$roleId] ?? [])->map(function ($item) use ($roleId) {
+        [$label, $href, $icon] = $item;
+        $path = ltrim(parse_url($href, PHP_URL_PATH), '/');
+        parse_str(parse_url($href, PHP_URL_QUERY) ?? '', $query);
+        $active = request()->is($path, $path.'/*') && collect(['view', 'monitor'])->every(fn ($key) => (string) request()->query($key, '') === (string) ($query[$key] ?? ''));
+        if ($roleId === 2 && $href === '/audits' && request()->is('auditor/historical-records', 'auditor/checks', 'auditor/checks/*')) $active = true;
+        return compact('label', 'href', 'icon', 'active');
+    });
 @endphp
-<aside x-cloak :class="{ 'open': sidebarOpen }"
-       class="sidebar app-sidebar fixed inset-y-0 left-0 z-50 flex w-64 -translate-x-full flex-col bg-ustp-navy text-white transition-transform duration-200 lg:static lg:z-auto lg:translate-x-0">
+<aside id="app-sidebar" x-ref="sidebar" :class="{ 'open': sidebarOpen }" class="sidebar app-sidebar" aria-label="Sidebar" :role="isMobile ? 'dialog' : null" :aria-modal="isMobile && sidebarOpen ? 'true' : null" :inert="isMobile && !sidebarOpen" @keydown="trapSidebarFocus($event)">
     <div class="sidebar-primary">
-        <a href="{{ $homePaths[$roleId] ?? '/login' }}" class="sidebar-header">
-            <span class="brand-emblem-svg">
-                <img src="{{ asset('images/ustp-claveria-logo.jpg') }}" alt="USTP Claveria" class="sidebar-brand-logo" width="40" height="40">
-            </span>
-            <span class="super-admin-brand-copy">
-                <span class="brand-title">Compli<span class="track-highlight">Track</span></span>
-                <span class="brand-subtitle">CLAVERIA CAMPUS</span>
-            </span>
-        </a>
-        <nav class="{{ 'sidebar-nav' }}" aria-label="Main navigation">
-            @if($roleId === 1)
-                    @foreach($menus[$roleId] as [$label, $href, $icon])
-                    @php($path = ltrim(parse_url($href, PHP_URL_PATH), '/'))
-                    @php($active = request()->is($path, $path.'/*') && (parse_url($href, PHP_URL_QUERY) ?? '') === http_build_query(request()->only(['view', 'monitor'])))
-                    <a href="{{ $href }}" @if($active) aria-current="page" @endif class="nav-link-item {{ $active ? 'active' : '' }}"><i data-lucide="{{ $icon }}" class="nav-icon size-5 shrink-0" aria-hidden="true"></i><span>{{ $label }}</span></a>
-                    @endforeach
-            @else
-            @foreach ($menus[$roleId] ?? [] as [$label, $href, $icon])
-                @php($active = request()->is(ltrim($href, '/'), ltrim($href, '/').'/*') || ($roleId === 2 && $href === '/audits' && request()->is('auditor/historical-records', 'auditor/checks', 'auditor/checks/*')))
-                <a href="{{ $href }}" @if ($active) aria-current="page" @endif
-                   class="nav-link-item {{ $active ? 'active' : '' }}">
-                    <i data-lucide="{{ $icon }}" class="nav-icon size-5 shrink-0"></i>
-                    <span>{{ $label }}</span>
-                </a>
+        <div class="sidebar-brand-row">
+            <div class="sidebar-header">
+                <span class="brand-emblem-svg"><img src="{{ asset('images/complitrack-brand.png') }}" alt="" class="sidebar-brand-logo"></span>
+                <template x-if="sidebarCompact">
+                    <button type="button" class="sidebar-logo-open" x-ref="sidebarLogo" @click="setSidebarExpanded(true)"
+                        aria-label="Open sidebar" title="Open sidebar" aria-controls="app-sidebar" aria-expanded="false"></button>
+                </template>
+                <template x-if="sidebarExpanded">
+                    <span class="super-admin-brand-copy"><span class="brand-title">Compli<span class="track-highlight">Track</span></span><span class="brand-subtitle">CLAVERIA CAMPUS</span></span>
+                </template>
+            </div>
+            <template x-if="sidebarExpanded">
+                <button type="button" class="sidebar-header-toggle" x-ref="sidebarToggle" @click="setSidebarExpanded(false)"
+                    aria-label="Close sidebar" title="Close sidebar" aria-controls="app-sidebar" aria-expanded="true">
+                    <svg class="lucide lucide-panel-left-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/>
+                    </svg>
+                </button>
+            </template>
+        </div>
+        <nav class="sidebar-nav" aria-label="Main navigation">
+            @foreach($items->where('label', 'Dashboard') as $item)
+                <a href="{{ $item['href'] }}" class="nav-link-item {{ $item['active'] ? 'active' : '' }}" aria-label="{{ $item['label'] }}" @if($item['active']) aria-current="page" @endif :title="sidebarCompact ? '{{ $item['label'] }}' : ''"><i data-lucide="{{ $item['icon'] }}" class="nav-icon" aria-hidden="true"></i><span class="nav-label">{{ $item['label'] }}</span></a>
             @endforeach
-            @endif
+            @foreach($groups as $key => [$title, $icon, $labels])
+                @php($groupItems = $items->filter(fn ($item) => in_array($item['label'], $labels, true)))
+                @if($groupItems->isNotEmpty())
+                <div class="sidebar-group" @mouseenter="showFlyout('{{ $key }}', $event)" @mouseleave="hideFlyout()" @focusin="showFlyout('{{ $key }}', $event)" @focusout="if (!$el.contains($event.relatedTarget)) flyout = null">
+                    <button type="button" class="nav-link-item sidebar-group-toggle {{ $key === 'resources' ? 'sidebar-resources-toggle' : '' }} {{ $groupItems->contains('active', true) ? 'has-active' : '' }}" :class="{ 'is-open': openGroup === '{{ $key }}' }" @click="toggleGroup('{{ $key }}', $event)" :aria-expanded="(sidebarCompact ? flyout === '{{ $key }}' : openGroup === '{{ $key }}').toString()" aria-label="{{ $title }}" :title="sidebarCompact ? '{{ $title }}' : ''" aria-controls="sidebar-group-{{ $key }}"><i data-lucide="{{ $icon }}" class="nav-icon" aria-hidden="true"></i><span class="nav-label">{{ $title }}</span><i data-lucide="chevron-right" class="sidebar-chevron" aria-hidden="true"></i></button>
+                    <div id="sidebar-group-{{ $key }}" class="sidebar-submenu" :class="{ 'is-open': openGroup === '{{ $key }}', 'is-flyout': sidebarCompact && flyout === '{{ $key }}' }" :style="sidebarCompact ? 'top:' + flyoutTop + 'px' : ''" :inert="sidebarCompact ? flyout !== '{{ $key }}' : openGroup !== '{{ $key }}'"><div class="sidebar-submenu-inner"><div class="sidebar-flyout-title">{{ $title }}</div>
+                        @foreach($groupItems as $item)
+                            <a href="{{ $item['href'] }}" class="nav-link-item sidebar-sub-link {{ $item['active'] ? 'active' : '' }}" @if($item['active']) aria-current="page" @endif><i data-lucide="{{ $item['icon'] }}" class="nav-icon" aria-hidden="true"></i><span>{{ $item['label'] }}</span></a>
+                        @endforeach
+                    </div></div>
+                </div>
+                @endif
+            @endforeach
+            @foreach($items->where('label', 'Notifications') as $item)
+                <a href="{{ $item['href'] }}" class="nav-link-item {{ $item['active'] ? 'active' : '' }}" aria-label="{{ $item['label'] }}" @if($item['active']) aria-current="page" @endif :title="sidebarCompact ? '{{ $item['label'] }}' : ''"><i data-lucide="{{ $item['icon'] }}" class="nav-icon" aria-hidden="true"></i><span class="nav-label">{{ $item['label'] }}</span></a>
+            @endforeach
         </nav>
     </div>
 </aside>

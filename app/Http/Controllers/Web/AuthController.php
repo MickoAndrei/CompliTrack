@@ -30,7 +30,7 @@ class AuthController extends Controller
         ]);
 
         $email = strtolower(trim($validated['email']));
-        $user = User::where('email', $email)->first();
+        $user = User::where('email', $email)->where('isActive', true)->first();
 
         if ($user) {
             $this->passwordResets->send($user);
@@ -87,17 +87,18 @@ class AuthController extends Controller
             return back()->withErrors(['token' => 'This reset link is invalid or has expired. Request a new one.'])->withInput();
         }
 
-        $user = User::where('email', $email)->first();
+        $user = User::where('email', $email)->where('isActive', true)->first();
         if (! $user) {
             $reset->delete();
-            return back()->withErrors(['email' => 'Account not found.'])->withInput();
+            return back()->withErrors(['token' => 'This reset link is invalid or has expired. Request a new one.'])->withInput();
         }
 
         if ($reset->purpose === 'account_setup' && (string) $reset->userId === (string) $user->getKey()) {
             $user->email_verified_at = now();
         }
         $user->password = Hash::make($validated['password'], ['rounds' => 12]);
-        $user->isActive = true;
+        $user->passwordChangeRequired = false;
+        $user->passwordChangedAt = now()->utc();
         $user->save();
 
         $reset->delete();

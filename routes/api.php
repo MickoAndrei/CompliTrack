@@ -69,6 +69,7 @@ Route::prefix('v1')->group(function () {
         Route::middleware('role:0,1')->group(function () {
             Route::apiResource('users', UserController::class)->only(['index', 'show'])->parameters(['users' => 'id']);
             Route::apiResource('departments', DepartmentController::class)->only(['index', 'show'])->parameters(['departments' => 'id']);
+            Route::get('/notifications/broadcast-options', [NotificationController::class, 'broadcastOptions']);
             Route::post('/notifications/broadcast', [NotificationController::class, 'broadcast']);
         });
         Route::middleware('role:0')->group(function () {

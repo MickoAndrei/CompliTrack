@@ -53,6 +53,6 @@ class PasswordResetService
         ], false);
 
         Notification::route('mail', $user->email)
-            ->notify(new PasswordResetLink($resetUrl));
+            ->notify(new PasswordResetLink($resetUrl, $user->fullName, $accountSetup));
     }
 }

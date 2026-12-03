@@ -398,3 +398,14 @@
   .super-admin-profile-card { grid-template-columns: minmax(0, 1fr); }
   .super-admin-profile-actions { grid-template-columns: minmax(0, 1fr); gap: 10px; }
 }
+.profile-password-input{position:relative;display:block;width:100%}
+.super-admin-profile-field .profile-password-input input{width:100%;padding-right:48px}
+.profile-password-input button{position:absolute;right:6px;top:50%;transform:translateY(-50%);display:flex;align-items:center;justify-content:center;width:36px;height:36px;border:0;border-radius:6px;background:transparent;color:#64748b;cursor:pointer}
+.profile-password-input button:hover{background:#eef2f7;color:#0b152d}
+.profile-password-input button:focus-visible{outline:2px solid #163360;outline-offset:1px}
+.profile-password-input button svg{width:19px;height:19px}
+.profile-password-input .password-hide-icon,.profile-password-input .password-visible .password-show-icon{display:none}
+.profile-password-input .password-visible .password-hide-icon{display:block}
+.password-requirements{margin:0;color:#596a83;font-size:12px;line-height:1.5}
+.profile-password-cancel{min-height:40px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#163360;font-weight:600;cursor:pointer}
+.super-admin-password-submit:disabled{opacity:.65;cursor:wait}

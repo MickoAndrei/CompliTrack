@@ -23,8 +23,21 @@ class AuthController extends Controller
         ]);
 
         $user = User::where('email', strtolower(trim($validated['email'])))->first();
-        if (! $user || (! $user->isActive && (int) $user->roleId !== 0) || ! Hash::check($validated['password'], $user->password)) {
+        if (! $user || ! Hash::check($validated['password'], $user->password)) {
             return response()->json(['message' => 'Invalid email or password.'], 401);
+        }
+
+        if (! $user->isActive && (int) $user->roleId !== 0) {
+            app(\App\Services\AuditLogService::class)->record(
+                $request,
+                'Denied sign-in (inactive account)',
+                'authentication',
+                $user->getKey(),
+                outcome: 'denied',
+                actor: $user,
+            );
+
+            return response()->json(['message' => 'Your account is currently inactive. Please contact your system administrator for assistance.'], 403);
         }
 
         if ((int) $user->roleId !== 0 && (app(\App\Services\SystemSettingsService::class)->read()['maintenanceEnabled'] ?? false)) {
@@ -82,7 +95,7 @@ class AuthController extends Controller
     {
         $validated = $request->validate([
             'currentPassword' => ['required', 'string'],
-            'password' => ['required', 'string', 'min:12', 'confirmed'],
+            'password' => ['required', 'string', 'min:12', 'different:currentPassword', 'confirmed'],
         ]);
         $user = $request->user();
         if (! Hash::check($validated['currentPassword'], $user->password)) {
@@ -93,6 +106,8 @@ class AuthController extends Controller
             $user->email_verified_at = now();
         }
         $user->password = Hash::make($validated['password'], ['rounds' => 12]);
+        $user->passwordChangeRequired = false;
+        $user->passwordChangedAt = now()->utc();
         $user->save();
 
         app(\App\Services\AuditLogService::class)->record($request, 'Changed account password', 'user', $user->getKey(), actor: $user);
@@ -208,6 +223,8 @@ class AuthController extends Controller
         }
 
         $user->password = Hash::make($validated['password'], ['rounds' => 12]);
+        $user->passwordChangeRequired = false;
+        $user->passwordChangedAt = now()->utc();
         $user->save();
         $reset->delete();
 

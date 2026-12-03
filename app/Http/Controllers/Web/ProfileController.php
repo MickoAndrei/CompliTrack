@@ -51,6 +51,7 @@ class ProfileController extends Controller
         $wasTemporaryPassword = $user->passwordChangeRequired;
         $user->password = Hash::make($validated['password'], ['rounds' => 12]);
         $user->passwordChangeRequired = false;
+        $user->passwordChangedAt = now()->utc();
         $user->save();
         $this->auditLogs->record($request, 'Changed account password', 'user', $user->getKey());
 

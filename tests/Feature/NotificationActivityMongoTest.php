@@ -85,6 +85,45 @@ class NotificationActivityMongoTest extends TestCase
         $this->postJson('/api/v1/notifications/broadcast', ['departmentId' => (string) $department->getKey(), 'message' => 'Not allowed'])->assertForbidden();
     }
 
+    public function test_structured_broadcast_validates_recipients_and_retries_without_resetting_read_status(): void
+    {
+        $department = Department::create(['departmentName' => 'Engineering', 'collegeName' => 'CET', 'isActive' => true]);
+        $sender = $this->account(1);
+        $recipient = $this->account(2);
+        $recipient->forceFill(['departmentId' => $department->getKey()])->save();
+        $payload = [
+            'submissionId' => (string) \Illuminate\Support\Str::uuid(), 'title' => 'Records review',
+            'departmentId' => (string) $department->getKey(), 'priority' => 'High', 'audience' => 'auditors',
+            'recipientIds' => [(string) $recipient->getKey()], 'what' => 'Review records.', 'how' => 'Upload the evidence.',
+            'noSchedule' => false, 'startDate' => '2026-12-10', 'startTime' => '09:00', 'endTime' => '12:00',
+            'locationType' => 'Hybrid', 'location' => 'Conference room',
+        ];
+        $endpoint = '/api/v1/notifications/broadcast';
+        $this->actingAs($sender)->getJson($endpoint.'-options')->assertOk()->assertJsonPath('allDepartments', false)
+            ->assertJsonPath('users.0.id', (string) $recipient->getKey());
+        $this->postJson($endpoint, array_merge($payload, ['departmentId' => 'all']))->assertForbidden();
+        $this->postJson($endpoint, array_merge($payload, ['endTime' => '08:00']))->assertJsonValidationErrors('endTime');
+        $this->postJson($endpoint, array_merge($payload, ['recipientIds' => [(string) $sender->getKey()]]))->assertJsonValidationErrors('recipientIds');
+        $this->postJson($endpoint, $payload)->assertCreated()->assertJsonPath('recipientCount', 1);
+        $notice = Notification::firstOrFail();
+        $this->actingAs($recipient)->patchJson('/api/v1/notifications/'.$notice->getKey().'/read')->assertOk()
+            ->assertJsonPath('data.announcement.details.what', 'Review records.')->assertJsonPath('data.announcement.priority', 'High');
+        $this->actingAs($sender)->postJson($endpoint, $payload)->assertOk();
+        $this->assertSame(1, Notification::count());
+        $this->assertTrue($notice->fresh()->isRead);
+        $this->assertSame(1, AuditLog::where('action', 'Sent broadcast notification')->count());
+
+        $superAdmin = $this->account(0);
+        $this->actingAs($superAdmin)->getJson($endpoint.'-options')->assertOk()->assertJsonPath('allDepartments', true);
+        $this->postJson($endpoint, array_merge($payload, [
+            'departmentId' => 'all', 'audience' => 'specific', 'noSchedule' => true,
+            'locationType' => 'Not Applicable',
+        ]))->assertCreated();
+        $this->actingAs($recipient)->getJson('/api/v1/notifications?status=unread')->assertOk()
+            ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.announcement.details.when', 'No specific schedule')
+            ->assertJsonPath('data.0.announcement.details.where', 'Not Applicable');
+    }
+
     public function test_existing_qms_notification_links_open_documents_without_restoring_archive_routes(): void
     {
         $user = $this->account();
@@ -271,6 +310,10 @@ class NotificationActivityMongoTest extends TestCase
         $before = $notice->toArray();
         for ($attempt = 0; $attempt < 2; $attempt++) {
             $process = new Process([PHP_BINARY, 'scripts/apply-attention-indexes.php'], base_path(), [
+                // The child must use this test's connection even when .env selects a named target.
+                'MONGODB_ACTIVE_ENVIRONMENT' => 'local',
+                'MONGODB_LOCAL_URI' => config('database.connections.mongodb.dsn'),
+                'MONGODB_LOCAL_DATABASE' => $this->databaseName,
                 'MONGODB_DATABASE' => $this->databaseName,
                 'MONGODB_LOCAL_DATABASE' => $this->databaseName,
                 'MONGODB_REMOTE_DATABASE' => $this->databaseName,

@@ -34,6 +34,19 @@ class AuditeeDashboardViewTest extends TestCase
             ->assertSeeInOrder(['My Next Actions', 'Compliance Summary', 'Evidence Requests', 'Recent Activity']);
     }
 
+    public function test_authorized_oversight_renders_all_supplied_records_after_next_actions(): void
+    {
+        $records = collect(range(1, 12))->map(fn ($number) => [
+            'reference' => 'AUDIT-'.$number, 'department' => 'Authorized office',
+            'status' => $number % 2 ? 'Draft' : 'In Progress', 'statusValue' => $number % 2 ? 'draft' : 'ready',
+        ]);
+        $this->dashboard(['oversight' => ['responsibility' => 'Department Head', 'units' => 1, 'audits' => 12, 'openCars' => 2, 'records' => $records]])
+            ->assertSeeInOrder(['My Next Actions', 'Department Head · Authorized Oversight', 'Compliance Summary', 'Evidence Requests', 'Recent Activity'])
+            ->assertSee('AUDIT-12')->assertSee('data-status="ready"', false)
+            ->assertSee('aria-label="Authorized audit records"', false)->assertSee('Read-only access')
+            ->assertDontSee('/audits/');
+    }
+
     public function test_decisions_and_legacy_counts_remain_separate_and_locked_requests_are_not_actions(): void
     {
         $check = new ComplianceCheck(['checkCode' => 'CHECK-TEST', 'result' => 'non_compliant', 'correctiveStatus' => 'open']);

@@ -2,6 +2,31 @@
 @media(max-width:1000px){.car-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.car-records{padding:16px}.car-summary{gap:10px}.car-metric{padding:15px}.car-metric strong{font-size:25px}.car-metric svg{width:18px;height:18px}.car-metric p{font-size:11px}.car-record{padding:15px}.car-record .car-section-heading,.car-detail-title{flex-wrap:wrap;gap:10px}.car-detail-grid{grid-template-columns:1fr;gap:22px}.car-dialog-header,.car-dialog-body{padding:18px}.car-section-heading h2,.car-dialog h2{font-size:18px}.car-status{font-size:10px}.car-dialog{width:96vw;max-height:94dvh}.car-dialog-body{max-height:calc(94dvh - 110px)}}
 [data-portal-role="2"] #main-content:has(> .car-page){padding-top:8px}
+html:has(body[data-portal-role="2"] .car-page),
+body[data-portal-role="2"]:has(.car-page) {
+    height:100dvh;
+    max-height:100dvh;
+    overflow:hidden;
+    overscroll-behavior:none;
+}
+body[data-portal-role="2"]:has(.car-page) > .app-container {
+    height:100dvh;
+    min-height:0;
+    overflow:hidden;
+}
+body[data-portal-role="2"]:has(.car-page) .main-wrapper {
+    height:100dvh;
+    min-height:0;
+    overflow:hidden;
+}
+body[data-portal-role="2"]:has(.car-page) .main-wrapper > .app-header { flex-shrink:0; }
+body[data-portal-role="2"]:has(.car-page) #main-content {
+    flex:1;
+    min-height:0;
+    overflow-y:auto;
+    overscroll-behavior:contain;
+    scrollbar-gutter:stable;
+}
 .car-page{gap:8px}
 .car-page .car-summary{gap:8px}
 .car-page .car-metric{align-items:center;min-width:0;min-height:80px;padding:10px 14px;box-shadow:0 1px 3px #0f172a08,0 1px 2px #0f172a05}

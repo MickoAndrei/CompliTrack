@@ -98,7 +98,8 @@ class SystemSettingsTest extends TestCase
         $this->actingAs($this->user());
         app(SystemSettingsService::class)->update(fn ($s) => ['archiveKeys' => ['secret' => 'private-key-material']]);
         $this->getJson('/api/v1/settings')->assertOk()->assertDontSee('private-key-material');
-        $this->patchJson('/api/v1/settings', ['backupsEnabled' => true])->assertOk()->assertJsonPath('backupsEnabled', true);
+        $this->patchJson('/api/v1/settings', ['backupsEnabled' => true])->assertOk()
+            ->assertJsonPath('backupsEnabled', true)->assertJsonStructure(['databaseSwitch']);
         $this->assertTrue(app(SystemSettingsService::class)->read()['backupsEnabled']);
         $this->assertStringNotContainsString('private-key-material', file_get_contents(app(SystemSettingsService::class)->path('settings.enc')));
     }

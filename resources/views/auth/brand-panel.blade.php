@@ -2,7 +2,7 @@
     <div class="bg-shape circle-top"></div><div class="bg-shape circle-bottom"></div>
     <header class="sidebar-header">
         <a href="{{ route('login') }}" class="brand-logo" title="USTP Claveria CompliTrack Home">
-            <div class="logo-badge-wrapper"><img src="{{ asset('images/ustp-claveria-logo.jpg') }}" alt="USTP Claveria Logo" class="brand-logo-img"></div>
+            <div class="logo-badge-wrapper"><img src="{{ asset('images/complitrack-brand.png') }}" alt="" class="brand-logo-img"></div>
             <div class="brand-text"><div class="logo-title"><span class="text-white">Compli</span><span class="text-gold">Track</span></div><div class="logo-subtitle">CLAVERIA CAMPUS / WEBSITE</div></div>
         </a>
     </header>

@@ -1,0 +1,54 @@
+﻿:root{--appearance-page:#f2f5f9;--appearance-surface:#fff;--appearance-elevated:#f5f7fa;--appearance-text:#142b4d;--appearance-muted:#64748b;--appearance-border:#dce4ed;--appearance-hover:#e8eef5;--appearance-accent:#ffc52e;--appearance-link:#2563eb}
+html[data-theme="dark"]{color-scheme:dark;--appearance-page:#0f172a;--appearance-surface:#182337;--appearance-elevated:#202d42;--appearance-text:#e5edf8;--appearance-muted:#9aaac0;--appearance-border:#2c3b51;--appearance-hover:#29384f;--appearance-link:#93c5fd}
+.appearance-controls{display:inline-flex;align-items:center;gap:2px;padding:3px;border:1px solid #dce4ed;border-radius:999px;background:#f2f5f9;flex-shrink:0}
+.appearance-controls button{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:30px;height:30px;padding:0;border:0;border-radius:50%;background:transparent;color:#64748b;cursor:pointer;transition:background-color .2s,color .2s}
+.appearance-controls button:hover{background:#e8eef5;color:#142b4d}.appearance-controls button[aria-pressed="true"]{background:#ffc52e;color:#142b4d}.appearance-controls button:focus-visible{outline:2px solid #2563eb;outline-offset:2px}.appearance-controls svg{width:16px;height:16px;flex:none}.appearance-controls--header span{display:none}
+.header-profile-dropdown .appearance-menu{padding:6px 6px 8px;border-top:1px solid #dce4ed}.appearance-menu-title{display:block;padding:5px 6px;color:#64748b;font-size:11px;font-weight:700}.header-profile-dropdown .appearance-controls--menu{display:flex;flex-direction:column;align-items:stretch;padding:0;border:0;border-radius:0;background:transparent}.header-profile-dropdown .appearance-controls--menu button{justify-content:flex-start;width:100%;height:auto;padding:8px;border-radius:6px;font-size:12px}.appearance-controls--menu button[aria-pressed="true"]:after{content:'✓';margin-left:auto;font-weight:700}
+html[data-theme="dark"] body{--body-bg:var(--appearance-page);--card-bg:var(--appearance-surface);--text-dark:var(--appearance-text);--text-muted:var(--appearance-muted);--border-color:var(--appearance-border);--text-navy:var(--appearance-text);background:var(--appearance-page);color:var(--appearance-text)}
+html[data-theme="dark"] :is(.app-header.top-header-bar,.header-profile-dropdown,.header-notification-panel,.header-notification-panel .header-notification-item,.ad-v2 .ad-card,.workflow-card,.metric-stat-card,.super-admin-profile-card,.auditor-profile-card,.profile-photo-preview,.auth-container .main-panel){background:var(--appearance-surface)!important;color:var(--appearance-text);border-color:var(--appearance-border)!important}
+html[data-theme="dark"] :is(.view-content-container,.content-area,.auth-container,.ad-v2,.auditee-dashboard){background:var(--appearance-page);color:var(--appearance-text)}
+html[data-theme="dark"] :is(.app-header .header-page-title,.app-header .header-user-name,.header-profile-dropdown :is(a,button),.header-notification-panel h2,.header-notification-item strong,.ad-v2 .ad-kpi strong,.ad-v2 .ad-ring-center strong,.ad-v2 tbody th strong,.metric-number,.auth-container .form-title){color:var(--appearance-text)!important}
+html[data-theme="dark"] :is(.app-header .header-page-subtitle,.app-header .header-user-role,.appearance-menu-title,.ad-v2 .ad-muted,.ad-v2 .ad-stage-legend,.ad-v2 tbody th small,.ad-v2 .ad-ring-center small,.metric-label,.workflow-muted){color:var(--appearance-muted)!important}
+html[data-theme="dark"] :is(.appearance-controls,.app-header .notification-bell-btn,.app-header .menu-toggle,.ad-v2 .ad-ring-center,.ad-v2 thead th,.ad-v2 .ad-segments,.ad-v2 .ad-track,.oversight-metrics>div,.oversight-table th,.oversight-status,.header-notification-panel .header-notification-item.is-unread){background:var(--appearance-elevated)!important;color:var(--appearance-text);border-color:var(--appearance-border)!important}
+html[data-theme="dark"] .appearance-controls button[aria-pressed="true"]{background:#ffc52e!important;color:#142b4d!important}
+html[data-theme="dark"] :is(.appearance-controls button:not([aria-pressed="true"]),.app-header .notification-bell-btn,.app-header .menu-toggle,.ad-v2 .ad-small-row,.ad-v2 .ad-link,.ad-v2 .ad-legend,.oversight-table,.oversight-controls>a){color:var(--appearance-text)}
+html[data-theme="dark"] :is(.ad-v2 h2,.auditee-dashboard h2,.auditee-dashboard h3){color:var(--appearance-text)!important}
+html[data-theme="dark"] :is(.ad-v2 th,.ad-v2 td,.ad-v2 .ad-chart-footer,.oversight-table td,.header-notification-panel>header,.header-notification-panel>footer,.header-profile-dropdown .appearance-menu){border-color:var(--appearance-border)!important}
+html[data-theme="dark"] :is(.ad-v2 .ad-small-row:hover,.header-profile-dropdown :is(a,button):hover,.oversight-table tbody tr:nth-child(even)){background:var(--appearance-hover)}
+html[data-theme="dark"] :is(.view-content-container,.content-area,.auth-container,.header-profile-dropdown,.header-notification-panel,dialog) :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea){background:var(--appearance-elevated);color:var(--appearance-text);border-color:var(--appearance-border)}
+html[data-theme="dark"] :is(.ad-v2 .ad-skeleton,.header-notification-skeleton span){background:var(--appearance-hover)}
+html[data-theme="dark"] .ad-v2 .ad-action.ad-primary{background:#ffc52e;color:#142b4d}
+html[data-theme="dark"] .ad-v2 .ad-action:not(.ad-primary){background:var(--appearance-elevated);color:var(--appearance-text);border-color:var(--appearance-border)}
+html[data-theme="dark"] :is(.ad-v2 .ad-success,.ad-v2 .ad-text-green){color:#4ade80}html[data-theme="dark"] .ad-v2 .ad-text-red{color:#fca5a5}html[data-theme="dark"] .ad-v2 .ad-text-amber{color:#fbbf24}html[data-theme="dark"] .ad-v2 .ad-text-blue{color:#93c5fd}
+@media(max-width:480px){.app-header .header-right{gap:4px}.appearance-controls{gap:0;padding:2px}.appearance-controls--header button{width:27px;height:30px}.app-header.top-header-bar{gap:6px}}
+@media(prefers-reduced-motion:reduce){.appearance-controls button{transition:none}}
+/* Shared portal surfaces used by user management, audits and corrective actions. */
+html[data-theme="dark"] body :is(.view-content-container,.content-area,.auth-container .main-panel){background:var(--appearance-page)!important;color:var(--appearance-text)}
+html[data-theme="dark"] body :is(.ad-v2 .ad-card,.workflow-card,.metric-stat-card,.atl-card,.atl-secondary-summary,.car-metric,.car-records,.car-record,.car-dialog,.super-admin-profile-card,.auditor-profile-card,.user-modal-form,.department-modal-form,.um-dialog,.audit-result-modal,.evidence-preview-modal){background:var(--appearance-surface)!important;color:var(--appearance-text);border-color:var(--appearance-border)!important}
+html[data-theme="dark"] body :is(.atl-workspace,.car-page,.auditee-dashboard,.ad-v2,.super-admin-profile-card,.auth-container .main-panel){color:var(--appearance-text)}
+html[data-theme="dark"] body :is(.atl-card,.car-page,.car-dialog,.super-admin-profile-card,.auditor-profile-card,.workflow-card) :is(h1,h2,h3,h4,strong,label){color:var(--appearance-text)}
+html[data-theme="dark"] body :is(.atl-muted,.atl-workspace time,.car-metric p,.car-reference,.car-eyebrow,.car-empty p,.workflow-card .workflow-muted,.dashboard-record p,.oversight-metrics span,.super-admin-profile-card label,.auth-container .form-subtitle,.auth-container .form-instructions,.auth-container .form-label){color:var(--appearance-muted)!important}
+html[data-theme="dark"] body :is(.atl-workspace,.car-page,.workflow-card) a:not(.ad-action):not(.dashboard-action-link){color:var(--appearance-link)}
+html[data-theme="dark"] body :is(.atl-table,.um-table,.car-page table,.workflow-card table) :is(th,td){border-color:var(--appearance-border)}
+html[data-theme="dark"] body :is(.atl-table,.um-table,.car-page table) thead th{background:var(--appearance-elevated);color:var(--appearance-muted)}
+html[data-theme="dark"] body :is(.car-page,.car-dialog,.super-admin-profile-card,.auditor-profile-card,.auth-container .main-panel) :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea){background:var(--appearance-elevated);color:var(--appearance-text);border-color:var(--appearance-border)}
+html[data-theme="dark"] body :is(.car-page,.atl-workspace,.super-admin-profile-card,.auditor-profile-card) :is(input,textarea)::placeholder{color:var(--appearance-muted)}
+html[data-theme="dark"] body .oversight-scroll{border-color:var(--appearance-border);scrollbar-color:#64748b #202d42}
+html[data-theme="dark"] body .oversight-footer{color:var(--appearance-muted)}
+html[data-theme="dark"] body .dashboard-action{background:#37301e;border-color:#705b27}
+html[data-theme="dark"] body .auth-container .link-forgot{color:var(--appearance-link)}
+@media(prefers-reduced-motion:no-preference){.appearance-controls button,.app-header.top-header-bar,.ad-v2 .ad-card,.workflow-card,.metric-stat-card{transition:background-color .2s ease,border-color .2s ease,color .2s ease}}
+/* Keep the auditor dashboard's existing components aligned and responsive. */
+body[data-portal-role="2"] #main-content > .ad-v2{gap:16px}
+.ad-v2 .ad-kpis,.ad-v2 .ad-grid{gap:16px}
+.ad-v2 .ad-card{padding:16px 20px}
+.ad-v2 .ad-table-card{padding:0}
+@container (max-width:720px){.ad-v2 .ad-card{padding:16px}.ad-v2 .ad-table-card{padding:0}}
+.appearance-controls--header{position:relative;isolation:isolate}
+.appearance-controls--header:before{content:"";position:absolute;z-index:0;left:3px;top:3px;width:30px;height:30px;border-radius:50%;background:#ffc52e;transition:transform .2s ease}
+html[data-appearance="dark"] .appearance-controls--header:before{transform:translateX(32px)}
+html[data-appearance="system"] .appearance-controls--header:before{transform:translateX(64px)}
+.appearance-controls--header button{position:relative;z-index:1}
+.appearance-controls--header button[aria-pressed="true"],html[data-theme="dark"] .appearance-controls--header button[aria-pressed="true"]{background:transparent!important}
+@media(max-width:480px){.appearance-controls--header:before{left:2px;top:2px;width:27px}html[data-appearance="dark"] .appearance-controls--header:before{transform:translateX(27px)}html[data-appearance="system"] .appearance-controls--header:before{transform:translateX(54px)}}
+@media(prefers-reduced-motion:reduce){.appearance-controls--header:before{transition:none}}

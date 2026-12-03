@@ -4,7 +4,7 @@
 @php($userInitials = collect(explode(' ', auth()->user()->fullName ?? 'U'))->filter()->take(2)->map(fn ($part) => mb_substr($part, 0, 1))->implode(''))
 <header class="top-header-bar app-header">
     <div class="header-left">
-        <button type="button" class="menu-toggle" aria-label="Open navigation" @click="sidebarOpen = true">
+        <button type="button" class="menu-toggle" x-ref="sidebarMenu" aria-label="Open navigation" title="Open navigation" aria-controls="app-sidebar" :aria-expanded="sidebarOpen.toString()" @click="setSidebarExpanded(true)">
             <i data-lucide="menu" class="size-5"></i>
         </button>
         <div>
@@ -13,6 +13,7 @@
         </div>
     </div>
     <div class="header-right">
+        @include('partials.appearance-controls', ['appearanceLocation' => 'header'])
         @if (in_array($roleId, [0, 1, 2, 3], true))
             <div class="relative" x-data="auditeeNotifications()" @click.outside="close()" @keydown.escape.window="close()">
                 <button type="button" @click="toggle()" class="notification-bell-btn" :aria-label="badgeCount() > 0 ? `Notifications, ${badgeCount()} unread` : 'Notifications'" :aria-expanded="open.toString()" aria-haspopup="dialog">
@@ -45,7 +46,7 @@
             </button>
             <div class="header-profile-dropdown" x-cloak x-show="open">
                 <a href="{{ $profilePath }}"><i data-lucide="circle-user-round" aria-hidden="true"></i><span>Profile</span></a>
-                <form method="POST" action="{{ route('logout') }}">@csrf<button type="submit"><i data-lucide="log-out" aria-hidden="true"></i><span>Logout</span></button></form>
+                <form method="POST" action="{{ route('logout') }}" data-session-logout>@csrf<button type="submit"><i data-lucide="log-out" aria-hidden="true"></i><span>Logout</span></button></form>
             </div>
             </div>
         @endif

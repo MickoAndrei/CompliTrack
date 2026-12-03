@@ -2,6 +2,7 @@ import { portalDate } from './portal-date';
 import { enhancedUserManagement } from './user-management';
 import { deferAfterPrimaryReady } from './page-work';
 import { readNotifications } from './notification-data';
+import { broadcastComposer } from './broadcast-composer';
 const apiPath = (endpoint) => `/api/v1/${endpoint.replace(/^\/+/, '')}`;
 
 function responseData(response) {
@@ -329,7 +330,7 @@ document.addEventListener('alpine:init', () => {
         departments: [],
         userForm: { _id: null, fullName: '', email: '', roleId: 2, departmentId: '', officeName: '' },
         departmentForm: { _id: null, departmentCode: '', departmentName: '', collegeName: '', campusName: '' },
-        broadcastForm: { departmentId: '', message: '' },
+        ...(config.allowBroadcast ? broadcastComposer() : {}),
 
         init() {
             this.refreshOnFocus = () => {
@@ -750,34 +751,6 @@ document.addEventListener('alpine:init', () => {
             this.deactivateType = 'department';
             this.deactivateConfirmOpen = true;
             this.$nextTick(() => window.renderIcons?.());
-        },
-
-        async startBroadcast() {
-            this.error = null;
-            this.message = null;
-            this.broadcastForm = { departmentId: '', message: '' };
-            this.broadcastModalOpen = true;
-            try {
-                const { data } = await axios.get(apiPath('departments'), { params: { perPage: 100 } });
-                this.departments = data.data || [];
-            } catch (error) {
-                this.error = responseMessage(error, 'Unable to load departments for the broadcast.');
-            }
-        },
-
-        async sendBroadcast() {
-            this.saving = true;
-            this.error = null;
-            try {
-                const { data } = await axios.post(apiPath('notifications/broadcast'), this.broadcastForm);
-                this.broadcastModalOpen = false;
-                this.message = `Broadcast sent to ${data.recipientCount} recipient(s) in ${data.departmentName}.`;
-                await this.load(1);
-            } catch (error) {
-                this.error = responseMessage(error, 'Unable to send the broadcast.');
-            } finally {
-                this.saving = false;
-            }
         },
 
         statusOptions(row) {

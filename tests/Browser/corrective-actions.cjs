@@ -65,7 +65,7 @@ const server = http.createServer((request, response) => {
 });
 (async () => {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); origin = `http://127.0.0.1:${server.address().port}`;
-    const profile = fs.mkdtempSync(path.join(directory, 'edge-'));
+    const { profile, remove } = require('./temporary-edge-profile.cjs')(directory);
     const browser = spawn('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', ['--headless', '--disable-gpu', '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { windowsHide: true, stdio: 'ignore' });
     let socket;
     try {
@@ -118,5 +118,11 @@ const server = http.createServer((request, response) => {
         assert.deepEqual(exceptions, [], 'No JavaScript exceptions');
         console.log('Passed CAR browser checks: cards, read-only badges, details, timeline, pagination, filters, closure recommendation without closure, evidence preview, 1440/768/390/320px.');
         await send('Browser.close');
-    } finally { socket?.close(); browser.kill(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+    } finally {
+        socket?.close();
+        browser.kill();
+        server.closeAllConnections();
+        await new Promise(resolve => server.close(resolve));
+        await remove();
+    }
 })().catch(error => { console.error(error); process.exitCode = 1; });

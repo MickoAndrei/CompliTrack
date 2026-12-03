@@ -37,7 +37,7 @@ const server = http.createServer((request, response) => {
 (async () => {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const origin = `http://127.0.0.1:${server.address().port}`;
-    const profile = fs.mkdtempSync(path.join(root, 'storage/framework/testing/edge-tab-session-'));
+    const { profile, remove } = require('./temporary-edge-profile.cjs')(path.join(root, 'storage/framework/testing'), 'edge-tab-session-');
     const browser = spawn('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', [
         '--headless', '--disable-gpu', '--no-first-run', '--remote-debugging-port=0',
         '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
@@ -150,5 +150,6 @@ const server = http.createServer((request, response) => {
         socket?.close();
         browser.kill();
         await new Promise(resolve => server.close(resolve));
+        await remove();
     }
 })().catch(error => { console.error(error); process.exitCode = 1; });

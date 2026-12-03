@@ -44,6 +44,8 @@ class LoginEntryTest extends TestCase
             $this->get($entry)->assertOk()->assertViewIs('auth.login')
                 ->assertSee('id="loginEmail"', false)
                 ->assertSee('css/auth-login.css')
+                ->assertDontSee('js/appearance.js')
+                ->assertDontSee('css/appearance.css')
                 ->assertDontSee('id="main-content"', false);
         }
     }
