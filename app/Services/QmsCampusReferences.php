@@ -9,7 +9,7 @@ class QmsCampusReferences
     public function officialName(?string $label): ?string
     {
         $label = preg_replace('/\s+campus$/i', '', preg_replace('/^ustp\s+/i', '', trim((string) $label)));
-        return collect(config('qms.campuses', []))->first(fn ($name) => mb_strtolower($name) === mb_strtolower($label));
+        return $label !== '' ? $label : null;
     }
     public function migrate(): void
     {

@@ -1,3 +1,4 @@
+param([switch]$KeepNgrok)
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $repoRoot
@@ -58,7 +59,7 @@ function Stop-CompliTrackTree([int]$rootProcessId) {
     Start-Sleep -Seconds 1
 }
 
-function Stop-PidFile([string]$pidFile) {
+function Stop-PidFile([string]$pidFile, [string]$tunnelProcess = '') {
     if (-not (Test-Path $pidFile)) {
         Write-Host "No PID file: $pidFile"
         return
@@ -70,7 +71,25 @@ function Stop-PidFile([string]$pidFile) {
         $parsedProcessId = 0
         if ([int]::TryParse([string]$processId, [ref]$parsedProcessId) -and $parsedProcessId -gt 0) {
             $proc = Get-Process -Id $parsedProcessId -ErrorAction SilentlyContinue
-            if ($proc -and (Test-CompliTrackProcess $parsedProcessId)) {
+            $verified = $false
+            if ($proc) {
+                if ($tunnelProcess -eq 'agent' -or $tunnelProcess -eq 'proxy') {
+                    try {
+                        $info = Get-CimInstance Win32_Process -Filter "ProcessId = $parsedProcessId" -ErrorAction Stop
+                        $command = [string]$info.CommandLine
+                        if ($tunnelProcess -eq 'agent') {
+                            $verified = $info.Name -ieq 'ngrok.exe' -and $command -match '(?i)\bhttp\s+8080\b' -and $command -match '(?i)--domain='
+                        } else {
+                            $verified = $info.Name -ieq 'node.exe' -and $command -match '(?i)(^|[\s"\\/])realtime[\\/]src[\\/]devProxy\.js(?:[\s"]|$)'
+                        }
+                    } catch {
+                        Write-Warning "Could not verify tunnel PID $parsedProcessId; leaving it running."
+                    }
+                } else {
+                    $verified = Test-CompliTrackProcess $parsedProcessId
+                }
+            }
+            if ($proc -and $verified) {
                 Stop-CompliTrackTree $parsedProcessId
                 Write-Host "Stopped process tree rooted at PID $parsedProcessId"
             } elseif (-not $proc) {
@@ -108,6 +127,13 @@ function Stop-PortListener([int]$port) {
             Write-Host "Listener on port $port (PID $processId) is not verified as this checkout; leaving it running."
         }
     }
+}
+
+if (-not $KeepNgrok) {
+    $tunnelDir = Join-Path $repoRoot 'storage/app/private/ngrok'
+    Stop-PidFile (Join-Path $tunnelDir 'agent.pid') 'agent'
+    Stop-PidFile (Join-Path $tunnelDir 'proxy.pid') 'proxy'
+    Stop-PidFile (Join-Path $tunnelDir 'laravel.pid')
 }
 
 Stop-PidFile $laravelPidFile

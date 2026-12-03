@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Audit Plan Preparation Draft</title>
+    <style>
+        :root { color-scheme: light; font-family: Arial, sans-serif; color: #172033; }
+        body { margin: 0; background: #eef2f7; }
+        main { max-width: 920px; margin: 24px auto; padding: 36px; background: white; box-shadow: 0 4px 22px #1720331f; }
+        header { border-bottom: 3px solid #0d2b62; padding-bottom: 18px; }
+        h1 { margin: 0 0 6px; color: #0d2b62; font-size: 1.75rem; }
+        h2 { margin: 28px 0 10px; color: #0d2b62; font-size: 1.1rem; }
+        p { line-height: 1.5; }
+        .notice { border-left: 5px solid #b7791f; background: #fff8e6; padding: 12px 14px; font-weight: 700; }
+        .meta { color: #4a5568; font-size: .9rem; }
+        dl { display: grid; grid-template-columns: minmax(150px, 220px) 1fr; gap: 8px 18px; margin: 0; }
+        dt { font-weight: 700; }
+        dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+        table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+        th, td { border: 1px solid #cbd5e0; padding: 8px; text-align: left; vertical-align: top; }
+        th { background: #edf2f7; }
+        code { overflow-wrap: anywhere; }
+        .actions { display: flex; justify-content: flex-end; margin-bottom: 16px; }
+        button { min-height: 44px; border: 0; border-radius: 6px; padding: 0 18px; color: white; background: #0d2b62; font-weight: 700; cursor: pointer; }
+        @media (max-width: 640px) { main { margin: 0; padding: 20px; box-shadow: none; } dl { grid-template-columns: 1fr; } dt { margin-top: 8px; } }
+        @media print { body { background: white; } main { max-width: none; margin: 0; padding: 0; box-shadow: none; } .actions { display: none; } }
+        @page { margin: 18mm 12mm; @bottom-right { content: "Draft · Page " counter(page) " of " counter(pages); font: 9pt Arial, sans-serif; } }
+        thead { display: table-header-group; } tr { break-inside: avoid; }
+    </style>
+</head>
+<body>
+@php
+    $header = $snapshot['header'];
+    $references = $header['referenceRevisions'] ?? [];
+    $assignments = $header['assignments'] ?? [];
+    $nameList = fn (array $ids, $names) => collect($ids)->map(fn ($id) => $names->get((string) $id, (string) $id))->join(', ');
+@endphp
+<main>
+    <div class="actions"><button type="button" onclick="window.print()">Print or save as PDF</button></div>
+    <header>
+        <h1>Audit Plan Preparation Draft</h1>
+        <p class="meta">{{ $document->documentReference ?: $document->fileCode }} · {{ $document->title ?: $document->originalName }}</p>
+        <p class="meta">Plan IQA No.: {{ $header['iqaNumber'] ?? 'Not recorded' }} · Exact document revision {{ $snapshot['document']['revisionNumber'] ?? 'Not recorded' }} · Working-record effectivity: {{ $document->effectiveFrom ?: 'Not established' }}</p>
+    </header>
+
+    <p class="notice">Preparation draft only. This is not institutional authorization, approval, publication, or an official-template claim.</p>
+    <p class="meta">Historical form reference only: Document Code No. FM-USTP-007-2 · Rev. No. 00 · Effective Date 10.01.21 (as printed in the supplied May 2024 copy). Current controlled-template status and signatory authority are unconfirmed. Historical pages “1 of 2” and “2 of 2” are not this draft's page count; generated print pages are numbered separately.</p>
+    <p class="meta">Generated {{ now(config('system.timezone', 'Asia/Manila'))->format('d M Y, h:i A') }} PHT · Plan version {{ $snapshot['planVersion'] }} · State {{ ucfirst($snapshot['planState']) }}</p>
+
+    <h2>Plan information</h2>
+    <dl>
+        <dt>IQA No.</dt><dd>{{ $header['iqaNumber'] ?? 'Not recorded' }}</dd>
+        <dt>Audit type</dt><dd>{{ match ($header['auditType'] ?? null) { 'regular_full' => 'Regular / Full', 'special' => 'Special', default => 'Not recorded' } }}</dd>
+        <dt>Audit cycle</dt><dd>{{ $header['cycle'] ?? 'Not recorded' }}</dd>
+        <dt>Objectives</dt><dd>{{ $header['objectives'] ?? 'Not recorded' }}</dd>
+        <dt>Campus</dt><dd>{{ $campusName ?: ($header['campusId'] ?? 'Not recorded') }}</dd>
+        <dt>Scope</dt><dd>{{ $header['scope'] ?? 'Not recorded' }}</dd>
+        <dt>Criteria</dt><dd>{{ $header['criteria'] ?? 'Not recorded' }}</dd>
+        <dt>Schedule</dt><dd>{{ $header['scheduleStart'] ?? 'Not recorded' }} to {{ $header['scheduleEnd'] ?? 'Not recorded' }}</dd>
+        <dt>Covered units</dt><dd>{{ $nameList($header['unitIds'] ?? [], $unitNames) ?: 'None recorded' }}</dd>
+        <dt>College / registered group</dt><dd>{{ $nameList($header['organizationGroupIds'] ?? [], $groupNames) ?: 'Not applicable or not recorded' }}</dd>
+        <dt>Applicable processes</dt><dd>{{ implode("\n", $header['applicableProcesses'] ?? []) ?: 'Not recorded' }}</dd>
+        <dt>Proposed ATL reviewers</dt><dd>{{ $nameList($header['reviewerIds'] ?? [], $reviewerNames) ?: 'None recorded' }}</dd>
+        <dt>Independence procedure</dt><dd>{{ $header['procedureReference'] ?? 'Not recorded' }}</dd>
+    </dl>
+
+    <h2>Audit team</h2>
+    @forelse($header['teamMembers'] ?? [] as $member)
+        <p><strong>{{ $personNames->get($member['auditorId'], $member['auditorId']) }}</strong><br>{{ $member['independenceNotes'] ?? '' }}</p>
+    @empty<p>Team membership not recorded separately in this version.</p>@endforelse
+    <h2>Daily schedule — PHT (UTC+08:00)</h2>
+    @foreach(collect($header['scheduleEntries'] ?? [])->groupBy('date')->sortKeys() as $day => $entries)
+        <h3>{{ $day }}</h3>
+        @php($secretary = collect($header['dailySecretaries'] ?? [])->firstWhere('date', $day))
+        <p>Assigned Audit Secretary: {{ $secretary ? $personNames->get($secretary['userId'], $secretary['userId']) : 'Not assigned' }}</p>
+        <table><thead><tr><th>Time / Type</th><th>Process / Area</th><th>Auditor / Auditee</th><th>Exact references</th></tr></thead><tbody>
+        @foreach($entries->sortBy('startTime') as $entry)
+            <tr><td>{{ $entry['startTime'] }}{{ !empty($entry['endTime']) ? '–'.$entry['endTime'] : ' (end not specified)' }}<br>{{ ucwords(str_replace('_', ' ', $entry['type'])) }}<br><small>{{ $entry['id'] }}</small></td><td>{{ $entry['processArea'] ?? '' }}</td><td>
+                @if($entry['type'] === 'audit_session')
+                    @foreach(array_merge([['unitId' => $entry['unitId'], 'auditorIds' => $entry['auditorIds'] ?? []]], $entry['additionalUnitMappings'] ?? []) as $mapping)
+                        {{ $unitNames->get($mapping['unitId'], $mapping['unitId']) }}: {{ $nameList($mapping['auditorIds'], $personNames) }}<br>
+                    @endforeach
+                @elseif($entry['type'] === 'meeting')
+                    {{ collect($entry['participantGroups'] ?? [])->map(fn ($group) => ['all_auditors' => 'All selected auditors', 'audit_team' => 'Audit team', 'top_management' => 'Top management', 'process_owners' => 'Process owners'][$group] ?? $group)->join(', ') }}<br>{{ $entry['participantNotes'] ?? '' }}<br><small>Planned audience only; no access or institutional authority granted.</small>
+                @endif
+                </td><td>DPM/SCP: {{ implode(', ', $entry['controlledRevisionIds'] ?? []) ?: 'None selected' }}<br>Standards: {{ implode(', ', $entry['standardRevisionIds'] ?? []) ?: 'None selected' }}</td></tr>
+        @endforeach
+        </tbody></table>
+    @endforeach
+    @foreach($header['dailySecretaries'] ?? [] as $secretary)
+        @if(!collect($header['scheduleEntries'] ?? [])->contains('date', $secretary['date']))
+            <p>{{ $secretary['date'] }} — Audit Secretary: {{ $personNames->get($secretary['userId'], $secretary['userId']) }}; no entries recorded.</p>
+        @endif
+    @endforeach
+
+    <h2>Exact controlled-reference revisions</h2>
+    @if ($references === [])
+        <p>None selected.</p>
+    @else
+        <table><thead><tr><th>Reference</th><th>Title</th><th>Canonical document</th><th>Exact revision</th></tr></thead><tbody>
+        @foreach ($references as $reference)
+            <tr><td>{{ $reference['reference'] ?? 'Not recorded' }}</td><td>{{ $reference['title'] ?? 'Not recorded' }}</td><td><code>{{ $reference['documentId'] ?? 'Not recorded' }}</code></td><td><code>{{ $reference['revisionId'] ?? 'Not recorded' }}</code> (revision {{ $reference['revisionNumber'] ?? 'unknown' }})</td></tr>
+        @endforeach
+        </tbody></table>
+    @endif
+
+    <h2>Proposed assignments</h2>
+    @if ($assignments === [])
+        <p>No proposed assignments recorded.</p>
+    @else
+        <table><thead><tr><th>Unit</th><th>Auditor identity</th><th>Date</th><th>Process and independence notes</th></tr></thead><tbody>
+        @foreach ($assignments as $assignment)
+            <tr><td>{{ $unitNames->get((string) ($assignment['unitId'] ?? ''), $assignment['unitId'] ?? 'Not recorded') }}</td><td>{{ $personNames->get($assignment['auditorId'] ?? '', $assignment['auditorId'] ?? 'Not recorded') }}</td><td>{{ $assignment['schedule'] ?? 'Not recorded' }}<br>{{ $assignment['startTime'] ?? '' }}–{{ $assignment['endTime'] ?? '' }}</td><td>{{ $assignment['process'] ?? 'No process recorded' }}<br>{{ $assignment['independenceNotes'] ?? 'No notes recorded' }}</td></tr>
+        @endforeach
+        </tbody></table>
+    @endif
+
+    <h2>Signatory sections — historical template information</h2>
+    <p>Prepared by: {{ $preparedByName }} — recorded preparing ATL.<br>Reviewed by: IQA Coordinator / QMR — historical role label only; current authorized reviewer not established.<br>Approved by: Campus Director / Chancellor — historical role label only; current authority and matching external authorization required. No approval, signature or authorization is asserted by this draft.</p>
+    <h2>Verification identity</h2>
+    <dl>
+        <dt>Canonical document ID</dt><dd><code>{{ $snapshot['document']['canonicalId'] }}</code></dd>
+        <dt>Exact plan revision ID</dt><dd><code>{{ $snapshot['document']['revisionId'] }}</code></dd>
+        <dt>Document revision</dt><dd>{{ $snapshot['document']['revisionNumber'] ?? 'Not recorded' }}</dd>
+        <dt>Document checksum</dt><dd><code>{{ $snapshot['document']['checksum'] ?? 'Not recorded' }}</code></dd>
+        <dt>Snapshot hash</dt><dd><code>{{ $snapshot['snapshotHash'] }}</code></dd>
+    </dl>
+</main>
+</body>
+</html>

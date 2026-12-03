@@ -14,7 +14,9 @@
                     <p><span>Assigned auditor</span><strong>{{ $people[(string) $audit->auditorId]?->fullName ?? 'Account unavailable' }}</strong></p>
                     <p><span>Submitted</span><strong>{{ $date($submission['at']) }}</strong></p>
                     <p><span>Scheduled</span><strong>{{ $date($audit->schedule) }}</strong></p>
+                    <p><span>Submitted result version</span><strong>{{ $currentSubmission ? '#'.$currentSubmission['number'] : 'Legacy snapshot unavailable' }}</strong></p>
                 </div>
+                @if($currentSubmission)<p class="atl-muted review-version-hash">Exact submitted result: <code>{{ $currentSubmission['id'] }}</code><br>SHA-256: <code>{{ $currentSubmission['hash'] }}</code></p>@endif
                 <details class="atl-review-scope"><summary>Audit scope and criteria</summary><dl><dt>Scope</dt><dd>{{ $audit->scope }}</dd><dt>Criteria</dt><dd>{{ $audit->criteria }}</dd></dl></details>
             </header>
             <nav class="atl-review-tabs" role="tablist" aria-label="Review sections">
@@ -22,11 +24,12 @@
                 <button type="button" id="review-tab-evidence" role="tab" aria-controls="review-evidence" aria-selected="false" tabindex="-1">Evidence</button>
                 <button type="button" id="review-tab-findings" role="tab" aria-controls="review-findings" aria-selected="false" tabindex="-1">Findings</button>
                 <button type="button" id="review-tab-history" role="tab" aria-controls="review-history" aria-selected="false" tabindex="-1">History</button>
+                @if($audit->status === 'accepted')<button type="button" id="review-tab-deliberation" role="tab" aria-controls="review-deliberation" aria-selected="false" tabindex="-1">Deliberation</button>@endif
             </nav>
             @if($submission['resubmitted'])<p class="review-revision">Resubmission. {{ $revisionBaseline !== null ? 'Revisions are compared with the latest returned evaluation snapshot.' : 'Historical snapshots are insufficient to identify revisions.' }}</p>@endif
             <section id="review-checklist" class="atl-review-section" role="tabpanel" aria-labelledby="review-tab-checklist" tabindex="0">
                 <div class="atl-review-section-heading"><h3 id="review-checklist-title">Checklist Evaluation</h3><span>{{ $progress['total'] }} {{ $progress['total'] === 1 ? 'item' : 'items' }}</span></div>
-                @forelse($audit->items ?? [] as $index => $item)
+                @forelse($reviewItems as $index => $item)
                 @php($baseline = !empty($item['id']) ? $revisionBaseline?->get($item['id']) : null)
                 @php($revised = $baseline && collect(['question', 'reference', 'result', 'remarks', 'finding', 'evidence'])->contains(fn ($field) => ($item[$field] ?? null) != ($baseline[$field] ?? null)))
                 @php($result = match($item['result'] ?? null) { 'C' => ['Compliant', 'is-compliant'], 'N' => ['Nonconformity', 'is-nonconformity'], 'O' => ['Observation', 'is-observation'], default => ['Pending', 'is-pending'] })
@@ -76,6 +79,35 @@
                 </details>
                 @empty<p class="atl-muted">No submission or review history recorded.</p>@endforelse
             </section>
+            @if($audit->status === 'accepted' && $currentSubmission)
+            <section id="review-deliberation" class="atl-review-section" role="tabpanel" aria-labelledby="review-tab-deliberation" tabindex="0" hidden>
+                <div class="atl-review-section-heading"><div><h3>Closed-Door Deliberation</h3><p class="atl-muted">Team-confidential working record. Saving this draft does not issue an official report or CAR.</p></div><a class="atl-secondary" target="_blank" rel="noopener" href="/audits/{{ $audit->getKey() }}/draft-report">Preview draft report</a></div>
+                <form method="POST" action="/audits/{{ $audit->getKey() }}/deliberation" data-workflow-form>@csrf
+                    <input type="hidden" name="version" value="{{ $audit->version }}"><input type="hidden" name="submissionId" value="{{ $currentSubmission['id'] }}">
+                    <label>Deliberation summary <small>Required. Record consensus, unresolved questions and the rationale.</small><textarea name="summary" required minlength="10" maxlength="10000" rows="5">{{ $audit->deliberation['summary'] ?? '' }}</textarea></label>
+                    <input type="hidden" name="status" value="draft">
+                    @php($decisionMap = collect($audit->deliberation['decisions'] ?? [])->keyBy('itemId'))
+                    @foreach(collect($reviewItems)->filter(fn ($item) => in_array($item['result'] ?? null, ['N','O'], true))->values() as $index => $item)
+                    @php($decision = $decisionMap->get($item['id'] ?? ''))
+                    <fieldset class="atl-review-item"><legend>{{ $item['result'] }} · {{ $item['question'] ?? 'Finding' }}</legend>
+                        <input type="hidden" name="decisions[{{ $index }}][itemId]" value="{{ $item['id'] }}">
+                        <label>Team decision<select name="decisions[{{ $index }}][decision]" required><option value="confirmed" @selected(($decision['decision'] ?? '') === 'confirmed')>Confirmed for draft report</option><option value="clarification_required" @selected(($decision['decision'] ?? '') === 'clarification_required')>Clarification required</option><option value="excluded" @selected(($decision['decision'] ?? '') === 'excluded')>Excluded with rationale</option></select></label>
+                        <label>Consensus wording<textarea name="decisions[{{ $index }}][consensusWording]" maxlength="5000" rows="3">{{ $decision['consensusWording'] ?? $item['finding'] ?? '' }}</textarea></label>
+                        <label>Rationale<textarea name="decisions[{{ $index }}][rationale]" maxlength="5000" rows="2">{{ $decision['rationale'] ?? '' }}</textarea></label>
+                    </fieldset>
+                    @endforeach
+                    <div class="atl-actions"><button type="submit" class="atl-primary">Save confidential deliberation draft</button></div>
+                </form>
+                <h3>Draft CAR Part 1</h3><p class="atl-muted">Only confirmed N findings are eligible. A prepared draft remains hidden from auditees until external issuance is recorded.</p>
+                @foreach(collect($reviewItems)->where('result', 'N') as $item)
+                @php($prepared = $preparedCars->get($item['id'] ?? ''))
+                <article class="atl-review-item"><h4>{{ $item['question'] ?? 'Nonconformity' }}</h4><p>{{ $item['finding'] ?? 'Finding wording not recorded' }}</p>
+                    @if($prepared)<p class="review-revision">{{ $prepared->checkCode }} · {{ \App\Support\CarTimeline::label($prepared->correctiveStatus) }}</p>
+                    @else<form method="POST" action="/audits/{{ $audit->getKey() }}/cars" data-workflow-form>@csrf<input type="hidden" name="version" value="{{ $audit->version }}"><input type="hidden" name="submissionId" value="{{ $currentSubmission['id'] }}"><input type="hidden" name="itemId" value="{{ $item['id'] }}"><label>Responsible auditee / Process Owner<select name="auditeeId" required><option value="">Select an active account in this unit</option>@foreach($auditees as $person)<option value="{{ $person->getKey() }}">{{ $person->fullName }}</option>@endforeach</select></label><button class="atl-secondary" type="submit">Prepare draft CAR Part 1</button></form>@endif
+                </article>
+                @endforeach
+            </section>
+            @endif
         </main>
         <aside class="atl-review-sidebar" aria-label="Review summary and decision">
             <section class="atl-review-summary" aria-labelledby="review-summary-title">

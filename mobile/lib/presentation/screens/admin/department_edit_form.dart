@@ -49,37 +49,24 @@ class _DepartmentEditFormState extends State<DepartmentEditForm> {
   double _menuWidth = 244;
   double _menuHeight = 0;
 
-  static const List<String> _campuses = [
-    'Alubijid',
-    'Balubal',
-    'Cagayan de Oro',
-    'Claveria',
-    'Jasaan',
-    'Oroquieta',
-    'Panaon',
-    'Villanueva',
-  ];
+  Map<String, Map<String, String>> _campusColleges = {};
+  List<String> get _campuses => _campusColleges.keys.toList();
 
-  static const Map<String, Map<String, String>> _campusColleges = {
-    'Cagayan de Oro': {
-      'College of Engineering and Architecture':
-          'CEA - College of Engineering and Architecture',
-      'College of Information Technology and Computing':
-          'CITC - College of Information Technology and Computing',
-      'College of Science and Mathematics':
-          'CSM - College of Science and Mathematics',
-      'College of Science and Technology Education':
-          'CSTE - College of Science and Technology Education',
-      'College of Technology': 'COT - College of Technology',
-      'College of Medicine': 'COM - College of Medicine',
-      'College of Nursing': 'CON - College of Nursing',
-    },
-    'Claveria': {
-      'CET': 'CET - College of Engineering and Technology',
-      'College of Agriculture': 'CA - College of Agriculture',
-      'College of Arts and Sciences': 'CAS - College of Arts and Sciences',
-    },
-  };
+  Future<void> _loadCatalog() async {
+    try {
+      final catalog = await (widget.repository ?? DepartmentRepository()).getOrganizationCatalog();
+      if (!mounted) return;
+      setState(() {
+        _campusColleges = catalog;
+        if (_selectedCampus.isEmpty && catalog.isNotEmpty) {
+          _selectedCampus = catalog.keys.first;
+          _selectedCollege = catalog[_selectedCampus]!.keys.first;
+        }
+      });
+    } catch (_) {
+      if (mounted) setState(() => _formError = 'Could not load the organizational registry. Reopen this form to retry.');
+    }
+  }
 
   @override
   void initState() {
@@ -88,19 +75,13 @@ class _DepartmentEditFormState extends State<DepartmentEditForm> {
         TextEditingController(text: widget.department?.departmentCode);
     _nameController =
         TextEditingController(text: widget.department?.departmentName);
-    final campus = widget.department?.campusName ?? 'Claveria';
-    _selectedCampus = campus == 'CET Claveria'
-        ? 'Claveria'
-        : campus
-            .replaceFirst(RegExp(r'^USTP '), '')
-            .replaceFirst(RegExp(r' Campus$'), '');
-    final college = widget.department?.collegeName ?? 'CET';
-    _selectedCollege = _selectedCampus == 'Claveria' &&
-            college == 'College of Engineering and Technology'
-        ? 'CET'
-        : college;
+    _selectedCampus = (widget.department?.campusName ?? '')
+        .replaceFirst(RegExp(r'^USTP\s+', caseSensitive: false), '')
+        .replaceFirst(RegExp(r'\s+Campus$', caseSensitive: false), '');
+    _selectedCollege = widget.department?.collegeName ?? '';
     _initialCampus = _selectedCampus;
     _initialCollege = _selectedCollege;
+    _loadCatalog();
   }
 
   @override
@@ -119,7 +100,7 @@ class _DepartmentEditFormState extends State<DepartmentEditForm> {
     final map = _campusColleges[_selectedCampus];
     if (map == null || map.isEmpty) {
       return [
-        const _EditOption(value: '', label: 'No published college list'),
+        const _EditOption(value: '', label: 'No configured college or office'),
       ];
     }
     return [
@@ -135,7 +116,8 @@ class _DepartmentEditFormState extends State<DepartmentEditForm> {
   }
 
   String? get _selectedCollegeDisplayLabel {
-    if (!_hasCollegeOptions) return 'No published college list';
+    if (_selectedCollege.isNotEmpty && !_hasCollegeOptions) return _selectedCollege;
+    if (!_hasCollegeOptions) return 'No configured college or office';
     if (_selectedCollege.isEmpty) return 'Select a college';
     final map = _campusColleges[_selectedCampus];
     if (map != null && map.containsKey(_selectedCollege)) {
@@ -146,6 +128,10 @@ class _DepartmentEditFormState extends State<DepartmentEditForm> {
 
   Future<void> _save() async {
     if (_isSaving) return;
+    if (widget.department == null && (!_hasCollegeOptions || _selectedCollege.isEmpty)) {
+      setState(() => _formError = 'Select a configured campus and organization.');
+      return;
+    }
     if (!(_formKey.currentState?.validate() ?? false)) return;
     if (_hasCollegeOptions && _selectedCollege.isEmpty) {
       setState(() => _formError = 'Select a college for this campus.');
@@ -366,7 +352,7 @@ class _DepartmentEditFormState extends State<DepartmentEditForm> {
                             if (!_hasCollegeOptions) ...[
                               const SizedBox(height: 6),
                               const Text(
-                                'No named-college list is published on this campus\'s official page. College will remain unassigned.',
+                                'No college or administrative office is configured for this campus. Ask an authorized administrator to update the registry.',
                                 style: TextStyle(
                                   color: AppColors.ustpMuted,
                                   fontSize: 11.5,

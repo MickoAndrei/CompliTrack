@@ -19,6 +19,7 @@ class ReportGeneratorService
 
     public function generate(User $actor, ?Carbon $startDate = null, ?Carbon $endDate = null): array
     {
+        abort_unless($this->scopes->canAccessAuditBusiness($actor), 403);
         $departments = $this->scopes->departments($actor)->where('isActive', true)->get();
         $checks = $this->scopes->checks($actor);
         if ($startDate) {
@@ -35,7 +36,6 @@ class ReportGeneratorService
             ->where('createdAt', '<', now()->utc()->subDays(7))
             ->count();
         $auditQuery = match ((int) $actor->roleId) {
-            0 => Audit::query(),
             1, 2 => app(AtlWorkspace::class)->audits($actor),
             default => Audit::whereRaw(['_id' => null]),
         };

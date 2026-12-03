@@ -16,7 +16,19 @@ class AuditAssignment
             ->where('assignmentAuthorization.status', 'authorized')
             ->where('auditPlan.status', 'accepted')
             ->whereIn('assignmentAuthorization.reviewerIds', [MongoId::parse((string) $actor->getKey()), (string) $actor->getKey()])
-            ->get()->filter(fn ($plan) => $this->complete($plan));
+            ->get()->filter(fn ($plan) => $this->complete($plan) && $this->legacyManualAssignmentAllowed($plan));
+    }
+
+    public function legacyManualAssignmentAllowed(ArchiveDocument $plan): bool
+    {
+        // Plans with proposed assignments require publication, which is not yet implemented.
+        $draft = $plan->auditPlan ?? [];
+        return (int) ($draft['workflowSchema'] ?? 1) < 2 && empty($draft['header']['assignments']);
+    }
+
+    public function assignmentSelectionsMatch(array $authorized, array $header): bool
+    {
+        return ($authorized['assignments'] ?? []) === ($header['assignments'] ?? []);
     }
 
     public function complete(ArchiveDocument $plan): bool
@@ -31,7 +43,7 @@ class AuditAssignment
         if ((int) ($decision['documentVersion'] ?? 0) !== (int) ($plan->versionNumber ?: 1)
             || ($decision['documentChecksum'] ?? null) !== $plan->checksum) { return false; }
         $header = $decision['header'] ?? [];
-        foreach (['scope', 'criteria', 'scheduleStart', 'scheduleEnd', 'procedureReference'] as $field) {
+        foreach (['cycle', 'objectives', 'campusId', 'scope', 'criteria', 'scheduleStart', 'scheduleEnd', 'procedureReference'] as $field) {
             if (($a[$field] ?? null) !== ($header[$field] ?? null)) { return false; }
         }
         foreach (['unitIds', 'reviewerIds'] as $field) {
@@ -40,6 +52,7 @@ class AuditAssignment
             sort($authorized); sort($approved);
             if ($authorized !== $approved) { return false; }
         }
+        if (!$this->assignmentSelectionsMatch($a, $header)) { return false; }
         return !\Illuminate\Support\Facades\Validator::make($a, [
             'unitIds' => 'required|array|min:1', 'unitIds.*' => ['required', function ($attribute, $value, $fail) {
                 if (!is_scalar($value) && !$value instanceof \MongoDB\BSON\ObjectId) { $fail('Invalid unit reference.'); return; }
@@ -53,17 +66,13 @@ class AuditAssignment
 
     public function units()
     {
-        return Department::where('collegeName', 'CET')->where('isActive', true)->where('ownershipVerified', true)
-            ->whereIn('unitType', ['academic_department', 'college_office', 'office'])->get();
+        return app(OrganizationScope::class)->units()->get();
     }
 
     public function eligible(User $auditor, Department $unit): bool
     {
         $id = (string) $unit->getKey();
-        return $auditor->isActive && (int) $auditor->roleId === 2
-            && (string) $auditor->departmentId !== $id
-            && in_array($id, array_map('strval', $auditor->assignedDepartmentIds ?? []), true)
-            && !in_array($id, array_map('strval', $auditor->conflictDepartmentIds ?? []), true);
+        return app(QmsRepositoryPolicy::class)->auditorUnitAllowed($auditor, $id);
     }
 
     public function validate(\Illuminate\Http\Request $request): array
@@ -85,7 +94,7 @@ class AuditAssignment
         if (!$unit || !in_array($data['departmentId'], array_map('strval', $authorization['unitIds']), true)) {
             $fail('departmentId', 'This department or office is outside the authorized plan scope.');
         }
-        $auditor = app(RoleScopeService::class)->users($request->user())
+        $auditor = User::query()
             ->where('_id', MongoId::parse($data['auditorId']))->first();
         if (!$auditor || !$this->eligible($auditor, $unit)) {
             $fail('auditorId', 'Select an active assigned auditor without a home-unit or recorded conflict.');

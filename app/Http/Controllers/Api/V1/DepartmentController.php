@@ -78,23 +78,15 @@ class DepartmentController extends Controller
             'departmentCode' => ['required', 'string', 'max:30'],
             'departmentName' => ['required', 'string', 'max:255'],
             'collegeName' => ['nullable', 'string', 'max:100'],
+            'collegeId' => ['sometimes', 'string', 'regex:/^[a-f0-9]{24}$/i'],
             'campusName' => ['required', 'string', 'max:100'],
         ]);
-        $data['collegeName'] ??= null;
-        $this->validateCampusCollege($data['campusName'], $data['collegeName']);
-        if ((int) $request->user()->roleId === 1 && $data['collegeName'] !== 'CET') {
-            abort(403, 'Admins may only manage CET departments.');
-        }
-        if (Department::where('departmentCode', $data['departmentCode'])->exists()) {
-            return response()->json(['message' => 'The department code has already been taken.'], 422);
-        }
-
-        $this->validateCetDepartment($data['collegeName'], $data['departmentName']);
-        if ($data['collegeName'] === 'CET') {
-            abort_if(Department::where('collegeName', 'CET')->where('departmentName', $data['departmentName'])->exists(), 422, 'This CET department already exists.');
-            $college = \App\Models\College::where('collegeCode', 'CET')->firstOrFail();
-            $data += ['collegeId' => $college->getKey(), 'unitType' => 'academic_department', 'ownershipVerified' => true];
-        }
+        $college = $this->resolveCollege($data);
+        abort_if(Department::where('departmentCode', $data['departmentCode'])->exists(), 422, 'The department code has already been taken.');
+        abort_if(Department::whereIn('collegeId', app(\App\Services\OrganizationScope::class)->values([$college->getKey()]))->where('departmentName', $data['departmentName'])->exists(), 422, 'This unit already exists.');
+        $data = array_merge($data, ['collegeId' => $college->getKey(), 'collegeName' => $college->collegeCode,
+            'campusId' => $college->campusId, 'campusName' => $college->campusName,
+            'unitType' => 'academic_department', 'ownershipVerified' => true]);
 
         $department = Department::create($data + [
             'isActive' => true,
@@ -127,20 +119,9 @@ class DepartmentController extends Controller
             'isActive' => ['sometimes', 'boolean'],
         ]);
 
-        $collegeName = array_key_exists('collegeName', $data) ? $data['collegeName'] : $department->collegeName;
-        if (array_key_exists('campusName', $data) || array_key_exists('collegeName', $data)) {
-            $this->validateCampusCollege($data['campusName'] ?? $department->campusName,
-                $collegeName);
-        }
-        if ((int) $request->user()->roleId === 1
-            && $collegeName !== 'CET') {
-            abort(403, 'Admins may only manage CET departments.');
-        }
-        $this->validateCetDepartment($collegeName, $data['departmentName'] ?? $department->departmentName);
-        if ($collegeName === 'CET') {
-            abort_if(Department::where('collegeName', 'CET')->where('departmentName', $data['departmentName'] ?? $department->departmentName)
-                ->where('_id', '!=', $department->getKey())->exists(), 422, 'This CET department already exists. Organizational merges require a reviewed migration.');
-        }
+        abort_if(Department::whereIn('collegeId', app(\App\Services\OrganizationScope::class)->values([$department->collegeId]))
+            ->where('departmentName', $data['departmentName'] ?? $department->departmentName)
+            ->where('_id', '!=', $department->getKey())->exists(), 422, 'This unit already exists.');
         if ($department->ownershipVerified) {
             abort_if(isset($data['departmentName']) && $data['departmentName'] !== $department->departmentName
                 || array_key_exists('collegeName', $data) && $data['collegeName'] !== $department->collegeName
@@ -157,6 +138,7 @@ class DepartmentController extends Controller
                 ], 422);
             }
         }
+        if (array_key_exists('isActive', $data) && !$data['isActive'] && $department->isActive) { $this->guardOrganizationDeactivation($department); }
         $department->fill($data)->save();
         $this->auditLogs->record($request, 'Updated department', 'department', $department->getKey());
 
@@ -168,28 +150,10 @@ class DepartmentController extends Controller
         $department = $this->scopes->departments($request->user())
             ->where('_id', MongoId::parse($id))
             ->firstOrFail();
+        if ($department->isActive) { $this->guardOrganizationDeactivation($department); }
         $department->isActive = false;
         $department->save();
-        $departmentId = (string) $department->getKey();
-        User::query()->get()
-            ->each(function (User $user) use ($request, $departmentId) {
-                if ((int) $user->roleId === 0) {
-                    return;
-                }
-                $storedActive = strtolower(trim((string) $user->getRawOriginal('isActive')));
-                $isActive = in_array($storedActive, ['1', 'true', 'yes', 'on'], true);
-                $assignedDepartmentIds = array_filter([
-                    (string) $user->departmentId,
-                    ...($user->assignedDepartmentIds ?? []),
-                ]);
-                if (! $isActive || ! in_array($departmentId, $assignedDepartmentIds, true)) {
-                    return;
-                }
-
-                $user->isActive = false;
-                $user->save();
-                $this->auditLogs->record($request, 'Deactivated user because department was deactivated', 'user', $user->getKey());
-            });
+        // Organizational availability never disables an identity with independent responsibilities.
         $this->auditLogs->record($request, 'Deactivated department', 'department', $department->getKey());
 
         return response()->json(['message' => 'Department deactivated.']);
@@ -207,6 +171,16 @@ class DepartmentController extends Controller
         return response()->json(['message' => 'Department reactivated.']);
     }
 
+    private function guardOrganizationDeactivation(Department $department): void
+    {
+        $impact = app(\App\Services\OrganizationImpact::class)->inspect('unit', $department);
+        if (\App\Services\OrganizationImpact::blocksDeactivation($impact)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'isActive' => 'This unit has dependent accounts or organizations. Resolve those dependencies before deactivating it.',
+            ]);
+        }
+    }
+
     private function serialize(Department $department): array
     {
         $data = $department->toArray();
@@ -216,20 +190,16 @@ class DepartmentController extends Controller
         return $data;
     }
 
-    private function validateCampusCollege(string $campus, ?string $college): void
+    private function resolveCollege(array $data): \App\Models\College
     {
-        $catalog = config('qms.campusColleges');
-        if (!array_key_exists($campus, $catalog)) {
-            throw \Illuminate\Validation\ValidationException::withMessages(['campusName' => 'Select a USTP campus.']);
+        $query = \App\Models\College::where('isActive', true);
+        if (!empty($data['collegeId'])) { return $query->findOrFail(MongoId::parse($data['collegeId'])); }
+        $normalize = fn ($label) => mb_strtolower(trim(preg_replace('/\\s+campus$/i', '', preg_replace('/^ustp\\s+/i', '', (string) $label))));
+        $matches = $query->get()->filter(fn ($college) => in_array($data['collegeName'] ?? '', [$college->collegeCode, $college->collegeName], true)
+            && $normalize($data['campusName'] ?? '') === $normalize($college->campusName));
+        if ($matches->count() !== 1) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['collegeName' => 'Select a configured campus and college or administrative office from the organizational registry.']);
         }
-        if ($catalog[$campus] === [] ? ($college !== null && $college !== '') : !array_key_exists($college ?? '', $catalog[$campus])) {
-            throw \Illuminate\Validation\ValidationException::withMessages(['collegeName' => 'Select a college listed for the selected campus, or leave it unassigned when no college list is available.']);
-        }
-    }
-
-    private function validateCetDepartment(?string $college, string $name): void
-    {
-        abort_if($college === 'CET' && strtolower(trim($name)) === 'office of the dean', 422,
-            'The Office of the Dean is a college office, not an academic department.');
+        return $matches->first();
     }
 }

@@ -9,6 +9,7 @@ use Tests\TestCase;
 
 class WalkthroughRegressionTest extends TestCase
 {
+    use \Tests\Support\ConfiguresPilotRegistry;
     private ?string $database = null;
     private Department $unit;
     private User $atl;
@@ -25,6 +26,7 @@ class WalkthroughRegressionTest extends TestCase
         $this->withoutVite();
         $this->unit = Department::create(['departmentName' => 'Information Technology', 'departmentCode' => 'CET-IT',
             'collegeName' => 'CET', 'unitType' => 'academic_department', 'ownershipVerified' => true, 'isActive' => true]);
+        $this->configurePilotRegistry([$this->unit]);
         $this->atl = $this->user(1); $this->auditor = $this->user(2); $this->auditee = $this->user(3);
         Role::create(['roleId' => 2, 'permissions' => ['cars.verify', 'cars.close']]);
     }
@@ -55,7 +57,7 @@ class WalkthroughRegressionTest extends TestCase
         $before = $car->fresh()->getRawOriginal();
         $url = '/auditee/finding-details/'.$car->getKey();
         $fragment = $this->actingAs($this->auditee)->get($url, ['X-Requested-With' => 'XMLHttpRequest'])->assertOk()
-            ->assertSee('Nov 4, 2026 1:42:20 PM PST (UTC+08:00)')->assertSee('2026-11-04T05:42:20.123000Z')->assertSee('Deadline: Nov 5, 2026')
+            ->assertSee('Nov 4, 2026 1:42:20 PM PHT (UTC+08:00)')->assertSee('2026-11-04T05:42:20.123000Z')->assertSee('Deadline: Nov 5, 2026')
             ->assertDontSee('5:42:20 AM')->assertDontSee('UTC</time>', false);
         $standalone = $this->get($url)->assertRedirect('/auditee/my-findings?detail='.$car->getKey());
         $index = $this->get('/auditee/my-findings?detail='.$car->getKey())->assertOk()->assertSee('data-result-modal-open', false);
@@ -69,7 +71,7 @@ class WalkthroughRegressionTest extends TestCase
                     'review' => ['feedback' => 'Historical review', 'at' => $instant]]]]]]);
         $history = $this->get('/auditee/evidence-requests?auditId='.$audit->getKey().'&requestId='.$requestId,
             ['X-Requested-With' => 'XMLHttpRequest'])->assertOk()->assertSee('Nov 5, 2026')->assertDontSee($instant);
-        $this->assertSame(2, substr_count($history->getContent(), 'Nov 4, 2026 1:42:20 PM PST (UTC+08:00)'));
+        $this->assertSame(2, substr_count($history->getContent(), 'Nov 4, 2026 1:42:20 PM PHT (UTC+08:00)'));
         if (getenv('WRITE_RETEST_FIXTURES') === '1') {
             $dir = storage_path('framework/testing/live-retest'); \Illuminate\Support\Facades\File::ensureDirectoryExists($dir);
             file_put_contents($dir.'/auditee-fragment.html', $fragment->getContent());
@@ -190,6 +192,7 @@ class WalkthroughRegressionTest extends TestCase
         }
         Department::create(['departmentName' => 'Office of the Dean', 'departmentCode' => 'CET-DEAN', 'collegeName' => 'CET',
             'unitType' => 'college_office', 'ownershipVerified' => true, 'isActive' => true]);
+        $this->configurePilotRegistry(Department::all());
         $plan = ArchiveDocument::create(['title' => 'Annual plan', 'departmentId' => $this->unit->getKey(), 'ownershipVerified' => true]);
         $plan->forceFill(['auditPlan' => ['status' => 'accepted', 'header' => ['unitIds' => [(string) $this->unit->getKey()],
             'reviewerIds' => [(string) $this->atl->getKey()], 'scheduleStart' => '2026-01-01', 'scheduleEnd' => '2026-12-31']]])->save();

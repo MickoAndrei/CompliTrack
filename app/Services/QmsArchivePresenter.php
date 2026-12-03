@@ -8,8 +8,13 @@ class QmsArchivePresenter
     {
         $data = Arr::only($document->toArray(), ['fileCode', 'originalName', 'title', 'description', 'referenceStandard', 'createdAt', 'updatedAt', 'fileSize', 'mimeType',
             'departmentId', 'collegeId', 'recordType', 'categoryId', 'documentReference', 'physicalLocation', 'signatureRequired', 'signatureStatus',
-            'visibility', 'versionNumber', 'versionGroupId', 'previousVersionId', 'auditId', 'requestId', 'isEncrypted']);
+            'visibility', 'versionNumber', 'versionGroupId', 'previousVersionId', 'documentClass', 'repositoryArea', 'revisionKind', 'revisionState', 'effectiveFrom', 'effectiveUntil', 'auditId', 'requestId', 'isEncrypted']);
         $data['_id'] = (string) $document->getKey();
+        $identity = app(QmsDocumentIdentity::class);
+        $data['canonicalDocumentId'] = $identity->documentId($document);
+        $data['revisionId'] = $identity->revisionId($document);
+        $data['documentClass'] = $identity->recordClass($document);
+        $data['revisionKind'] = in_array($document->revisionKind, [QmsDocumentIdentity::REVISION_WORKING, QmsDocumentIdentity::REVISION_OFFICIAL], true) ? $document->revisionKind : null;
         $data['title'] = $document->title ?: $document->originalName;
         $data['recordType'] = $document->recordType ?: 'file';
         $starKey = 'qms.starred.groups.'.(string) $actor->getKey();
@@ -26,6 +31,7 @@ class QmsArchivePresenter
         $data['canDownload'] = (int) $actor->roleId !== 0 && $data['recordType'] === 'file'
             && ($access->isAuditTeamLeader($actor) || $document->downloadAllowed !== false);
         $data['canManage'] = $access->canManage($actor, $document, $visibleChecked);
+        $data['canChangeAccess'] = $data['canManage'] && $identity->ordinaryMutationAllowed($document);
         $data += !$data['canManage'] ? ['canRename' => false, 'canMove' => false, 'canDelete' => false]
             : ($capabilities ?? app(QmsDocumentActions::class)->capabilities($actor, $document, true));
         $data['location'] = $data['departmentName'];

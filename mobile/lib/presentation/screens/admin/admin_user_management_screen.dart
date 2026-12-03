@@ -49,7 +49,7 @@ class _AdminUserManagementScreenState extends State<AdminUserManagementScreen> {
         children: [
           const AdminPageHeader(
             title: 'Users',
-            subtitle: 'View auditors and auditees assigned to CET departments.',
+            subtitle: 'View auditors and auditees assigned to authorized organizational units.',
           ),
           Container(
             margin: const EdgeInsets.fromLTRB(12, 10, 12, 0),
@@ -352,7 +352,7 @@ class _UserCardState extends State<_UserCard> {
                         const SizedBox(height: 4),
                         _DetailRow(
                             label: 'Management Scope',
-                            value: 'CET Department Assignment'),
+                            value: 'Organizational Unit Assignment'),
                       ],
                     ),
                   ),

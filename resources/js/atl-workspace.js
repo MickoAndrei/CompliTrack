@@ -94,17 +94,22 @@ onDocumentReady(() => {
         const tabs = [...dialog.querySelectorAll('.atl-review-tabs [role="tab"]')];
         const panelId = selected.getAttribute('aria-controls');
         if (!body.querySelector(`#${panelId}`)) return;
+        const previousTop = selected.getBoundingClientRect().top;
         tabs.forEach(tab => {
             const active = tab === selected;
             tab.setAttribute('aria-selected', String(active));
             tab.tabIndex = active ? 0 : -1;
         });
         body.querySelectorAll('[role="tabpanel"]').forEach(panel => { panel.hidden = panel.id !== panelId; });
-        if (focus) selected.focus();
+        if (focus) selected.focus({ preventScroll: true });
+        body.scrollTop += selected.getBoundingClientRect().top - previousTop;
     };
+    dialog.addEventListener('pointerdown', event => {
+        if (event.target.closest('.atl-review-tabs [role="tab"]')) event.preventDefault();
+    });
     dialog.addEventListener('click', event => {
         const tab = event.target.closest('.atl-review-tabs [role="tab"]');
-        if (tab) selectReviewTab(tab);
+        if (tab) selectReviewTab(tab, true);
     });
     dialog.addEventListener('keydown', event => {
         const tab = event.target.closest('.atl-review-tabs [role="tab"]');
@@ -158,6 +163,23 @@ onDocumentReady(() => {
         if (changed && location.pathname === '/audits') window.location.reload();
     });
     dialog.addEventListener('submit', async event => {
+        const workflowForm = event.target.closest('[data-workflow-form]');
+        if (workflowForm) {
+            event.preventDefault(); if (saving) return;
+            if (!workflowForm.reportValidity()) return;
+            const workflowPayload = new FormData(workflowForm);
+            saving = true; close.disabled = true; notice('Saving confidential workflow record…');
+            workflowForm.querySelectorAll('button,input,select,textarea').forEach(control => { control.disabled = true; });
+            try {
+                const response = await fetch(workflowForm.getAttribute('action'), { method: 'POST', credentials: 'same-origin', body: workflowPayload,
+                    headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' } });
+                const data = await response.json();
+                if (!response.ok) throw Error(Object.values(data.errors || {}).flat().join(' ') || data.message || 'The workflow record could not be saved.');
+                changed = true; await load(); notice(data.message || 'Workflow record saved.');
+            } catch (error) { notice(error.message || 'The workflow record could not be saved.', true); }
+            finally { saving = false; close.disabled = false; }
+            return;
+        }
         const form = event.target.closest('[data-atl-review-form]');
         if (!form) return;
         event.preventDefault(); if (saving || confirming) return;

@@ -36,13 +36,13 @@ class QmsCycleRepository
             $root = $add('root', $name, null, ['cycleRoot' => true]);
         }
         elseif (!$root->cycleRoot) { $root->forceFill(['cycleRoot' => true, 'cycleKey' => $cycle, 'folderPolicy' => 'administration'])->save(); }
-        $campus = $add('campus', 'USTP Claveria', $root);
+        $campus = $add('campus', preg_replace('/\s+Campus$/i', '', $college->campusName ?: config('qms.campus')), $root);
         $admin = $add('admin', '01 Audit Administration', $campus);
         foreach (['Approved Audit Plan', 'Audit Schedule', 'Auditor Assignments'] as $name) { $add('admin/'.$name, $name, $admin); }
         $workspaces = $add('workspaces', '02 Auditor Workspaces', $campus, ['workspaceArea' => true, 'workspaceRoot' => true]);
         $evidence = $add('evidence', '03 Department and Office Evidence', $campus);
         $results = $add('results', '04 Audit Results and CARs', $campus);
-        $units = $policy->units()->get();
+        $units = $policy->units()->whereIn('collegeId', app(OrganizationScope::class)->values([$college->getKey()]))->get();
         foreach ($units as $unit) {
             foreach (['evidence' => [$evidence, ['Digital Files', 'Document References', 'Physical Original References']],
                 'results' => [$results, ['Released Audit Results', 'Corrective Action Requests', 'Corrective Evidence']]] as $key => [$parent, $names]) {

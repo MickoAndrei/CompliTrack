@@ -25,7 +25,9 @@
             </dl>
         </section>
         <section id="car-panel-verification" role="tabpanel" aria-labelledby="car-tab-verification" data-car-panel="verification" hidden>
-            <h3>Verification</h3><p class="car-muted">Verification results: {{ $detail['verification'] }}. Results are recorded separately from workflow status. Verification and closure require explicit permissions in the assigned auditor workflow.</p>
+            <h3>Verification</h3><p class="car-muted">Verification results: {{ $detail['verification'] }}. A verifier pass recommends closure. ATL concurrence and external QA/QML closure remain separate decisions.</p>
+            @forelse($detail['verificationHistory'] ?? [] as $attempt)<article class="car-event"><strong>{{ ucfirst($attempt['result'] ?? 'Result') }}</strong><p>{{ $attempt['remarks'] ?? '' }}</p>@if(!empty($attempt['additionalAction']))<p>Further action: {{ $attempt['additionalAction'] }}</p>@endif<time>{{ \App\Services\AtlWorkspace::date($attempt['verifiedAt'] ?? null) }}</time></article>@empty<p>No versioned independent verification attempt is recorded.</p>@endforelse
+            @if($detail['canConcur'] ?? false)<form method="POST" action="/admin/compliance-records/{{ $detail['_id'] }}/concurrence" class="car-concurrence-form">@csrf<input type="hidden" name="version" value="{{ $detail['recordVersion'] }}"><label>ATL review remarks<textarea name="remarks" required minlength="10" maxlength="5000" rows="4"></textarea></label><div><button type="submit" name="decision" value="return">Return for clarification</button><button type="submit" name="decision" value="concur">Record ATL concurrence</button></div><p>Concurrence does not officially close the CAR. External closure evidence and the official closed-out date are still required.</p></form>@endif
         </section>
         <section class="car-result-section" data-car-panel="issue verification" aria-label="Recorded verification results">
             <h3>Results — Pass / Fail / Action</h3>

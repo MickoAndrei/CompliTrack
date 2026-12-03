@@ -44,7 +44,6 @@ class _SuperAdminUserEditFormState extends State<SuperAdminUserEditForm> {
 
   late int _selectedRole;
   String? _selectedDepartment;
-  late bool _isActive;
   String? _archiveResponsibility;
   String? _archiveCluster;
   late List<String> _archiveCollegeIds;
@@ -72,7 +71,6 @@ class _SuperAdminUserEditFormState extends State<SuperAdminUserEditForm> {
         (widget.user == null && widget.departments.isNotEmpty
             ? widget.departments.first.id
             : null);
-    _isActive = widget.user?.isActive ?? true;
     _archiveResponsibility = widget.user?.archiveResponsibility;
     _archiveCluster = widget.user?.archiveCluster;
     _archiveCollegeIds = List.from(widget.user?.archiveCollegeIds ?? []);
@@ -187,8 +185,8 @@ class _SuperAdminUserEditFormState extends State<SuperAdminUserEditForm> {
   }
 
   String _departmentLabel(DepartmentModel department) =>
-      department.collegeName == 'CET'
-          ? 'CET - ${department.departmentName}'
+      department.collegeName.isNotEmpty
+          ? '${department.collegeName} - ${department.departmentName}'
           : department.departmentName;
 
   String? get _selectedDepartmentName {
@@ -248,7 +246,6 @@ class _SuperAdminUserEditFormState extends State<SuperAdminUserEditForm> {
           roleId: _selectedRole,
           departmentId: _selectedDepartment,
           officeName: _officeController.text.trim(),
-          isActive: _isActive,
           assignedDepartmentIds: _assignedDepartmentIds,
           archiveResponsibility: _archiveResponsibility,
           archiveUnitIds: _archiveUnitIds,
@@ -263,7 +260,6 @@ class _SuperAdminUserEditFormState extends State<SuperAdminUserEditForm> {
           roleId: _selectedRole,
           departmentId: _selectedDepartment,
           officeName: _officeController.text.trim(),
-          isActive: _isActive,
           assignedDepartmentIds: _assignedDepartmentIds,
           archiveResponsibility: _archiveResponsibility,
           archiveUnitIds: _archiveUnitIds,
@@ -511,29 +507,8 @@ class _SuperAdminUserEditFormState extends State<SuperAdminUserEditForm> {
                             },
                           ),
                           const SizedBox(height: 14),
-                          Row(
-                            children: [
-                              Checkbox(
-                                value: _isActive,
-                                onChanged: (widget.user?.roleId == 0 ||
-                                        !(widget.user?.canDeactivate ?? true))
-                                    ? null
-                                    : (val) {
-                                        if (val != null) {
-                                          setState(() => _isActive = val);
-                                        }
-                                      },
-                              ),
-                              const Text(
-                                'Account is active',
-                                style: TextStyle(
-                                  color: AppColors.ustpDark,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
+                          if (widget.user != null)
+                            Text('Account status: ${widget.user!.isActive ? 'Active' : 'Inactive'}'),
                           if (_selectedRole == 2) ...[
                             const SizedBox(height: 14),
                             const Text(

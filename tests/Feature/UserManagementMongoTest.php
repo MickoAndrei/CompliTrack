@@ -23,7 +23,7 @@ class UserManagementMongoTest extends TestCase
         config(['database.connections.mongodb.database' => $this->testDatabase]); DB::purge('mongodb');
         $this->assertSame($this->testDatabase, DB::connection('mongodb')->getMongoDB()->getDatabaseName());
         $this->super = $this->account(0);
-        $this->college = College::create(['collegeName' => 'College of Engineering and Technology', 'collegeCode' => 'CET', 'isActive' => true]);
+        $this->college = College::create(['collegeName' => 'College of Engineering and Technology', 'collegeCode' => 'CET', 'campusName' => 'Claveria', 'isActive' => true, 'pilotEnabled' => true]);
         $this->units = collect(config('qms.departments'))->map(fn ($name, $code) => Department::create(['departmentName' => $name,
             'departmentCode' => $code, 'collegeName' => 'CET', 'collegeId' => $this->college->getKey(), 'unitType' => 'academic_department', 'ownershipVerified' => true, 'isActive' => true]))->values();
         $this->actingAs($this->super);
@@ -43,6 +43,34 @@ class UserManagementMongoTest extends TestCase
     {
         return User::create($extra + ['fullName' => 'Test Account', 'email' => bin2hex(random_bytes(5)).'@example.test',
             'password' => Hash::make('Existing-test-password!'), 'roleId' => $role, 'isActive' => true]);
+    }
+
+    public function test_email_availability_does_not_claim_mailbox_verification(): void
+    {
+        $this->postJson('/api/v1/users/check-email', ['email' => ' Available@Example.test '])
+            ->assertOk()->assertJsonPath('code', 'EMAIL_EXISTENCE_UNCONFIRMED')
+            ->assertJsonPath('message', 'Email is available for registration.')
+            ->assertJsonMissingPath('verificationMessage');
+        $this->postJson('/api/v1/users/check-email', ['email' => 'invalid'])
+            ->assertUnprocessable()->assertJsonPath('code', 'EMAIL_INVALID_FORMAT');
+        $this->postJson('/api/v1/users/check-email', ['email' => strtoupper($this->super->email)])
+            ->assertStatus(409)->assertJsonPath('code', 'EMAIL_ALREADY_REGISTERED');
+    }
+
+    public function test_setup_redemption_marks_email_verified(): void
+    {
+        $response = $this->postJson('/api/v1/users', $this->payload())->assertCreated();
+        $user = User::find($response->json('data._id'));
+        $this->assertNull($user->email_verified_at);
+        $query = [];
+        Notification::assertSentOnDemand(PasswordResetLink::class, function ($notification, $channels, $notifiable) use (&$query) {
+            parse_str(parse_url($notification->toMail($notifiable)->actionUrl, PHP_URL_QUERY), $query);
+            return true;
+        });
+        $this->postJson('/api/v1/auth/reset-password', $query + ['password' => 'Replacement-password!123', 'password_confirmation' => 'Replacement-password!123'])->assertOk();
+        $this->assertNotNull($user->fresh()->email_verified_at);
+        $this->patchJson('/api/v1/users/'.$user->getKey(), ['email' => 'changed@example.test'])->assertOk();
+        $this->assertNull($user->fresh()->email_verified_at);
     }
 
     public function test_existing_email_returns_an_account_notification_without_creating_another_user(): void
@@ -199,7 +227,8 @@ class UserManagementMongoTest extends TestCase
         $this->getJson('/api/v1/system/dashboard')->assertOk()->assertJsonPath('data.stats.cetDepartments', 6);
         $this->postJson('/api/v1/departments', $payload)->assertUnprocessable();
         $this->postJson('/api/v1/departments', array_merge($payload, ['departmentCode' => 'CET-OTHER']))->assertUnprocessable();
-        $this->postJson('/api/v1/departments', array_merge($payload, ['departmentCode' => 'DEAN', 'departmentName' => 'Office of the Dean']))->assertUnprocessable();
+        $this->postJson('/api/v1/organizations', ['level' => 'unit', 'parentId' => (string) $this->college->getKey(),
+            'code' => 'DEAN', 'name' => 'Office of the Dean', 'kind' => 'college_office'])->assertCreated()->assertJsonPath('data.unitType', 'college_office');
     }
 
     private function payload(array $extra = []): array
@@ -212,7 +241,7 @@ class UserManagementMongoTest extends TestCase
     private function snapshot(User $user): string
     {
         $document = DB::connection('mongodb')->getMongoDB()->users->findOne(['_id' => new ObjectId((string) $user->getKey())]);
-        return \MongoDB\BSON\toCanonicalExtendedJSON(\MongoDB\BSON\fromPHP($document));
+        return \MongoDB\BSON\Document::fromPHP($document)->toCanonicalExtendedJSON();
     }
 
     public function test_super_admin_can_authorize_independent_auditors_for_verified_cet_offices_without_changing_home_units(): void

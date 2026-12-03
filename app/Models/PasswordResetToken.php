@@ -10,7 +10,7 @@ class PasswordResetToken extends Model
     protected $collection = 'password_reset_tokens';
     public $timestamps = false;
 
-    protected $fillable = ['email', 'token', 'createdAt'];
+    protected $fillable = ['email', 'token', 'createdAt', 'purpose', 'userId'];
 
     protected $hidden = ['token'];
 

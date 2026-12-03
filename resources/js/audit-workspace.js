@@ -35,7 +35,7 @@ export function workspaceLocation(hash, count) {
 export function auditWorkspace(count) {
     return {
         ...workspaceLocation(window.location.hash, count), count, search: '', dirty: new Set(), saving: false,
-        question: '', reference: '', editing: -1, method: 'digital', evidenceTarget: -1, opener: null, root: null,
+        question: '', criteria: '', expectedEvidence: '', referenceRevisionIds: [], editing: -1, method: 'digital', evidenceTarget: -1, opener: null, root: null,
         init() {
             this.root = this.$el;
             this.stopHistoryViewport = workspaceHistoryViewport(this.root);
@@ -76,7 +76,10 @@ export function auditWorkspace(count) {
                 if (id) {
                     this.editing = recovery === 'edit' ? this.selected : -1;
                     this.question = this.root.dataset.oldQuestion || '';
-                    this.reference = this.root.dataset.oldReference || '';
+                    this.criteria = this.root.dataset.oldCriteria || '';
+                    this.expectedEvidence = this.root.dataset.oldExpectedEvidence || '';
+                    try { this.referenceRevisionIds = JSON.parse(this.root.dataset.oldReferenceRevisions || '[]'); }
+                    catch { this.referenceRevisionIds = []; }
                     this.openModal(id);
                 }
             });
@@ -114,11 +117,12 @@ export function auditWorkspace(count) {
             if (this.dirty.has(dialog.querySelector('form')) && !window.confirm('Close this form? Your entries will be kept until you leave this page.')) return;
             dialog.close(); this.opener?.focus();
         },
-        prepare(index = -1, question = '', reference = '') {
+        prepare(index = -1, question = '', criteria = '', expectedEvidence = '', referenceRevisionIds = []) {
             const form = this.root.querySelector('#workspace-question-dialog form');
             if (this.dirty.has(form) && this.editing !== index && !window.confirm('Discard the unsaved checklist question?')) return;
             if (!this.dirty.has(form) || this.editing !== index) {
-                this.editing = index; this.question = question; this.reference = reference;
+                this.editing = index; this.question = question; this.criteria = criteria;
+                this.expectedEvidence = expectedEvidence; this.referenceRevisionIds = [...referenceRevisionIds];
                 const next = new Set(this.dirty); next.delete(form); this.dirty = next;
             }
             this.openModal('question');

@@ -6,6 +6,62 @@ use Illuminate\Validation\ValidationException;
 
 class AuditChecklist
 {
+    public static function pinnedRevisionIds(\App\Models\Audit $audit): array
+    {
+        $revisions = $audit->referenceRevisions
+            ?? ($audit->planAuthorizationSnapshot['referenceRevisions'] ?? []);
+        return array_values(array_unique(array_filter(array_map(
+            fn ($revision) => is_array($revision) ? (string) ($revision['revisionId'] ?? '') : (string) $revision,
+            is_array($revisions) ? $revisions : []
+        ), fn ($id) => preg_match('/^[a-f0-9]{24}$/i', $id))));
+    }
+
+    public static function exactRevisionIds(array $requested, \App\Models\Audit $audit): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('strval', $requested),
+            fn ($id) => preg_match('/^[a-f0-9]{24}$/i', $id))));
+        $allowed = self::pinnedRevisionIds($audit);
+        if (count($ids) !== count($requested) || array_diff($ids, $allowed)) {
+            throw ValidationException::withMessages(['referenceRevisionIds' => 'Select only exact reference revisions pinned to this published assignment.']);
+        }
+        return $ids;
+    }
+
+    public static function preparation(array $items, array $allowedRevisionIds = []): array
+    {
+        $allowed = array_fill_keys(array_map('strval', $allowedRevisionIds), true);
+        $requiresPinnedRevision = $allowed !== [];
+        $missing = ['questions' => 0, 'criteria' => 0, 'referenceRevisions' => 0];
+        foreach ($items as $item) {
+            if (trim((string) ($item['question'] ?? '')) === '') { $missing['questions']++; }
+            if ($requiresPinnedRevision && trim((string) ($item['criteria'] ?? $item['reference'] ?? '')) === '') { $missing['criteria']++; }
+            $linked = array_values(array_filter(array_map('strval', $item['referenceRevisionIds'] ?? []),
+                fn ($id) => isset($allowed[$id])));
+            if ($requiresPinnedRevision && !$linked) { $missing['referenceRevisions']++; }
+        }
+        $complete = count($items) - count(array_filter($items, fn ($item) =>
+            trim((string) ($item['question'] ?? '')) === ''
+            || ($requiresPinnedRevision && trim((string) ($item['criteria'] ?? $item['reference'] ?? '')) === '')
+            || ($requiresPinnedRevision && !array_filter(array_map('strval', $item['referenceRevisionIds'] ?? []), fn ($id) => isset($allowed[$id])))));
+
+        return $missing + [
+            'total' => count($items), 'complete' => max(0, $complete),
+            'percent' => count($items) ? (int) round(max(0, $complete) / count($items) * 100) : 0,
+            'eligible' => count($items) > 0 && !array_sum($missing),
+        ];
+    }
+
+    public static function validatePreparation(array $items, array $allowedRevisionIds = []): void
+    {
+        $readiness = self::preparation($items, $allowedRevisionIds);
+        if (!$readiness['total']) {
+            throw ValidationException::withMessages(['checklist' => 'Prepare at least one check item before recording readiness.']);
+        }
+        if ($readiness['questions'] || $readiness['criteria'] || $readiness['referenceRevisions']) {
+            throw ValidationException::withMessages(['checklist' => 'Each prepared item needs a question, applicable criterion, and at least one exact pinned reference revision.']);
+        }
+    }
+
     public static function readiness(array $items, array $requests = []): array
     {
         $missing = ['decisions' => 0, 'remarks' => 0, 'evidence' => 0, 'findings' => 0];

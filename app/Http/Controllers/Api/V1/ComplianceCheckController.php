@@ -107,6 +107,20 @@ class ComplianceCheckController extends Controller
         return response()->json(['data' => $this->serialize($check)]);
     }
 
+    public function verify(Request $request, string $id, \App\Services\CorrectiveActionWorkflow $workflow)
+    {
+        $data = $request->validate([
+            'version' => 'required|integer|min:0', 'result' => 'required|in:pass,fail',
+            'method' => 'required|in:documentary,on-site,physical-original,interview-process',
+            'remarks' => 'required|string|min:10|max:5000', 'additionalAction' => 'nullable|string|max:5000',
+        ]);
+        $check = ComplianceCheck::where('_id', MongoId::parse($id))->firstOrFail();
+        $check = $workflow->verify($request->user(), $check, $data, $request);
+
+        return response()->json(['data' => $this->serialize($check),
+            'message' => $data['result'] === 'pass' ? 'Closure recommended for ATL review; the CAR is not officially closed.' : 'Verification failed and further action is required.']);
+    }
+
     public function update()
     {
         abort(405, 'Compliance checks can only be changed through the status endpoint.');
@@ -142,6 +156,7 @@ class ComplianceCheckController extends Controller
             $transitions = array_values(array_diff($transitions, ['closed']));
         }
         $data['allowedTransitions'] = $transitions;
+        $data['recordVersion'] = (int) ($check->recordVersion ?? 0);
 
         return $data;
     }

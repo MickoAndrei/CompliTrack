@@ -196,6 +196,7 @@ class _ArchiveCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 3),
+                Text('${archive.classLabel} | ${archive.revisionLabel}', maxLines: 2, style: const TextStyle(fontSize: 8)),
                 Text(
                   'Uploaded by ${archive.uploadedBy} · ${DateFormat('yyyy-MM-dd').format(archive.createdAt.toLocal())}',
                   maxLines: 1,
@@ -212,7 +213,7 @@ class _ArchiveCard extends StatelessWidget {
                 Row(
                   children: [
                     TextButton(
-                      onPressed: isBusy ? null : onVerify,
+                      onPressed: isBusy || !archive.canDownload ? null : onVerify,
                       style: TextButton.styleFrom(
                         backgroundColor: isVerified
                             ? const Color(0xFFDCFCE7)
@@ -233,7 +234,7 @@ class _ArchiveCard extends StatelessWidget {
                     ),
                     const Spacer(),
                     IconButton(
-                      onPressed: isBusy ? null : onDownload,
+                      onPressed: isBusy || !archive.canDownload ? null : onDownload,
                       tooltip: 'Download ${archive.originalName}',
                       visualDensity: VisualDensity.compact,
                       icon: const Icon(

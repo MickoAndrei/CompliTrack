@@ -23,7 +23,7 @@ class CorrectiveActionPresenter
     public function index(Request $request): array
     {
         $request->validate(['search' => 'nullable|string|max:255', 'departmentId' => 'nullable|regex:/^[a-f0-9]{24}$/i',
-            'status' => 'nullable|in:open,in_progress,awaiting_verification,closed,returned_for_revision',
+            'status' => 'nullable|in:proposed,open,in_progress,awaiting_verification,closure_recommended,atl_endorsed,pending_official_closure,officially_closed,closed,returned_for_revision',
             'page' => 'sometimes|integer|min:1', 'perPage' => 'sometimes|integer|min:1|max:100']);
         $checks = $this->scope($request->user())->orderBy('createdAt', 'desc')->orderBy('_id')->get();
         $context = $this->context($checks, $request->user());
@@ -36,7 +36,7 @@ class CorrectiveActionPresenter
         // Cards cover every matching authorized record, independently of status tabs and pagination.
         $summary = ['total' => $rows->count(), 'inProgress' => $rows->where('displayStatus', 'in_progress')->count(),
             'awaitingVerification' => $rows->where('displayStatus', 'awaiting_verification')->count(),
-            'closed' => $rows->where('correctiveStatus', 'closed')->count()];
+            'closed' => $rows->whereIn('correctiveStatus', ['officially_closed', 'closed'])->count()];
         if ($request->filled('status')) { $rows = $rows->where('displayStatus', $request->query('status')); }
         $perPage = (int) $request->query('perPage', 10);
         $lastPage = max(1, (int) ceil($rows->count() / $perPage));
@@ -126,8 +126,15 @@ class CorrectiveActionPresenter
         $transitions = (int) $actor->roleId === 2 ? ComplianceCheckService::allowedTransitions($check) : [];
         if (in_array('closed', $transitions, true) && (!app(CarPermissions::class)->allows($actor, CarPermissions::VERIFY)
             || !app(CarPermissions::class)->allows($actor, CarPermissions::CLOSE))) { $transitions = array_values(array_diff($transitions, ['closed'])); }
+        $canVerify = (int) ($check->workflowVersion ?? 1) >= 2 && $check->correctiveStatus === 'awaiting_verification'
+            && (string) ($check->verifierId ?: $check->auditorId) === (string) $actor->getKey()
+            && $this->scopes->canAccessDepartment($actor, MongoId::parse((string) $check->departmentId));
         return $card + ['timeline' => $timeline, 'evidence' => $evidence, 'responses' => $responses, 'allowedTransitions' => $transitions,
+            'recordVersion' => (int) ($check->recordVersion ?? 0), 'workflowVersion' => (int) ($check->workflowVersion ?? 1),
+            'part2' => $check->part2, 'verificationHistory' => array_values($check->verificationHistory ?? []),
+            'atlReviewHistory' => array_values($check->atlReviewHistory ?? []), 'canVerify' => $canVerify,
+            'canConcur' => (int) $actor->roleId === 1 && $check->correctiveStatus === 'closure_recommended',
             'transitionExplanation' => !$transitions && in_array($check->correctiveStatus, ['in_progress', 'awaiting_verification'], true)
-                ? 'Closure requires the assigned auditor to have both cars.verify and cars.close permissions. An account administrator must confirm the configured authority; this page does not grant it.' : null];
+                ? ($canVerify ? null : 'No stage action is available to this account. Verification requires the designated conflict-free verifier; official closure remains external.') : null];
     }
 }

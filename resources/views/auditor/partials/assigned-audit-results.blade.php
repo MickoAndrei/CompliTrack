@@ -10,7 +10,8 @@
         @forelse($audits as $audit)
         <article class="maa-card" data-audit-status="{{ $audit['status'] }}">
             <div class="maa-card-heading"><div><h3>{{ $audit['title'] }}</h3><p class="maa-reference">{{ $audit['code'] }}</p></div><span class="maa-status" data-status="{{ $audit['status'] }}">{{ $audit['label'] }}</span></div>
-            <div class="maa-meta"><span><i data-lucide="building-2" aria-hidden="true"></i>{{ $audit['department'] }}</span><span><i data-lucide="calendar-days" aria-hidden="true"></i>{{ $audit['scheduled'] }}</span></div>
+            <div class="maa-meta"><span><i data-lucide="building-2" aria-hidden="true"></i>{{ $audit['department'] }}</span><span><i data-lucide="calendar-days" aria-hidden="true"></i>{{ $audit['scheduled'] }}</span><span><i data-lucide="repeat-2" aria-hidden="true"></i>{{ $audit['cycle'] }}</span><span><i data-lucide="workflow" aria-hidden="true"></i>{{ $audit['process'] }}</span><span><i data-lucide="book-lock" aria-hidden="true"></i>{{ $audit['referenceCount'] }} pinned {{ $audit['referenceCount'] === 1 ? 'revision' : 'revisions' }}</span><span><i data-lucide="list-checks" aria-hidden="true"></i>{{ ucfirst($audit['preparationStatus']) }}</span></div>
+            <details class="maa-assignment-context"><summary>Scope and objectives</summary><p><strong>Objectives:</strong> {{ $audit['objectives'] }}</p><p><strong>Scope:</strong> {{ $audit['scope'] }}</p></details>
             <div class="maa-progress-heading"><span>Checklist evaluated</span><strong>{{ $audit['progress']['evaluated'] }} of {{ $audit['progress']['total'] }} · {{ $audit['progress']['percent'] }}%</strong></div>
             <progress value="{{ $audit['progress']['evaluated'] }}" max="{{ max(1, $audit['progress']['total']) }}" aria-label="{{ $audit['title'] }}: checklist evaluation completion"></progress>
             @if($audit['status'] === 'submitted')

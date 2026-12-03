@@ -34,6 +34,14 @@ Route::prefix('v1')->group(function () {
 
     Route::middleware(['auth:sanctum,api', EnsureUserIsActive::class, \App\Http\Middleware\SystemAccess::class])->group(function () {
         Route::get('/auth/me', [AuthController::class, 'me']);
+        Route::get('/organizations', [\App\Http\Controllers\Api\V1\OrganizationController::class, 'index']);
+        Route::middleware('role:0')->group(function () {
+            Route::get('/organizations/search', [\App\Http\Controllers\Api\V1\OrganizationController::class, 'search'])->middleware('throttle:60,1');
+            Route::get('/organizations/{level}/{id}/impact', [\App\Http\Controllers\Api\V1\OrganizationController::class, 'impact']);
+            Route::post('/organizations', [\App\Http\Controllers\Api\V1\OrganizationController::class, 'store']);
+            Route::patch('/organizations/{level}/{id}', [\App\Http\Controllers\Api\V1\OrganizationController::class, 'update']);
+            Route::patch('/users/{id}/organizational-scopes', [\App\Http\Controllers\Api\V1\OrganizationController::class, 'scopes']);
+        });
         Route::get('/auth/avatar', [AuthController::class, 'avatar']);
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::patch('/auth/password', [AuthController::class, 'changePassword']);
@@ -45,10 +53,18 @@ Route::prefix('v1')->group(function () {
 
         // Admin/ATL directories are read-only; account and department writes belong to Super Admin.
         Route::middleware('role:1')->get('/admin/workspace', [\App\Http\Controllers\Web\AtlWorkspaceController::class, 'summary']);
+        Route::middleware(['role:0', 'throttle:60,1'])->group(function () {
+            Route::get('/designation-references', [\App\Http\Controllers\Api\V1\DesignationReferenceController::class, 'index']);
+            Route::post('/designation-references', [\App\Http\Controllers\Api\V1\DesignationReferenceController::class, 'store']);
+        });
         Route::middleware('role:0')->get('/users/options', [UserController::class, 'options']);
+        Route::middleware(['role:0', 'throttle:60,1'])->post('/users/check-email', [UserController::class, 'checkEmail']);
         Route::middleware('role:0')->get('/roles', [\App\Http\Controllers\Api\V1\RolePermissionController::class, 'index']);
         Route::middleware(['role:0', 'throttle:10,1'])->patch('/roles/{id}/permissions', [\App\Http\Controllers\Api\V1\RolePermissionController::class, 'update']);
         Route::get('/audit-plans', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'index']);
+        Route::get('/audit-plans/{id}/export', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'export']);
+        Route::get('/audit-plans/{id}/export/print', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'printableExport']);
+        Route::post('/audit-plans/{id}/authorization-evidence', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'attachEvidence']);
         Route::post('/audit-plans/{id}', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'update']);
         Route::middleware('role:0,1')->group(function () {
             Route::apiResource('users', UserController::class)->only(['index', 'show'])->parameters(['users' => 'id']);
@@ -62,6 +78,8 @@ Route::prefix('v1')->group(function () {
         });
 
         // QMS Documents. The /archives namespace is reserved for future development.
+        // ICT technical administration does not grant access to repository metadata or content.
+        Route::middleware('role:1,2,3')->group(function () {
         Route::post('/documents/upload', [ArchiveController::class, 'upload']);
         Route::get('/documents', [ArchiveController::class, 'index']);
         Route::get('/documents/tree', [\App\Http\Controllers\Api\V1\QmsArchiveController::class, 'tree']);
@@ -88,15 +106,19 @@ Route::prefix('v1')->group(function () {
         Route::delete('/documents/{id}/share/{auditId}', [\App\Http\Controllers\Api\V1\QmsArchiveController::class, 'revokeShare']);
         Route::get('/documents/{id}/download', [ArchiveController::class, 'download']);
         Route::get('/documents/{id}/verify-checksum', [ArchiveController::class, 'verifyChecksum']);
+        });
 
         // Compliance checks (Auditor creates, all roles can view per scope)
         Route::middleware('role:2')->get('/auditor/metrics', [\App\Http\Controllers\Web\AuditController::class, 'metrics']);
+        Route::middleware('role:1,2,3')->group(function () {
         Route::get('/compliance-checks', [ComplianceCheckController::class, 'index']);
         Route::post('/compliance-checks', [ComplianceCheckController::class, 'store']);
         Route::get('/compliance-checks/{id}', [ComplianceCheckController::class, 'show']);
         Route::patch('/compliance-checks/{id}', [ComplianceCheckController::class, 'update']);
         Route::delete('/compliance-checks/{id}', [ComplianceCheckController::class, 'destroy']);
         Route::patch('/compliance-checks/{id}/status', [ComplianceCheckController::class, 'updateStatus']);
+        Route::post('/compliance-checks/{id}/verification', [ComplianceCheckController::class, 'verify']);
+        });
 
         // Notifications
         Route::get('/notifications', [NotificationController::class, 'index']);
@@ -117,6 +139,7 @@ Route::prefix('v1')->group(function () {
             Route::get('/system/dashboard/health', [\App\Http\Controllers\Api\V1\SuperAdminDashboardController::class, 'health']);
             Route::get('/dashboard/health', [\App\Http\Controllers\Api\V1\SuperAdminDashboardController::class, 'health']);
             Route::get('/logs', [AuditLogController::class, 'index']);
+            Route::get('/logs/export', [AuditLogController::class, 'export']);
             Route::get('/logs/{id}', [AuditLogController::class, 'show']);
             Route::get('/system/database-stats', DatabaseStatsController::class);
             Route::get('/system/health', function () {
@@ -134,7 +157,7 @@ Route::prefix('v1')->group(function () {
             Route::post('/departments/{id}/reactivate', [DepartmentController::class, 'reactivate']);
         });
 
-        Route::middleware('role:0,1')->group(function () {
+        Route::middleware('role:1')->group(function () {
             Route::get('/reports', [ReportController::class, 'generate']);
         });
     });

@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
 use App\Models\{Audit, ComplianceCheck, Department, Notification, User};
-use App\Services\{AuditChecklist, AuditLogService, CounterService, RoleScopeService};
+use App\Services\{AuditChecklist, AuditDeliberationService, AuditLogService, AuditResultWorkflow, CounterService, RoleScopeService};
 use App\Support\MongoId;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -71,8 +71,11 @@ class AuditController extends Controller
         if (!$admin) { return view('auditor.audits', compact('audits')); }
         $assignment = app(\App\Services\AuditAssignment::class);
         $plans = $assignment->plans($request->user());
-        $units = $assignment->units();
-        $auditors = $this->scopes->users($request->user())->where('roleId', 2)->where('isActive', true)->orderBy('fullName')->get();
+        $authorizedUnitIds = $plans->flatMap(fn ($plan) => $plan->assignmentAuthorization['unitIds'] ?? [])->map('strval')->all();
+        $units = $assignment->units()->filter(fn ($unit) => in_array((string) $unit->getKey(), $authorizedUnitIds, true));
+        // Eligibility for an approved plan may cross an auditor's employment college.
+        $auditors = User::where('roleId', 2)->where('isActive', true)
+            ->whereIn('assignedDepartmentIds', app(\App\Services\OrganizationScope::class)->values($authorizedUnitIds))->orderBy('fullName')->get();
         $people = $auditors->keyBy(fn ($u) => (string) $u->getKey());
         $counts = [];
         foreach (['draft', 'ready'] as $state) { $counts[$state] = $this->query($request)->where('status', $state)->count(); }
@@ -83,20 +86,24 @@ class AuditController extends Controller
     {
         abort_unless((int) $request->user()->roleId === 2, 403);
         $checks = $this->scopes->checks($request->user())->whereIn('departmentId', $this->scopes->assignedDepartmentIds($request->user()))->get();
+        $openStatuses = ['open', 'in_progress', 'awaiting_verification', 'returned_for_revision',
+            'closure_recommended', 'atl_endorsed', 'pending_official_closure'];
+        $officiallyClosedStatuses = ['officially_closed', 'closed'];
         $stats = ['totalChecks' => $checks->whereIn('result', ['compliant', 'non_compliant'])->count(),
             'compliantChecks' => $checks->where('result', 'compliant')->count(),
-            'openCars' => $checks->whereIn('correctiveStatus', ['open', 'in_progress', 'awaiting_verification', 'returned_for_revision'])->count(),
-            'closedCars' => $checks->where('correctiveStatus', 'closed')->count(),
+            'openCars' => $checks->whereIn('correctiveStatus', $openStatuses)->count(),
+            'closedCars' => $checks->whereIn('correctiveStatus', $officiallyClosedStatuses)->count(),
             'nonconformities' => $checks->where('result', 'non_compliant')->count(), 'pendingChecks' => 0,
             'nonCompliantChecks' => $checks->where('result', 'non_compliant')->count(),
-            'closedThisMonth' => $checks->filter(fn ($check) => $check->correctiveStatus === 'closed' && $check->closedAt?->gte(now()->startOfMonth()))->count()];
+            'closedThisMonth' => $checks->filter(fn ($check) => in_array($check->correctiveStatus, $officiallyClosedStatuses, true)
+                && $check->closedAt?->gte(now()->startOfMonth()))->count()];
         $audits = $this->query($request)->orderBy('updatedAt', 'desc')->get();
         $stats['observations'] = 0;
         // Dashboard-only counters: keep existing API metrics compatible with other clients.
         $stats['checklistResults'] = ['N' => 0, 'C' => 0, 'O' => 0];
         $stats['assignedAudits'] = $audits->count();
         $stats['assignmentStatuses'] = array_fill_keys(['draft', 'ready', 'in_progress', 'submitted', 'returned', 'accepted', 'other'], 0);
-        $openChecks = $checks->whereIn('correctiveStatus', ['open', 'in_progress', 'awaiting_verification', 'returned_for_revision']);
+        $openChecks = $checks->whereIn('correctiveStatus', $openStatuses);
         $stats['overdueCars'] = $openChecks->filter(fn ($check) => app(\App\Services\AtlWorkspace::class)->isOverdue($check))->count();
         $stats['awaitingVerificationCars'] = $openChecks->where('correctiveStatus', 'awaiting_verification')->count();
         $listing = app(\App\Services\AuditorAuditListing::class);
@@ -125,7 +132,14 @@ class AuditController extends Controller
                 elseif ($at instanceof \DateTimeInterface) { $at = $at->format(DATE_ATOM); }
                 return ['key' => (string) $check->getKey().'-'.$index, 'id' => (string) $check->getKey(),
                     'code' => $check->checkCode, 'status' => $event['status'],
-                    'label' => match ($event['status']) { 'closed' => 'closed', 'in_progress' => 'moved to In Progress', default => 'opened' }, 'at' => $at];
+                    'label' => match ($event['status']) {
+                        'officially_closed', 'closed' => 'official closure recorded',
+                        'closure_recommended' => 'verification passed; closure recommended',
+                        'atl_endorsed' => 'ATL concurrence recorded',
+                        'returned_for_revision' => 'returned for further corrective action',
+                        'awaiting_verification' => 'submitted for independent verification',
+                        'in_progress' => 'moved to In Progress', default => 'opened'
+                    }, 'at' => $at];
             });
         })->filter(fn ($change) => $change['at'])->sortByDesc('at')->take(4)->values();
         $auditActivity = $audits->flatMap(function ($audit) {
@@ -168,7 +182,6 @@ class AuditController extends Controller
             }
             throw $exception;
         }
-        app(\App\Services\QmsCycleRepository::class)->sync();
         $this->logs->record($request, 'Assigned audit', 'audit', $audit->getKey());
         app(\App\Services\NotificationDispatchService::class)->persist($audit->auditorId,
             'audit:'.$audit->getKey().':assigned', 'audit_assigned', 'Audit assigned',
@@ -195,7 +208,6 @@ class AuditController extends Controller
         $updated = $this->query($request)->where('_id', $audit->getKey())->where('version', (int) $audit->version)
             ->where('status', $audit->status)->update($data + ['history' => $history, 'version' => (int) $audit->version + 1]);
         abort_unless($updated === 1, 409, 'This audit changed. Refresh before saving again.');
-        app(\App\Services\QmsCycleRepository::class)->sync();
         $this->logs->record($request, 'Changed audit assignment', 'audit', $audit->getKey());
         foreach (array_unique([(string) $audit->auditorId, (string) $data['auditorId']]) as $recipient) {
             app(\App\Services\NotificationDispatchService::class)->persist($recipient,
@@ -223,9 +235,15 @@ class AuditController extends Controller
             $people = User::whereIn('_id', $actorIds)->get(['fullName'])->keyBy(fn ($u) => (string) $u->getKey());
             $previous = collect($audit->history ?? [])->where('action', 'return')->last();
             $revisionBaseline = isset($previous['previousItems']) ? collect($previous['previousItems'])->keyBy('id') : null;
-            return response()->view('admin.audit-review', compact('audit', 'progress', 'linkedCars', 'attachments', 'people', 'revisionBaseline'))->header('Cache-Control', 'no-store');
+            $currentSubmission = app(AuditResultWorkflow::class)->current($audit);
+            $reviewItems = $currentSubmission['items'] ?? ($audit->items ?? []);
+            $progress = AuditChecklist::progress($reviewItems);
+            $preparedCars = ComplianceCheck::whereIn('sourceAuditId', [$audit->getKey(), (string) $audit->getKey()])
+                ->get()->keyBy('sourceItemId');
+            return response()->view('admin.audit-review', compact('audit', 'progress', 'linkedCars', 'attachments', 'people', 'revisionBaseline', 'currentSubmission', 'reviewItems', 'preparedCars', 'auditees'))->header('Cache-Control', 'no-store');
         }
         $readiness = AuditChecklist::readiness($audit->items ?? [], $audit->evidenceRequests ?? []);
+        $preparation = AuditChecklist::preparation($audit->items ?? [], AuditChecklist::pinnedRevisionIds($audit));
         $peopleIds = [(string) $audit->auditorId, (string) $audit->reviewerId];
         foreach ($audit->history ?? [] as $event) { $peopleIds[] = $event['actor'] ?? ''; }
         foreach ($audit->items ?? [] as $item) {
@@ -241,7 +259,18 @@ class AuditController extends Controller
             foreach ($entry['responses'] ?? [] as $response) { if (!empty($response['archiveId'])) { $attachmentIds[] = $response['archiveId']; } }
         }
         $attachments = collect(app(\App\Services\AtlWorkspace::class)->evidence($request->user(), $attachmentIds))->keyBy('id');
-        return response()->view('auditor.audit-workspace', compact('audit', 'auditees', 'progress', 'readiness', 'people', 'attachments'))->header('Cache-Control', 'no-store');
+        $identity = app(\App\Services\QmsDocumentIdentity::class);
+        $evidenceDocuments = app(\App\Services\QmsArchiveAccess::class)->documents($request->user())
+            ->whereIn('recordType', ['file', 'digital-reference'])
+            ->where(function ($query) use ($audit) {
+                $query->whereIn('departmentId', [$audit->getRawOriginal('departmentId'), (string) $audit->departmentId])
+                    ->orWhereIn('sharedAuditIds', [$audit->getKey(), (string) $audit->getKey()]);
+            })->orderBy('updatedAt', 'desc')->limit(50)
+            ->get(['title', 'originalName', 'documentReference', 'versionGroupId', 'versionNumber'])
+            ->map(fn ($document) => ['revisionId' => $identity->revisionId($document),
+                'title' => $document->title ?: $document->originalName ?: 'Untitled permitted record',
+                'reference' => $document->documentReference, 'revisionNumber' => $document->versionNumber])->values();
+        return response()->view('auditor.audit-workspace', compact('audit', 'auditees', 'progress', 'readiness', 'preparation', 'people', 'attachments', 'evidenceDocuments'))->header('Cache-Control', 'no-store');
     }
 
     public function update(Request $request, string $id)
@@ -266,22 +295,35 @@ class AuditController extends Controller
             }
             abort_unless($audit->status === 'draft', 403, 'Prepared questions are retained.');
             if ($action === 'add') {
-                $data = $request->validate(['question' => 'required|string|max:2000', 'reference' => 'nullable|string|max:500']);
+                $data = $request->validate(['question' => 'required|string|max:2000', 'criteria' => 'nullable|string|max:1000', 'reference' => 'nullable|string|max:1000',
+                    'expectedEvidence' => 'nullable|string|max:3000', 'referenceRevisionIds' => 'nullable|array|max:30',
+                    'referenceRevisionIds.*' => 'string|regex:/^[a-f0-9]{24}$/i']);
+                $data['referenceRevisionIds'] = AuditChecklist::exactRevisionIds($data['referenceRevisionIds'] ?? [], $audit);
+                $data['criteria'] = $data['criteria'] ?? $data['reference'] ?? null;
+                $data['reference'] = $data['criteria'];
                 abort_if(count($items) >= 200, 422, 'Maximum 200 items per audit.');
                 $items[] = $data + ['id' => (string) \Illuminate\Support\Str::uuid(), 'result' => null, 'remarks' => '', 'evidence' => []];
             } elseif ($action === 'edit') {
-                $data = $request->validate(['question' => 'required|string|max:2000', 'reference' => 'nullable|string|max:500']);
+                $data = $request->validate(['question' => 'required|string|max:2000', 'criteria' => 'nullable|string|max:1000', 'reference' => 'nullable|string|max:1000',
+                    'expectedEvidence' => 'nullable|string|max:3000', 'referenceRevisionIds' => 'nullable|array|max:30',
+                    'referenceRevisionIds.*' => 'string|regex:/^[a-f0-9]{24}$/i']);
+                $data['referenceRevisionIds'] = AuditChecklist::exactRevisionIds($data['referenceRevisionIds'] ?? ($items[$index]['referenceRevisionIds'] ?? []), $audit);
+                $data['criteria'] = $data['criteria'] ?? $data['reference'] ?? $items[$index]['criteria'] ?? $items[$index]['reference'] ?? null;
+                $data['reference'] = $data['criteria'];
                 $items[$index] = array_replace($items[$index], $data);
             } elseif ($action === 'remove') {
                 array_splice($items, $index, 1);
             } else {
-                if ($index > 0) { [$items[$index - 1], $items[$index]] = [$items[$index], $items[$index - 1]]; }
+                $direction = $request->validate(['direction' => 'nullable|in:up,down'])['direction'] ?? 'up';
+                $target = $direction === 'down' ? $index + 1 : $index - 1;
+                if (isset($items[$target])) { [$items[$target], $items[$index]] = [$items[$index], $items[$target]]; }
             }
+            $changes['preparationStatus'] = 'preparing';
         } elseif ($action === 'ready') {
-            abort_unless($audit->status === 'draft' && count($items), 422);
-            $changes['status'] = 'ready';
+            abort_unless($audit->status === 'draft', 422);
+            AuditChecklist::validatePreparation($items, AuditChecklist::pinnedRevisionIds($audit));
+            $changes['status'] = 'ready'; $changes['preparationStatus'] = 'ready';
         } elseif ($action === 'evaluate') {
-            abort_if($audit->status === 'draft', 422, 'Mark the checklist ready first.');
             if (empty($items[$index]['evidence'])) {
                 throw ValidationException::withMessages(['evidence' => 'Record an evidence review before choosing N/C/O. No file upload is required.']);
             }
@@ -289,21 +331,51 @@ class AuditController extends Controller
             if ($data['result'] === 'C') { $data['finding'] = null; }
             $items[$index] = array_replace($items[$index], $data, ['evaluatedBy' => (string) $request->user()->getKey(), 'evaluatedAt' => now()->utc()->toIso8601String()]);
         } elseif ($action === 'evidence') {
-            $data = $request->validate(['method' => 'required|in:digital,physical-original,restricted,interview-process', 'reference' => 'nullable|string|max:500', 'notes' => 'required|string|max:5000', 'signature' => 'required_if:method,physical-original|nullable|in:verified,missing-incomplete,not-verified,not-required']);
+            $data = $request->validate(['method' => 'required|in:digital,physical-original,restricted,interview-process', 'reference' => 'nullable|string|max:500', 'notes' => 'required|string|max:5000', 'signature' => 'required_if:method,physical-original|nullable|in:verified,missing-incomplete,not-verified,not-required',
+                'documentRevisionId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i',
+                'referenceRevisionIds' => 'nullable|array|max:30', 'referenceRevisionIds.*' => 'string|regex:/^[a-f0-9]{24}$/i']);
+            $data['referenceRevisionIds'] = AuditChecklist::exactRevisionIds($data['referenceRevisionIds'] ?? ($items[$index]['referenceRevisionIds'] ?? []), $audit);
             if ($data['method'] !== 'physical-original') { unset($data['signature']); }
+            if ($data['method'] === 'digital' && !empty($audit->publicationKey)) {
+                if (empty($data['documentRevisionId'])) {
+                    throw ValidationException::withMessages(['documentRevisionId' => 'Select the exact permitted document revision reviewed.']);
+                }
+                $document = app(\App\Services\QmsArchiveAccess::class)->documents($request->user())
+                    ->where('_id', MongoId::parse($data['documentRevisionId']))
+                    ->whereIn('recordType', ['file', 'digital-reference'])->firstOrFail();
+                abort_unless((string) $document->departmentId === (string) $audit->departmentId
+                    || in_array((string) $audit->getKey(), array_map('strval', $document->sharedAuditIds ?? []), true), 403,
+                    'The selected revision is not authorized for this audit assignment.');
+                $identity = app(\App\Services\QmsDocumentIdentity::class);
+                $data['archiveId'] = (string) $document->getKey();
+                $data['documentCanonicalId'] = $identity->documentId($document);
+                $data['documentRevisionId'] = $identity->revisionId($document);
+                $data['documentRevisionNumber'] = $document->versionNumber;
+            } else { unset($data['documentRevisionId']); }
             $items[$index]['evidence'][] = $data + ['reviewedBy' => (string) $request->user()->getKey(), 'reviewedAt' => now()->utc()->toIso8601String()];
         } elseif ($action === 'interview') {
             $data = $request->validate(['auditeeId' => 'required|string', 'process' => 'required|string|max:500', 'topics' => 'required|string|max:3000', 'responses' => 'required|string|max:5000', 'notes' => 'nullable|string|max:5000']);
             $person = User::where('_id', MongoId::parse($data['auditeeId']))->where('departmentId', MongoId::parse((string) $audit->departmentId))->where('roleId', 3)->where('isActive', true)->firstOrFail();
             $changes['interviews'] = array_merge($audit->interviews ?? [], [$data + ['auditeeName' => $person->fullName, 'author' => (string) $request->user()->getKey(), 'at' => now()->utc()->toIso8601String()]]);
         } elseif ($action === 'submit') {
-            abort_if($audit->status === 'draft', 422);
             AuditChecklist::validateSubmission($items, $audit->evidenceRequests ?? []);
             $changes['status'] = 'submitted';
+            $submission = app(AuditResultWorkflow::class)->snapshot($audit, $request->user());
+            $changes['resultSubmissions'] = array_merge($audit->resultSubmissions ?? [], [$submission]);
+            $changes['currentSubmissionId'] = $submission['id'];
+            $changes['submittedResultHash'] = $submission['hash'];
         } elseif ($review) {
             $request->validate(['reviewNotes' => $action === 'return'
                 ? ['required', 'string', 'min:10', 'max:5000', 'regex:/\p{L}.*\p{L}/u'] : 'nullable|string|max:5000']);
             $changes['status'] = $action === 'accept' ? 'accepted' : 'returned';
+            $submission = app(AuditResultWorkflow::class)->current($audit);
+            abort_unless($submission, 409, 'The submitted result version is unavailable. Return to the review queue and reload.');
+            $changes['reviewHistory'] = array_merge($audit->reviewHistory ?? [], [[
+                'submissionId' => $submission['id'], 'submissionHash' => $submission['hash'],
+                'decision' => $action === 'accept' ? 'accepted_for_deliberation' : 'returned_for_correction',
+                'remarks' => $request->input('reviewNotes'), 'reviewedBy' => (string) $request->user()->getKey(),
+                'reviewedAt' => now()->utc()->toIso8601String(),
+            ]]);
         }
         $history = $audit->history ?? [];
         $history[] = ['action' => $action, 'actor' => (string) $request->user()->getKey(), 'at' => now()->utc()->toIso8601String(),
@@ -323,5 +395,54 @@ class AuditController extends Controller
         }
         if ($request->expectsJson()) { return response()->json(['message' => $review ? 'Audit review recorded.' : 'Audit saved.', 'status' => $changes['status'] ?? $audit->status]); }
         return back()->with('status', 'Audit saved.');
+    }
+
+    public function deliberate(Request $request, string $id, AuditDeliberationService $workflow)
+    {
+        $audit = $this->query($request)->where('_id', MongoId::parse($id))->firstOrFail();
+        $data = $request->validate([
+            'version' => 'required|integer|min:1',
+            'submissionId' => 'required|uuid',
+            'summary' => 'required|string|min:10|max:10000',
+            'status' => 'required|in:draft,ready_for_external_authorization',
+            'decisions' => 'nullable|array|max:200',
+            'decisions.*.itemId' => 'required|string|max:100',
+            'decisions.*.decision' => 'required|in:confirmed,clarification_required,excluded',
+            'decisions.*.consensusWording' => 'nullable|string|max:5000',
+            'decisions.*.rationale' => 'nullable|string|max:5000',
+        ]);
+        abort_unless((int) $data['version'] === (int) $audit->version, 409, 'The audit changed. Reload before saving deliberation.');
+        $workflow->save($request->user(), $audit, $data, $request);
+
+        return $request->expectsJson()
+            ? response()->json(['message' => 'Confidential deliberation draft saved. Official issuance remains unavailable.'])
+            : back()->with('status', 'Confidential deliberation draft saved.');
+    }
+
+    public function prepareCar(Request $request, string $id, AuditDeliberationService $workflow)
+    {
+        $audit = $this->query($request)->where('_id', MongoId::parse($id))->firstOrFail();
+        $data = $request->validate([
+            'version' => 'required|integer|min:1', 'submissionId' => 'required|uuid',
+            'itemId' => 'required|string|max:100', 'auditeeId' => ['required', 'string', 'regex:/^[a-f0-9]{24}$/i'],
+        ]);
+        abort_unless((int) $data['version'] === (int) $audit->version, 409, 'The audit changed. Reload before preparing a CAR.');
+        $car = $workflow->prepareCar($request->user(), $audit, $data, $request);
+
+        return $request->expectsJson()
+            ? response()->json(['message' => 'Draft CAR Part 1 prepared. It has not been issued.', 'id' => (string) $car->getKey()])
+            : back()->with('status', 'Draft CAR Part 1 prepared. External issuance is still required.');
+    }
+
+    public function draftReport(Request $request, string $id)
+    {
+        $audit = $this->query($request)->where('_id', MongoId::parse($id))->firstOrFail();
+        abort_unless($request->user()->isActive && in_array((int) $request->user()->roleId, [1, 2], true)
+            && $audit->status === 'accepted', 403);
+        $submission = app(AuditResultWorkflow::class)->current($audit);
+        abort_unless($submission, 409, 'No accepted result version is available for this report draft.');
+
+        return response()->view('admin.audit-report-draft', compact('audit', 'submission'))
+            ->header('Cache-Control', 'private, no-store');
     }
 }

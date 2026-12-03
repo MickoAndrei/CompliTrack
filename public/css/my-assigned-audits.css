@@ -46,5 +46,6 @@ html:has([data-my-audits])::-webkit-scrollbar,body:has([data-my-audits])::-webki
 [data-portal-role="2"] #main-content .maa-page .maa-card h3 { font-size:15px; }
 [data-portal-role="2"] #main-content .maa-page .maa-card progress { margin:0; height:6px; }
 [data-portal-role="2"] #main-content .maa-page .maa-feedback details { padding:0; border:0; border-radius:0; margin-top:6px; }
+.maa-assignment-context{margin:0 0 14px;padding:10px 12px;border:1px solid #e6ebf2;border-radius:9px;background:#f8fafc;font-size:11px}.maa-assignment-context summary{cursor:pointer;font-weight:650}.maa-assignment-context p{margin-top:8px;line-height:1.55;overflow-wrap:anywhere}
 @media(max-width:480px){.maa-filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.maa-filters>.maa-button{grid-column:auto}.maa-filters>.maa-reset{align-self:center}[data-portal-role="2"] #main-content .maa-page .maa-heading h2{font-size:20px}[data-portal-role="2"] #main-content .maa-page .maa-card h3{font-size:14px}}
 @media(min-width:851px) and (max-width:1150px){.maa-filters{grid-template-columns:minmax(150px,1.4fr) minmax(140px,1fr) minmax(130px,1fr) auto}.maa-filters>.maa-button{grid-column:auto}}

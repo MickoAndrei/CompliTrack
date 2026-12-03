@@ -17,7 +17,6 @@ use App\Support\MongoId;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
-use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use MongoDB\BSON\ObjectId;
 
 class UserController extends Controller
@@ -115,8 +114,27 @@ class UserController extends Controller
         return response()->json(['options' => app(UserManagementPresenter::class)->options()]);
     }
 
+    public function checkEmail(Request $request)
+    {
+        $email = strtolower(trim((string) $request->input('email', '')));
+        if ($email === '') {
+            return response()->json(['code' => 'EMAIL_REQUIRED', 'message' => 'Please enter an email address.'], 422);
+        }
+        if (! validator(['email' => $email], ['email' => ['email', 'max:255']])->passes()) {
+            return response()->json(['code' => 'EMAIL_INVALID_FORMAT', 'message' => 'Please enter a valid email address.'], 422);
+        }
+        if (User::where('email', 'regex', '/^'.preg_quote($email, '/').'$/i')->exists()) {
+            return response()->json(['code' => 'EMAIL_ALREADY_REGISTERED', 'message' => 'An account with this email address already exists in CompliTrack. Please use a different email address or manage the existing account.'], 409);
+        }
+
+        return response()->json(['code' => 'EMAIL_EXISTENCE_UNCONFIRMED', 'message' => 'Email is available for registration.']);
+    }
+
     public function store(Request $request)
     {
+        $request->merge(['email' => strtolower(trim((string) $request->input('email', '')))]);
+        $emailCheck = $this->checkEmail($request);
+        if ($emailCheck->getStatusCode() !== 200) return $emailCheck;
         $data = $request->validate([
             'fullName' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255'],
@@ -125,18 +143,22 @@ class UserController extends Controller
             'assignedDepartmentIds' => ['sometimes', 'array'],
             'assignedDepartmentIds.*' => ['string', 'regex:/^[a-f0-9]{24}$/'],
             'officeName' => ['nullable', 'string', 'max:255'],
-            'isActive' => ['sometimes', 'boolean'],
+            'designationReference' => ['prohibited'],
+            'issuingAuthority' => ['prohibited'],
+            'designationEffectiveDate' => ['nullable', 'date_format:Y-m-d'],
+            'designationExpirationDate' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:designationEffectiveDate'],
+            'isActive' => ['prohibited'],
             ...$this->organizationRules(),
         ]);
 
         $email = strtolower(trim($data['email']));
         if (User::where('email', 'regex', '/^'.preg_quote($email, '/').'$/i')->exists()) {
-            throw ValidationException::withMessages(['email' => 'An account with this email address already exists. Use the existing account or enter a different email address.']);
+            return response()->json(['code' => 'EMAIL_ALREADY_REGISTERED', 'message' => 'An account with this email address already exists in CompliTrack. Please use a different email address or manage the existing account.', 'errors' => ['email' => ['An account with this email address already exists in CompliTrack. Please use a different email address or manage the existing account.']]], 409);
         }
 
         $actor = $request->user();
         $roleId = (int) $data['roleId'];
-        $organization = $this->organizationInput($request, $roleId, $data);
+        $organization = array_merge($this->organizationInput($request, $roleId, $data), $this->administrativeInput($request, $roleId, $data));
         $data = array_merge($data, $organization);
         if ($roleId === 0) {
             $data['isActive'] = true;
@@ -149,11 +171,12 @@ class UserController extends Controller
             : null;
         $collegeRole = $this->isCollegeResponsibility($data['archiveResponsibility'] ?? null);
         $this->validateDepartmentAssignment($actor, $roleId, $departmentId, $data['assignedDepartmentIds'] ?? [], $collegeRole, $data['archiveCollegeIds'] ?? []);
-        if ($roleId !== 0 && ! $departmentId && !$collegeRole) {
+        if ($roleId !== 0 && ! $departmentId && !$collegeRole && !($roleId === 1 && !empty($data['administrativeScopes']))) {
             return response()->json(['message' => 'A department is required for this role.'], 422);
         }
 
         $prefix = [0 => 'SA', 1 => 'ADM', 2 => 'AUD', 3 => 'ATE'][$roleId];
+        try {
         $user = User::create([
             'userCode' => $this->counters->next($prefix),
             'fullName' => trim($data['fullName']),
@@ -167,21 +190,29 @@ class UserController extends Controller
                 $data['assignedDepartmentIds'] ?? ($roleId === 2 && $departmentId ? [(string) $departmentId] : []),
             ),
             'officeName' => $data['officeName'] ?? null,
-            'isActive' => $data['isActive'] ?? true,
+            'designationEffectiveDate' => $data['designationEffectiveDate'] ?? null,
+            'designationExpirationDate' => $data['designationExpirationDate'] ?? null,
+            'isActive' => true,
             ...$organization,
         ]);
+
+        } catch (\MongoDB\Driver\Exception\BulkWriteException $exception) {
+            if ($exception->getCode() !== 11000 || ! User::where('email', 'regex', '/^'.preg_quote($email, '/').'$/i')->exists()) throw $exception;
+            return response()->json(['code' => 'EMAIL_ALREADY_REGISTERED', 'message' => 'An account with this email address already exists in CompliTrack. Please use a different email address or manage the existing account.'], 409);
+        }
 
         $this->auditLogs->record($request, 'Created user', 'user', $user->getKey());
         $setupEmailSent = true;
         try {
-            $this->passwordResets->send($user);
-        } catch (TransportExceptionInterface $exception) {
+            $this->passwordResets->send($user, null, true);
+        } catch (\Throwable $exception) {
             $setupEmailSent = false;
-            report($exception);
+            \Log::warning('Account setup email could not be submitted.', ['exception_type' => get_class($exception)]);
         }
 
         return response()->json(['data' => $this->serialize($user), 'setupEmailSent' => $setupEmailSent,
-            'message' => $setupEmailSent ? 'User created. An account setup link has been sent.'
+            'code' => $setupEmailSent ? 'SETUP_EMAIL_SUBMITTED' : 'INVITATION_DELIVERY_FAILED',
+            'message' => $setupEmailSent ? 'User created. The account setup email was submitted for delivery.'
                 : 'The account was created, but the setup email could not be sent. Use Reset password on this account to send a new link.'], 201);
     }
 
@@ -197,6 +228,9 @@ class UserController extends Controller
 
     public function update(Request $request, string $id)
     {
+        if (array_key_exists('isActive', $request->all())) {
+            throw ValidationException::withMessages(['isActive' => 'Use the dedicated account activation or deactivation action.']);
+        }
         $user = $this->scopes->users($request->user())
             ->where('_id', MongoId::parse($id))
             ->firstOrFail();
@@ -208,36 +242,44 @@ class UserController extends Controller
             'assignedDepartmentIds' => ['sometimes', 'array'],
             'assignedDepartmentIds.*' => ['string', 'regex:/^[a-f0-9]{24}$/'],
             'officeName' => ['sometimes', 'nullable', 'string', 'max:255'],
-            'isActive' => ['sometimes', 'boolean'],
+            'designationReference' => ['prohibited'],
+            'issuingAuthority' => ['prohibited'],
+            'designationEffectiveDate' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+            'designationExpirationDate' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+            'isActive' => ['prohibited'],
             ...$this->organizationRules(),
         ]);
 
-        $requestedInactive = array_key_exists('isActive', $data)
-            && ! filter_var($data['isActive'], FILTER_VALIDATE_BOOLEAN);
-        if ($requestedInactive) { $this->guardDeactivation($request, $user); }
+        unset($data['designationReference'], $data['issuingAuthority']); // Preserve legacy unverified references.
+
+        $effective = array_key_exists('designationEffectiveDate', $data) ? $data['designationEffectiveDate'] : $user->designationEffectiveDate;
+        $expires = array_key_exists('designationExpirationDate', $data) ? $data['designationExpirationDate'] : $user->designationExpirationDate;
+        if ($effective && $expires && $expires < $effective) {
+            throw ValidationException::withMessages(['designationExpirationDate' => 'Expiration must be on or after the effective date.']);
+        }
+
         if ($this->isAuditTeamLeader($user) && ((isset($data['roleId']) && (int) $data['roleId'] !== 1)
             || (array_key_exists('departmentId', $data) && (string) $data['departmentId'] !== (string) $user->departmentId)
             || (isset($data['assignedDepartmentIds']) && array_map('strval', $data['assignedDepartmentIds']) !== array_map('strval', $user->assignedDepartmentIds ?? [])))) {
             abort(422, 'Preserve the existing Admin / Audit Team Leader role and audit assignments.');
         }
         if ((int) $user->roleId === 0
-            && ($requestedInactive || (isset($data['roleId']) && (int) $data['roleId'] !== 0))) {
+            && (isset($data['roleId']) && (int) $data['roleId'] !== 0)) {
             return response()->json(['message' => 'Super admin accounts cannot be deactivated or demoted.'], 422);
         }
-        if ((int) $user->roleId === 0) {
-            $data['isActive'] = true;
-        }
-
         if (isset($data['email'])) {
             $email = strtolower(trim($data['email']));
             if (User::where('email', 'regex', '/^'.preg_quote($email, '/').'$/i')->where('_id', '!=', $user->getKey())->exists()) {
                 throw ValidationException::withMessages(['email' => 'An account with this email address already exists. Use the existing account or enter a different email address.']);
             }
+            if ($email !== strtolower(trim((string) $user->email))) {
+                $user->email_verified_at = null;
+            }
             $data['email'] = $email;
         }
 
         $roleId = (int) ($data['roleId'] ?? $user->roleId);
-        $organization = $this->organizationInput($request, $roleId, $data, $user);
+        $organization = array_merge($this->organizationInput($request, $roleId, $data, $user), $this->administrativeInput($request, $roleId, $data, $user));
         foreach (['archiveResponsibility', 'archiveUnitIds', 'archiveCollegeIds', 'archiveCluster'] as $key) { unset($data[$key]); }
         $data = array_merge($data, $organization);
         $collegeRole = $this->isCollegeResponsibility(array_key_exists('archiveResponsibility', $data) ? $data['archiveResponsibility'] : $user->archiveResponsibility);
@@ -248,7 +290,8 @@ class UserController extends Controller
             ? ($data['departmentId'] ? MongoId::parse($data['departmentId'], 'departmentId') : null)
             : ($user->departmentId ? MongoId::parse((string) $user->departmentId, 'departmentId') : null);
         $assignedIds = $data['assignedDepartmentIds'] ?? ($user->assignedDepartmentIds ?? []);
-        abort_if(!$collegeRole && $roleId !== 0 && !$departmentId
+        $scopeOnlyAdmin = $roleId === 1 && !empty($data['administrativeScopes'] ?? $user->administrativeScopes);
+        abort_if(!$collegeRole && !$scopeOnlyAdmin && $roleId !== 0 && !$departmentId
             && ($roleId !== (int) $user->roleId || array_key_exists('departmentId', $data)), 422, 'A department is required for this role.');
         $oldAssignments = array_map('strval', $user->assignedDepartmentIds ?? []);
         $newAssignments = array_map('strval', $assignedIds);
@@ -263,10 +306,6 @@ class UserController extends Controller
             abort_unless($unit && $unit->unitType === 'college_office' && in_array((string) $unit->collegeId, array_map('strval', $data['archiveCollegeIds'] ?? $user->archiveCollegeIds ?? []), true), 422,
                 'College positions belong to a college, not an individual department.');
         }
-        if (isset($data['isActive']) && $data['isActive'] && !$user->isActive) {
-            $this->ensureDepartmentsActive($departmentId, $assignedIds);
-        }
-
         if ($roleId !== (int) $user->roleId) {
             $data['roleId'] = $roleId;
             $data['roleSlug'] = [0 => 'super_admin', 1 => 'admin', 2 => 'auditor', 3 => 'auditee'][$roleId];
@@ -278,7 +317,7 @@ class UserController extends Controller
             $data['assignedDepartmentIds'] = array_map(static fn ($value) => MongoId::parse((string) $value, 'assignedDepartmentIds'), $assignedIds);
         } else { unset($data['assignedDepartmentIds']); }
         $permissionsChanged = isset($data['roleId']) || array_key_exists('departmentId', $data) || isset($data['assignedDepartmentIds'])
-            || array_key_exists('archiveResponsibility', $data) || array_key_exists('archiveUnitIds', $data);
+            || array_key_exists('archiveResponsibility', $data) || array_key_exists('archiveUnitIds', $data) || array_key_exists('administrativeScopes', $data);
         $user->fill($data)->save();
 
         $this->auditLogs->record($request, $permissionsChanged ? 'Updated user permissions' : 'Updated user', 'user', $user->getKey());
@@ -374,13 +413,14 @@ class UserController extends Controller
                 continue;
             }
             // Audit eligibility is separate from employment/organizational membership.
-            // Super Admin may authorize an independent CET auditor to audit a verified office.
+            // Super Admin may authorize an independent auditor to audit a verified office.
             $auditorOfficeTarget = $roleId === 2 && (int) $actor->roleId === 0 && $department
-                && $department->ownershipVerified && $department->collegeName === 'CET'
+                && $department->ownershipVerified
                 && $id !== (string) $departmentId && in_array($id, array_map('strval', $assignedDepartmentIds), true);
             if (! $department || ! $department->isActive || $department->unitType === 'legacy_unclassified'
+                || !app(\App\Services\OrganizationScope::class)->units()->where('_id', $objectId)->exists()
                 || ($department->unitType === 'college_office' && $roleId !== 3 && !$auditorOfficeTarget && !($collegeRole && in_array((string) $department->collegeId, array_map('strval', $collegeIds), true)))
-                || ((int) $actor->roleId === 1 && $department->collegeName !== 'CET')) {
+                || ((int) $actor->roleId === 1 && !app(\App\Services\OrganizationScope::class)->manages($actor, $objectId))) {
                 abort(422, 'The selected department is unavailable or outside your scope.');
             }
         }
@@ -445,7 +485,8 @@ class UserController extends Controller
 
     private function organizationRules(): array
     {
-        return ['archiveCluster' => 'sometimes|nullable|string|in:'.implode(',', array_keys(config('qms.clusters'))),
+        return ['administrativeScopes' => 'sometimes|array|max:100',
+            'archiveCluster' => 'sometimes|nullable|string|in:'.implode(',', array_keys(config('qms.clusters'))),
             'archiveResponsibility' => 'sometimes|nullable|string|in:'.implode(',', config('qms.responsibilities')),
             'archiveUnitIds' => 'sometimes|array|max:50', 'archiveUnitIds.*' => 'string|regex:/^[a-f0-9]{24}$/i|distinct',
             'archiveCollegeIds' => 'sometimes|array|max:20', 'archiveCollegeIds.*' => 'string|regex:/^[a-f0-9]{24}$/i|distinct'];
@@ -469,6 +510,16 @@ class UserController extends Controller
             array_key_exists('archiveCluster', $data) ? $data['archiveCluster'] : ($user?->archiveCluster ?: null));
     }
 
+    private function administrativeInput(Request $request, int $role, array $data, ?User $user = null): array
+    {
+        if (array_key_exists('administrativeScopes', $data)) {
+            abort_unless((int) $request->user()->roleId === 0, 403, 'Only Super Admin may assign administrative scopes.');
+            abort_unless($role === 1, 422, 'Administrative scopes require the Admin role.');
+            return ['administrativeScopes' => app(\App\Services\OrganizationScope::class)->normalizeAdministrativeScopes($data['administrativeScopes'])];
+        }
+        return $user && $role !== 1 && (int) $user->roleId === 1 ? ['administrativeScopes' => []] : [];
+    }
+
     private function isCollegeResponsibility(?string $responsibility): bool
     {
         return in_array($responsibility, ['college_dean', 'college_secretary', 'cluster_administrator'], true);
@@ -487,9 +538,5 @@ class UserController extends Controller
         abort_if($this->isAuditTeamLeader($user), 422, 'Preserve the existing Admin account serving as Audit Team Leader.');
     }
 
-    private function ensureDepartmentsActive(?ObjectId $departmentId, array $assignedIds): void
-    {
-        $ids = app(\App\Services\QmsArchiveAccess::class)->ids(array_merge($assignedIds, $departmentId ? [(string) $departmentId] : []));
-        abort_if(Department::whereIn('_id', $ids)->where('isActive', false)->exists(), 422, 'Reactivate the assigned departments before reactivating this user.');
-    }
+
 }

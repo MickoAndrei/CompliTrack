@@ -93,6 +93,9 @@ class AuthController extends Controller
             return back()->withErrors(['email' => 'Account not found.'])->withInput();
         }
 
+        if ($reset->purpose === 'account_setup' && (string) $reset->userId === (string) $user->getKey()) {
+            $user->email_verified_at = now();
+        }
         $user->password = Hash::make($validated['password'], ['rounds' => 12]);
         $user->isActive = true;
         $user->save();

@@ -62,6 +62,8 @@ class User extends Authenticatable implements JWTSubject
         'assignedDepartmentIds',
         'isActive',
         'archiveResponsibility', 'archiveUnitIds', 'archiveCollegeIds', 'archiveCluster',
+        'administrativeScopes',
+        'designationReference', 'issuingAuthority', 'designationEffectiveDate', 'designationExpirationDate',
     ];
 
     /**

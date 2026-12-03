@@ -12,23 +12,23 @@ class QmsRepositoryPolicy
     {
         $attributes = request()->attributes;
         if (!$attributes->has('qms.repository.college')) {
-            $attributes->set('qms.repository.college', College::where('collegeCode', 'CET')->where('isActive', true)
-                ->whereIn('campusName', ['Claveria', 'USTP Claveria Campus'])->first());
+            $id = request()->input('collegeId');
+            $query = app(OrganizationScope::class)->colleges();
+            if ($id && preg_match('/^[a-f0-9]{24}$/i', $id)) { $query->where('_id', \App\Support\MongoId::parse($id)); }
+            $attributes->set('qms.repository.college', $query->orderBy('_id')->first());
         }
         return $attributes->get('qms.repository.college');
     }
 
     public function units()
     {
-        $college = $this->college();
-        if (!$college) { return Department::whereRaw(['_id' => null]); }
-        return Department::where('collegeId', $college ? \App\Support\MongoId::parse((string) $college->getKey()) : null)->where('ownershipVerified', true)
-            ->where('isActive', true)->whereIn('unitType', ['academic_department', 'college_office']);
+        return app(OrganizationScope::class)->units();
     }
 
     public function leader(User $actor): bool
     {
-        return app(QmsArchiveAccess::class)->isAuditTeamLeader($actor);
+        if (!$actor->isActive || (int) $actor->roleId !== 1) { return false; }
+        return app(AuditPlanPermissions::class)->canPrepare($actor, app(OrganizationScope::class)->administrativeIds($actor));
     }
 
     public function unit(string $id): ?Department
@@ -60,16 +60,47 @@ class QmsRepositoryPolicy
 
     public function assigned(User $actor, Audit $audit): bool
     {
-        return $actor->isActive && (string) $audit->auditorId === (string) $actor->getKey()
-            && in_array((string) $audit->departmentId, array_map('strval', $actor->assignedDepartmentIds ?? []), true);
+        return $this->auditorUnitAllowed($actor, (string) $audit->departmentId)
+            && (string) $audit->auditorId === (string) $actor->getKey()
+            && !in_array((string) $audit->status, ['cancelled', 'revoked'], true);
+    }
+
+    /** Auditor-side authority only; independent auditee grants are evaluated separately. */
+    public function auditorUnitAllowed(User $actor, string $unitId): bool
+    {
+        return (bool) $actor->isActive && (int) $actor->roleId === 2 && $unitId !== ''
+            && $unitId !== (string) $actor->departmentId
+            && in_array($unitId, array_map('strval', $actor->assignedDepartmentIds ?? []), true)
+            && !in_array($unitId, array_map('strval', $actor->conflictDepartmentIds ?? []), true);
+    }
+
+    public function auditorUnitIds(User $actor): array
+    {
+        return array_values(array_filter(array_unique(array_map('strval', $actor->assignedDepartmentIds ?? [])),
+            fn ($id) => $this->auditorUnitAllowed($actor, $id)));
+    }
+
+    /** Legacy accessUserIds are intentionally absent: their authority and capacity are unknown. */
+    public function baseDocumentBranches(array $actorIds, array $memberIds, array $administrativeIds): array
+    {
+        return [
+            ['$and' => [['departmentId' => ['$in' => $memberIds]], ['documentClass' => ['$ne' => 'audit_working_document']], ['$or' => [
+                ['uploadedByUserId' => ['$in' => $actorIds]], ['visibility' => ['$in' => ['department', 'college']]],
+            ]]]],
+            ['departmentId' => ['$in' => $administrativeIds]],
+        ];
     }
 
     public function permissions(User $actor, QmsCategory $folder): array
     {
         $permissions = array_fill_keys(QmsFolderAccess::ACTIONS, false);
-        if (!$actor->isActive || !$folder->isActive || (string) $folder->collegeId !== (string) $this->college()?->getKey()) { return $permissions; }
-        if ($this->leader($actor)) { return array_fill_keys(QmsFolderAccess::ACTIONS, true); }
+        if (!$actor->isActive || !$folder->isActive || !app(OrganizationScope::class)->colleges()->where('_id', $folder->collegeId)->exists()) { return $permissions; }
         $unit = $folder->departmentId ? $this->unit((string) $folder->departmentId) : null;
+        if ($folder->departmentId && (!$unit || (string) $unit->collegeId !== (string) $folder->collegeId)) { return $permissions; }
+        if ($this->leader($actor) && $folder->departmentId && app(OrganizationScope::class)->manages($actor, $folder->departmentId)) { return array_fill_keys(QmsFolderAccess::ACTIONS, true); }
+        if ($this->leader($actor) && !$folder->departmentId) {
+            if (app(OrganizationScope::class)->managesCollege($actor, $folder->collegeId)) { return array_fill_keys(QmsFolderAccess::ACTIONS, true); }
+        }
         if (!$unit) { return $permissions; }
         $member = $this->departmentMember($actor, (string) $unit->getKey());
         $manager = $member && $actor->archiveResponsibility === 'department_head';
@@ -98,28 +129,20 @@ class QmsRepositoryPolicy
     public function options(User $actor): array
     {
         $leader = $this->leader($actor);
-        $units = $this->units()->get()->filter(fn ($unit) => $leader || ($this->departmentMember($actor, (string) $unit->getKey()) && $actor->archiveResponsibility === 'department_head'));
+        $units = $this->units()->get()->filter(fn ($unit) => ($leader && app(OrganizationScope::class)->manages($actor, $unit->getKey())) || ($this->departmentMember($actor, (string) $unit->getKey()) && $actor->archiveResponsibility === 'department_head'));
         $audits = Audit::whereIn('departmentId', app(QmsArchiveAccess::class)->ids($this->units()->get(['_id'])->map(fn ($unit) => $unit->getKey())->all()))->where('status', '!=', 'cancelled')->get()
-            ->filter(fn ($audit) => $leader || $this->assigned($actor, $audit) || $units->contains(fn ($u) => (string) $u->getKey() === (string) $audit->departmentId));
-        return ['leader' => $leader, 'units' => $units->map(fn ($u) => ['_id' => (string) $u->getKey(), 'name' => $u->departmentName])->values()->all(),
+            ->filter(fn ($audit) => $this->assigned($actor, $audit) || $units->contains(fn ($u) => (string) $u->getKey() === (string) $audit->departmentId));
+        $colleges = app(OrganizationScope::class)->colleges()->get()->filter(fn ($c) => $leader && app(OrganizationScope::class)->managesCollege($actor, $c->getKey()));
+        return ['leader' => $leader, 'colleges' => $colleges->map(fn ($c) => ['_id' => (string) $c->getKey(), 'name' => $c->collegeName])->values()->all(),
+            'units' => $units->map(fn ($u) => ['_id' => (string) $u->getKey(), 'name' => $u->departmentName])->values()->all(),
             'assignments' => $audits->map(fn ($a) => ['_id' => (string) $a->getKey(), 'name' => $a->title ?: $a->auditCode ?: 'Audit assignment',
                 'unitId' => (string) $a->departmentId, 'auditorId' => (string) $a->auditorId, 'canNotes' => $leader || $this->assigned($actor, $a)])->values()->all()];
     }
 
     public function navigation(User $actor): array
     {
-        if ($actor->isActive && (int) $actor->roleId === 0) {
-            $units = $this->units()->get();
-            $college = $this->college();
-            $saved = QmsCategory::where('collegeId', $college ? \App\Support\MongoId::parse((string) $college->getKey()) : null)->where('isActive', true)->get()
-                ->map(fn ($folder) => ['_id' => (string) $folder->getKey(), 'name' => $folder->name,
-                    'parentId' => $folder->parentId ? (string) $folder->parentId : null,
-                    'collegeId' => (string) $folder->collegeId, 'departmentId' => null,
-                    'folderPolicy' => $folder->folderPolicy ?: 'administration',
-                    'auditAssignmentId' => $folder->auditAssignmentId ? (string) $folder->auditAssignmentId : null,
-                    'ownerName' => null, 'createdAt' => $folder->createdAt?->toIso8601String(),
-                    'updatedAt' => $folder->updatedAt?->toIso8601String()])->all();
-            return app(QmsCycleFolders::class)->navigation($saved, $units->pluck('departmentName')->all());
+        if ((int) $actor->roleId === 0) {
+            return [];
         }
         // Virtual roots expose authorized descendants without returning confidential ancestors or siblings.
         $all = QmsCategory::whereNotNull('folderPolicy')->where('isActive', true)->get();
@@ -133,13 +156,14 @@ class QmsRepositoryPolicy
             while ($folder->parentId && !in_array((string) $folder->parentId, $seen, true)) {
                 $seen[] = (string) $folder->parentId;
                 $parent = $all->first(fn ($candidate) => (string) $candidate->getKey() === (string) $folder->parentId);
-                if (!$parent || !$parent->cycleKey) { break; }
+                if (!$parent || !$parent->cycleKey || (string) $parent->collegeId !== (string) $folder->collegeId) { break; }
                 if (!$folders->contains(fn ($candidate) => (string) $candidate->getKey() === (string) $parent->getKey())) { $folders->push($parent); }
                 $folder = $parent;
             }
         }
         if ($actor->isActive && in_array((int) $actor->roleId, [1, 2, 3], true)) {
-            foreach ($all->filter(fn ($folder) => $folder->cycleRoot && (string) $folder->collegeId === (string) $this->college()?->getKey()) as $root) {
+            $visibleColleges = app(OrganizationScope::class)->units()->whereIn('_id', app(OrganizationScope::class)->values(array_merge(app(OrganizationScope::class)->membershipIds($actor), app(OrganizationScope::class)->administrativeIds($actor), $actor->assignedDepartmentIds ?? [])))->pluck('collegeId')->map('strval')->all();
+            foreach ($all->filter(fn ($folder) => $folder->cycleRoot && in_array((string) $folder->collegeId, $visibleColleges, true)) as $root) {
                 if (!$folders->contains(fn ($folder) => (string) $folder->getKey() === (string) $root->getKey())) { $folders->push($root); }
             }
         }

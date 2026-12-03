@@ -36,4 +36,18 @@ class AtlWorkspaceController extends Controller
         }
         return response()->view('admin.corrective-monitor', $data + compact('detail'))->header('Cache-Control', 'no-store, private');
     }
+
+    public function concur(Request $request, string $id, \App\Services\CorrectiveActionWorkflow $workflow)
+    {
+        $data = $request->validate(['version' => 'required|integer|min:0', 'decision' => 'required|in:concur,return',
+            'remarks' => 'required|string|min:10|max:5000']);
+        $check = app(\App\Services\CarRegister::class)->scope($request->user())
+            ->where('_id', MongoId::parse($id))->firstOrFail();
+        $workflow->concur($request->user(), $check, $data, $request);
+
+        return $request->expectsJson()
+            ? response()->json(['message' => $data['decision'] === 'concur'
+                ? 'ATL concurrence recorded. Official QA/QML closure is still required.' : 'Corrective action returned for further work.'])
+            : back()->with('status', 'ATL corrective-action review recorded.');
+    }
 }

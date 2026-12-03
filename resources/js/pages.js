@@ -328,7 +328,7 @@ document.addEventListener('alpine:init', () => {
         reactivateErrorOpen: false,
         departments: [],
         userForm: { _id: null, fullName: '', email: '', roleId: 2, departmentId: '', officeName: '' },
-        departmentForm: { _id: null, departmentCode: '', departmentName: '', collegeName: 'CET', campusName: 'Claveria' },
+        departmentForm: { _id: null, departmentCode: '', departmentName: '', collegeName: '', campusName: '' },
         broadcastForm: { departmentId: '', message: '' },
 
         init() {
@@ -422,31 +422,14 @@ document.addEventListener('alpine:init', () => {
             return this.applyDateRange();
         },
 
-        csvCell(value) {
-            const text = value === null || value === undefined ? '' : String(value);
-            const safeText = /^[=+\-@\t\r\n]/.test(text) ? `'${text}` : text;
-            return `"${safeText.replaceAll('"', '""')}"`;
-        },
-
         async exportAuditLogs() {
             if (this.endpoint !== 'logs' || this.exporting) return;
             this.exporting = true;
             this.exportError = null;
             try {
                 const params = this.auditLogParams();
-                const firstResponse = await axios.get(apiPath('logs'), { params: { ...params, page: 1, perPage: 100 } });
-                const rows = [...firstResponse.data.data];
-                const lastPage = Number(firstResponse.data.meta?.lastPage || 1);
-                for (let page = 2; page <= lastPage; page += 1) {
-                    const { data } = await axios.get(apiPath('logs'), { params: { ...params, page, perPage: 100 } });
-                    rows.push(...data.data);
-                }
-                const csvRows = [
-                    ['User', 'Action', 'Date & Time'],
-                    ...rows.map(row => [row.userName, row.actionDescription || row.action, row.createdAt]),
-                ];
-                const csv = `\uFEFF${csvRows.map(row => row.map(value => this.csvCell(value)).join(',')).join('\r\n')}`;
-                const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+                const response = await axios.get(apiPath('logs/export'), { params, responseType: 'blob' });
+                const url = URL.createObjectURL(response.data);
                 try {
                     const anchor = document.createElement('a');
                     anchor.href = url;
@@ -456,7 +439,7 @@ document.addEventListener('alpine:init', () => {
                 } finally {
                     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
                 }
-                this.showSuccessPopup(`Exported ${rows.length} audit log record(s).`);
+                this.showSuccessPopup('Technical activity log export is ready.');
             } catch (error) {
                 this.exportError = responseMessage(error, 'Unable to export audit logs. Please try again.');
             } finally {
@@ -713,7 +696,9 @@ document.addEventListener('alpine:init', () => {
 
         startDepartmentCreate() {
             this.error = null;
-            this.departmentForm = { _id: null, departmentCode: '', departmentName: '', collegeName: 'CET', campusName: 'Claveria' };
+            const campusName = Object.keys(config.departmentColleges || {})[0] || '';
+            const collegeName = Object.keys(config.departmentColleges?.[campusName] || {})[0] || '';
+            this.departmentForm = { _id: null, departmentCode: '', departmentName: '', collegeName, campusName };
             this.departmentModalOpen = true;
         },
 

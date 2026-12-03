@@ -14,17 +14,22 @@ class AtlWorkspace
     public function audits(User $actor)
     {
         abort_unless($actor->isActive && in_array((int) $actor->roleId, [1, 2], true), 403);
-        $ids = (int) $actor->roleId === 2 ? $this->scopes->assignedDepartmentIds($actor)
-            : \App\Models\Department::where('collegeName', 'CET')->where('unitType', '!=', 'legacy_unclassified')->get(['_id'])->map(fn ($d) => MongoId::parse((string) $d->getKey()))->all();
-        return Audit::whereIn((int) $actor->roleId === 2 ? 'auditorId' : 'reviewerId', [MongoId::parse((string) $actor->getKey()), (string) $actor->getKey()])
-            ->whereIn('departmentId', array_merge($ids, array_map('strval', $ids)));
+        $ids = (int) $actor->roleId === 2 ? app(OrganizationScope::class)->units(true)->whereIn('_id', app(OrganizationScope::class)->values(app(QmsRepositoryPolicy::class)->auditorUnitIds($actor)))->get(['_id'])->modelKeys()
+            : app(OrganizationScope::class)->units(true)->get(['_id'])->modelKeys();
+        $query = Audit::whereIn((int) $actor->roleId === 2 ? 'auditorId' : 'reviewerId', [MongoId::parse((string) $actor->getKey()), (string) $actor->getKey()])
+            ->whereIn('departmentId', app(OrganizationScope::class)->values($ids));
+        if ((int) $actor->roleId === 2) { $query->whereNotIn('status', ['cancelled', 'revoked']); }
+        return $query;
     }
 
     public function cars(User $actor)
     {
         $this->authorize($actor);
         return $this->scopes->checks($actor)->where('result', 'non_compliant')
-            ->whereIn('correctiveStatus', \App\Support\CarStatus::storedValues(['open', 'in_progress', 'awaiting_verification', 'returned_for_revision', 'closed']));
+            ->whereIn('correctiveStatus', \App\Support\CarStatus::storedValues([
+                'open', 'in_progress', 'awaiting_verification', 'returned_for_revision',
+                'closure_recommended', 'atl_endorsed', 'pending_official_closure', 'officially_closed', 'closed',
+            ]));
     }
 
     public function dashboard(User $actor, int $page = 1, int $perPage = 5): array
@@ -44,7 +49,8 @@ class AtlWorkspace
             'schedule' => $audit->schedule, 'progress' => AuditChecklist::progress($audit->items ?? []),
         ])->values();
         $cars = $this->cars($actor)->get(['checkCode', 'departmentId', 'correctiveStatus', 'dueDate']);
-        $openCars = $cars->whereIn('correctiveStatus', ['open', 'in_progress', 'awaiting_verification', 'returned_for_revision']);
+        $openCars = $cars->whereIn('correctiveStatus', ['open', 'in_progress', 'awaiting_verification',
+            'returned_for_revision', 'closure_recommended', 'atl_endorsed', 'pending_official_closure']);
         $overdue = $openCars->filter(fn ($car) => $this->isOverdue($car));
         $attention = $assignments->whereIn('status', ['submitted', 'returned'])->sortBy(fn ($a) => $a['status'] === 'submitted' ? 0 : 1)
             ->take(10)->map(fn ($audit) => ['kind' => 'audit', 'id' => $audit['id'], 'reference' => $audit['reference'],
@@ -79,17 +85,26 @@ class AtlWorkspace
 
     public function isOverdue(ComplianceCheck $car): bool
     {
-        return in_array($car->correctiveStatus, ['open', 'in_progress', 'awaiting_verification', 'returned_for_revision'], true) && $car->dueDate
+        return in_array($car->correctiveStatus, ['open', 'in_progress', 'awaiting_verification', 'returned_for_revision',
+            'closure_recommended', 'atl_endorsed', 'pending_official_closure'], true) && $car->dueDate
             && $car->dueDate->copy()->timezone(config('system.timezone', config('app.timezone')))->endOfDay()->isPast();
     }
 
     public function verification(ComplianceCheck $car): string
     {
-        if ($car->correctiveStatus !== 'closed') {
-            return $car->correctiveStatus === 'in_progress' ? 'Awaiting auditor verification' : 'Action pending';
+        if (!in_array($car->correctiveStatus, ['officially_closed', 'closed'], true)) {
+            return match ($car->correctiveStatus) {
+                'awaiting_verification' => 'Awaiting independent verification',
+                'closure_recommended' => 'Verification passed; closure recommended',
+                'atl_endorsed' => 'ATL concurrence recorded; official closure pending',
+                'pending_official_closure' => 'Official closure evidence pending',
+                default => 'Action pending',
+            };
         }
-        $closure = collect($car->statusHistory ?? [])->where('status', 'closed')->last();
-        return trim($closure['remarks'] ?? '') !== '' ? 'Verification recorded by auditor' : 'Closed; verification not recorded';
+        $closure = collect($car->statusHistory ?? [])->whereIn('status', ['officially_closed', 'closed'])->last();
+        return $car->correctiveStatus === 'closed'
+            ? (trim($closure['remarks'] ?? '') !== '' ? 'Legacy closure record' : 'Legacy closure; verification not recorded')
+            : 'Official closure evidence recorded';
     }
 
     public function evidence(User $actor, array $ids): array

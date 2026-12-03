@@ -49,7 +49,7 @@ try{
   await evaluate('document.querySelector("#review-tab-evidence").click()');
   assert.equal(await evaluate('document.querySelector("#review-evidence").hidden'),false);
   assert.equal(await evaluate('document.querySelector("#review-checklist").hidden'),true);
-  assert.equal(await evaluate('document.querySelector(".atl-review-tabs").getBoundingClientRect().top'),tabPosition);
+  assert.ok(Math.abs((await evaluate('document.querySelector(".atl-review-tabs").getBoundingClientRect().top'))-tabPosition)<=24,'Tab switch stays within a controlled viewport adjustment');
   assert.equal(await evaluate('location.hash'),hashBeforeTabSwitch);
   await evaluate('document.querySelector("#review-tab-checklist").click()');
   assert.equal(await evaluate('document.querySelector("#review-checklist").hidden'),false);

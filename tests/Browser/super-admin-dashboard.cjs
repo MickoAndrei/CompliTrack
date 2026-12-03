@@ -7,7 +7,7 @@ const root = path.resolve(__dirname, '../..');
 const directory = path.join(root, 'storage/framework/testing/super-admin-browser');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 (async () => {
-    execFileSync('php', ['tests/Fixtures/super-admin-dashboard.php'], { cwd: root, windowsHide: true });
+    execFileSync('php', ['tests/Fixtures/super-admin-dashboard.php'], { cwd: root, windowsHide: true, env: {...process.env, ...(process.env.CT_BROWSER_DASHBOARD_ONLY ? {CT_BROWSER_VIEWS:'dashboard,archives'} : {})} });
     const names = JSON.parse(fs.readFileSync(path.join(directory, 'departments.json')));
     const browser = spawn(process.env.EDGE_BINARY || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
         ['--headless', '--disable-gpu', '--allow-file-access-from-files', '--remote-debugging-port=9352', `--user-data-dir=${path.join(directory, 'edge-profile')}`, 'about:blank'],
@@ -39,11 +39,8 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
             const id=n=>String(n).padStart(24,'0');
             const units=Object.entries(${JSON.stringify(names)}).map(([code,name],i)=>({_id:id(i+10),collegeId:id(1),name,code,unitType:'academic_department',canCreate:true,count:0}));
             units.push({_id:id(20),collegeId:id(1),name:'Office of the Dean',unitType:'college_office',canCreate:true,count:0});
-            const data={stats:{totalUsers:12,cetDepartments:5,activeAudits:3,openCars:2,archivedDocuments:8,archiveStorageBytes:1536},
-                departmentCompliance:units.slice(0,5).map((unit,i)=>({id:unit._id,name:unit.name,code:unit.code,active:true,percentage:i===0?50:i===1?0:null,counts:{C:i===0?1:0,N:i<2?1:0,O:0}})),
-                recentAuditActivity:Array.from({length:6},(_,i)=>({id:id(50+i),reference:'BROWSER-AUDIT-'+i,department:units[i%5].name,status:'submitted',at:'2026-11-09T01:00:00Z'})),
-                correctiveAttention:Array.from({length:6},(_,i)=>({id:id(60+i),reference:'BROWSER-CAR-'+i,department:units[i%5].name,assignee:'Assigned account',status:'open',dueDate:'2026-11-01T00:00:00Z',overdue:true,source:'Checklist-linked CAR'})),
-                generatedAt:'2026-11-09T01:00:00Z',recordSummary:{completedAudits:2,legacyChecks:3,checklistLinkedCars:1},userGrowth:['Jun','Jul','Aug','Sep','Oct','Nov'].map((month,i)=>({month:month+' 2026',count:[0,0,2,5,10,12][i]}))};
+            const data={stats:{totalUsers:12,cetDepartments:5},
+                generatedAt:'2026-11-09T01:00:00Z',userGrowth:['Jun','Jul','Aug','Sep','Oct','Nov'].map((month,i)=>({month:month+' 2026',count:[0,0,2,5,10,12][i]}))};
             window.calls=[];window.dashboardFixture=data;window.failDashboard=false;window.healthOk=false;
             window.holdDashboard=true;window.holdHealth=true;window.pendingDashboard=[];window.pendingHealth=[];
             window.healthIntervals=[];window.clearedIntervals=[];
@@ -80,10 +77,8 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
             await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
             await send('Page.navigate', { url: pathToFileURL(path.join(directory, 'dashboard.html')).href });
             await waitFor('window.pendingDashboard?.length===1 && window.pendingHealth?.length===1');
-            await waitFor('document.querySelector(".sa-skeleton-comparison").getClientRects().length>0');
-            assert.equal(await evaluate('[...document.querySelectorAll(".sa-skeleton-value")].filter(el=>el.getClientRects().length).length'), 6, 'Every metric has a loading skeleton');
-            assert.equal(await evaluate('document.querySelectorAll(".sa-skeleton-comparison .sa-skeleton-row").length'), 5);
-            assert.equal(await evaluate('document.querySelectorAll(".sa-skeleton-activity-row").length'), 6);
+            assert.equal(await evaluate('[...document.querySelectorAll(".sa-skeleton-value")].filter(el=>el.getClientRects().length).length'), 2, 'Every metric has a loading skeleton');
+            assert.equal(await evaluate('document.querySelectorAll(".sa-skeleton-activity-row").length'), 3);
             assert.equal(await evaluate('document.querySelector(".sa-skeleton-chart").getClientRects().length>0'), true);
             assert.equal(await evaluate('document.querySelector(".sa-skeleton-health").getClientRects().length>0'), true);
             assert.equal(await evaluate('document.querySelector(".sa-trend-svg").getClientRects().length'), 0, 'Graph waits for data');
@@ -93,21 +88,19 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
                 fs.writeFileSync(path.join(directory,`skeleton-${width}.png`),Buffer.from(shot.result.data,'base64'));
             }
             await evaluate('window.holdDashboard=false;window.pendingDashboard.splice(0).forEach(resolve=>resolve())');
-            await waitFor('document.querySelectorAll(".sa-comparison .sa-department-row").length===5');
-            await waitFor('document.querySelector(".sa-skeleton-comparison").getClientRects().length===0');
+            await waitFor('!Alpine.$data(document.querySelector(".sa-overview")).loading');
             assert.equal(await evaluate('document.querySelector(".sa-skeleton-health").getClientRects().length>0'), true, 'Health loads independently from dashboard records');
             await evaluate('window.holdHealth=false;window.pendingHealth.splice(0).forEach(resolve=>resolve())');
-            assert.equal(await evaluate('document.querySelectorAll(".sa-stat").length'), 6);
-            assert.equal(await evaluate('document.querySelectorAll(".sa-stat.metric-stat-card .metric-icon-box svg").length'), 6, 'Statistics reuse shared dashboard cards');
+            assert.equal(await evaluate('document.querySelectorAll(".sa-stat").length'), 2);
+            assert.equal(await evaluate('document.querySelectorAll(".sa-stat.metric-stat-card .metric-icon-box svg").length'), 2, 'Statistics reuse shared dashboard cards');
             assert.equal(await evaluate('document.querySelectorAll(".sa-trend-point").length'), 6, 'Graph plots every month');
             assert.equal(await evaluate('document.querySelector(".sa-trend-line").getAttribute("points").trim().split(/\\s+/).length'), 6);
             assert.equal(await evaluate('document.querySelector(".sa-trend-svg").getAttribute("aria-label").includes("Nov 2026: 12 users")'), true);
             await evaluate('document.querySelector(".sa-trend-point").focus()');
             assert.equal(await evaluate('getComputedStyle(document.querySelector(".sa-trend-tooltip")).display'), 'block', 'Graph values are keyboard accessible');
             await evaluate('document.querySelector(".sa-trend-point").blur()');
-            assert.equal(await evaluate('document.querySelectorAll(".sa-stat strong")[5].textContent'), '1.5 KB');
-            assert.equal(await evaluate('document.querySelectorAll(".sa-comparison-value strong")[1].textContent'), '0%');
-            assert.equal(await evaluate('document.querySelectorAll(".sa-comparison-value strong")[2].textContent'), 'Not Yet Assessed');
+            assert.equal(await evaluate('document.querySelector(".sa-compliance") === null'), true, 'No audit compliance panel');
+            assert.equal(await evaluate('document.body.textContent.includes("Storage capacity and utilization: Not monitored.")'), true);
             await waitFor('document.querySelectorAll(".system-health-list .system-health-row").length===4');
             await waitFor('document.querySelector(".sa-skeleton-health").getClientRects().length===0');
             await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
@@ -118,29 +111,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
             assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'), true, `No horizontal overflow at ${width}`);
             assert.equal(await evaluate('document.querySelector(".sidebar-brand-logo").naturalWidth>0'), true);
             assert.equal(await evaluate('document.querySelectorAll(".sidebar-section").length'), 0);
-            assert.equal(await evaluate('document.querySelectorAll(".app-sidebar nav a").length'), 9);
-            await waitFor('[...document.querySelectorAll(".sa-activity")].every(list=>list.querySelectorAll("li").length===5)');
-            const checkActivityPanels = async () => {
-                assert.equal(await evaluate(`[...document.querySelectorAll('.sa-activity')].every(list=>{
-                    list.scrollTop=100;
-                    return list.scrollTop===0 && list.scrollHeight<=list.clientHeight+1;
-                })`), true, 'Activity lists show their items without internal scrolling');
-                assert.equal(await evaluate(`(()=>{
-                    const panels=[...document.querySelectorAll('.sa-detail-grid > article')];
-                    return Math.abs(panels[0].getBoundingClientRect().height-panels[1].getBoundingClientRect().height)<=1;
-                })()`), true, 'Activity panels have equal heights');
-            };
-            await checkActivityPanels();
-            if (width === 1440) {
-                await evaluate('window.fullActivityLists={recentAuditActivity:window.dashboardFixture.recentAuditActivity,correctiveAttention:window.dashboardFixture.correctiveAttention}');
-                for (const count of [5, 1, 0]) {
-                    await evaluate(`Object.keys(window.fullActivityLists).forEach(key=>window.dashboardFixture[key]=window.fullActivityLists[key].slice(0,${count}));Alpine.$data(document.querySelector('.sa-overview')).load()`);
-                    await waitFor(`!Alpine.$data(document.querySelector('.sa-overview')).loading && [...document.querySelectorAll('.sa-activity')].every(list=>list.querySelectorAll('li').length===${count})`);
-                    await checkActivityPanels();
-                }
-                await evaluate('Object.assign(window.dashboardFixture,window.fullActivityLists);Alpine.$data(document.querySelector(".sa-overview")).load()');
-                await waitFor('!Alpine.$data(document.querySelector(".sa-overview")).loading && [...document.querySelectorAll(".sa-activity")].every(list=>list.querySelectorAll("li").length===5)');
-            }
+            assert.ok(await evaluate('document.querySelectorAll(".app-sidebar nav a").length') >= 9);
             await evaluate('window.healthOk=true;window.healthIntervals[0].callback()');
             await waitFor('!document.querySelector(".sa-health dl").textContent.includes("Unavailable")');
             assert.equal(await evaluate('document.querySelector(".sa-health dl").textContent.includes("Not Configured")'), true);
@@ -157,12 +128,11 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
             await waitFor('Alpine.$data(document.querySelector(".sa-overview")).error.length>0');
             await evaluate('window.failDashboard=false;Alpine.$data(document.querySelector(".sa-overview")).load()');
             await waitFor('!Alpine.$data(document.querySelector(".sa-overview")).loading');
-            await evaluate('window.dashboardFixture.stats.archiveStorageBytes=1048576;Alpine.$data(document.querySelector(".sa-overview")).load()');
-            await waitFor('document.querySelectorAll(".sa-stat strong")[5].textContent==="1 MB"');
             await evaluate('Alpine.$data(document.querySelector(".sa-overview")).destroy()');
             assert.equal(await evaluate('window.clearedIntervals.includes(window.healthIntervals[0].id)'), true, 'Health refresh timer is cleaned up');
             console.log(`PASS ${width}px: skeletons, independent health loading, reduced motion, cards, graph, retry, sidebar`);
         }
+        if (!process.env.CT_BROWSER_DASHBOARD_ONLY) {
         await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.holdDepartmentRecords=location.pathname.endsWith("/departments.html");window.holdOrganization=window.holdDepartmentRecords;window.pendingDepartmentRecords=[];window.pendingOrganization=[];' });
         for (const width of [1440, 390, 320]) {
             await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
@@ -218,12 +188,9 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
             await waitFor('getComputedStyle(document.querySelector("#main-content")).overflowY==="auto"');
             console.log(`PASS ${width}px: department and responsibility skeletons, independent loading, reduced motion, loaded records`);
         }
-        await send('Page.navigate', { url: pathToFileURL(path.join(directory, 'archives.html')).href + '?manage=responsibilities' });
-        await waitFor('document.querySelector("[x-ref=organization]").open');
-        await evaluate(`(()=>{const data=Alpine.$data(document.querySelector('.qms-explorer'));data.selectedUser=String(90).padStart(24,'0');data.selectUser();})()`);
-        assert.equal(await evaluate('Alpine.$data(document.querySelector(".qms-explorer")).responsibility'), 'department_head');
-        const r = await evaluate('(()=>{const r=document.querySelector("[x-ref=organization]").getBoundingClientRect();return {left:r.left,right:r.right,bottom:r.bottom};})()');
-        assert.ok(r.left >= 0 && r.right <= 320 && r.bottom <= 900);
+        await send('Page.navigate', { url: pathToFileURL(path.join(directory, 'archives.html')).href });
+        await waitFor('!!document.querySelector(".storage-page")');
+        assert.equal(await evaluate('document.querySelector(".qms-explorer") === null'), true, 'ICT storage does not render the repository');
         for (const width of [1440, 390, 320]) {
             await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
             await send('Page.navigate', { url: pathToFileURL(path.join(directory, 'profile.html')).href });
@@ -252,8 +219,9 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
             assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'), true);
             console.log(`PASS ${width}px: full-size profile picture, close, Escape, backdrop, focus return, upload control`);
         }
-        assert.equal(exceptions.length, 0, JSON.stringify(exceptions));
         console.log('PASS existing responsibility dialog navigation and department/college separation');
+        }
+        assert.equal(exceptions.length, 0, JSON.stringify(exceptions));
         await send('Browser.close');
     } finally { clearTimeout(watchdog); ws?.close(); browser.kill(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

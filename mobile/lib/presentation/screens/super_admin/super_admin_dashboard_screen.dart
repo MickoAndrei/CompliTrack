@@ -1,13 +1,10 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../core/constants/app_colors.dart';
-import '../../../data/models/audit_log_model.dart';
 import '../../../data/models/super_admin_dashboard_model.dart';
-import '../../../data/repositories/audit_log_repository.dart';
 import '../../../data/repositories/super_admin_repository.dart';
 import '../../../data/repositories/system_health_repository.dart';
 import '../admin/admin_notifications_screen.dart';
@@ -23,28 +20,22 @@ class SuperAdminDashboardScreen extends StatefulWidget {
 
 class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
   final SuperAdminRepository _repository = SuperAdminRepository();
-  final AuditLogRepository _auditLogRepository = AuditLogRepository();
-  late Future<SuperAdminDashboardModel> _dashboardFuture;
-  late Future<List<AuditLogModel>> _auditLogsFuture;
+  late Future<TechnicalDashboardMetrics> _dashboardFuture;
   final _healthKey = GlobalKey<_SystemHealthCardState>();
 
   @override
   void initState() {
     super.initState();
     _dashboardFuture = _repository.getDashboardMetrics();
-    _auditLogsFuture = _auditLogRepository.getAuditLogs();
   }
 
   Future<void> _reload() async {
     final healthFuture = _healthKey.currentState?._checkHealth();
     final future = _repository.getDashboardMetrics();
-    final logsFuture = _auditLogRepository.getAuditLogs();
     setState(() {
       _dashboardFuture = future;
-      _auditLogsFuture = logsFuture;
     });
     await future;
-    await logsFuture.catchError((_) => <AuditLogModel>[]);
     await healthFuture;
   }
 
@@ -56,7 +47,7 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
         onProfileTap: () => context.go('/common/profile'),
         onNotificationTap: () => AdminNotificationsScreen.showOverlay(context),
       ),
-      body: FutureBuilder<SuperAdminDashboardModel>(
+      body: FutureBuilder<TechnicalDashboardMetrics>(
         future: _dashboardFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
@@ -98,30 +89,10 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
                           color: const Color(0xFF8B3DFF),
                           tint: const Color(0xFFF5F0FF))),
                 ]),
-                const SizedBox(height: 10),
-                Row(children: [
-                  Expanded(
-                      child: _MetricCard(
-                          value: metrics.storageUsedLabel,
-                          label: 'Storage Used',
-                          icon: Icons.storage_outlined,
-                          color: AppColors.ustpGold,
-                          tint: const Color(0xFFFFFAE9))),
-                  const SizedBox(width: 8),
-                  Expanded(
-                      child: _MetricCard(
-                          value: '${metrics.activeAudits}',
-                          label: 'Active Audits',
-                          icon: Icons.assignment_turned_in_outlined,
-                          color: const Color(0xFF00B984),
-                          tint: const Color(0xFFE9FBF4))),
-                ]),
                 const SizedBox(height: 24),
                 _GrowthCard(data: metrics.userGrowth),
-                const SizedBox(height: 22),
-                _ComplianceCard(data: metrics.deptCompliance),
                 const SizedBox(height: 20),
-                _RecentLogsCard(future: _auditLogsFuture),
+                const Text('Storage capacity and utilization: Not monitored.'),
                 const SizedBox(height: 14),
                 _SystemHealthCard(key: _healthKey),
               ],
@@ -301,311 +272,6 @@ class _GrowthCard extends StatelessWidget {
           ))),
       ]),
     );
-  }
-}
-
-class _ComplianceCard extends StatelessWidget {
-  const _ComplianceCard({required this.data});
-  final List<DepartmentComplianceData> data;
-
-  @override
-  Widget build(BuildContext context) {
-    final compact = MediaQuery.sizeOf(context).width < 340;
-    final departments = data;
-
-    return Container(
-      height: compact ? 178 : 223,
-      padding: EdgeInsets.fromLTRB(compact ? 12 : 16, compact ? 12 : 16,
-          compact ? 12 : 16, compact ? 8 : 12),
-      decoration: _cardDecoration(),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Compliance by Department (%)',
-                  style: TextStyle(
-                    fontFamily: 'Poppins',
-                    fontSize: compact ? 10.5 : 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.ustpDark,
-                  ),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1F4F8),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Text(
-                  'Read-only',
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: compact ? 8 : 10,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.ustpMuted,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const Text(
-            'Accepted audits · N/A = Not yet assessed',
-            style: TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 9,
-              color: AppColors.ustpMuted,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Expanded(
-            child: departments.isEmpty
-                ? const Center(
-                    child: Text(
-                      'No department compliance data',
-                      style: TextStyle(
-                          fontFamily: 'Inter',
-                          fontSize: 9,
-                          color: AppColors.ustpMuted),
-                    ),
-                  )
-                : _DepartmentBars(data: departments),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DepartmentBars extends StatelessWidget {
-  const _DepartmentBars({required this.data});
-  final List<DepartmentComplianceData> data;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-        builder: (context, constraints) {
-          final slotWidth =
-              data.length > 5 ? 56.0 : constraints.maxWidth / data.length;
-          final chartWidth = slotWidth * data.length;
-
-          return SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: SizedBox(
-              width: chartWidth,
-              height: constraints.maxHeight,
-              child: Stack(
-                children: [
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    top: 14,
-                    bottom: 18,
-                    child: CustomPaint(
-                      painter: const _DepartmentGridPainter(),
-                    ),
-                  ),
-                  Row(
-                    children: [
-                      for (final department in data)
-                        SizedBox(
-                          width: slotWidth,
-                          child: _DepartmentBar(department: department),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      );
-}
-
-class _DepartmentBar extends StatelessWidget {
-  const _DepartmentBar({required this.department});
-  final DepartmentComplianceData department;
-
-  @override
-  Widget build(BuildContext context) {
-    final compact = MediaQuery.sizeOf(context).width < 340;
-    final percentage = department.compliancePercentage.clamp(0, 100).toDouble();
-
-    return Column(
-      children: [
-        SizedBox(
-          height: 14,
-          child: Center(
-            child: Text(
-              department.isAssessed
-                  ? '${percentage.toStringAsFixed(percentage == percentage.roundToDouble() ? 0 : 1)}%'
-                  : 'N/A',
-              style: const TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: AppColors.ustpDark,
-              ),
-            ),
-          ),
-        ),
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final barHeight = math
-                  .max(
-                    2.0,
-                    (constraints.maxHeight - 18) * percentage / 100,
-                  )
-                  .toDouble();
-              return Align(
-                alignment: Alignment.bottomCenter,
-                child: Container(
-                  width: compact ? 22 : 28,
-                  height: department.isAssessed ? barHeight : 0,
-                  decoration: const BoxDecoration(
-                    color: AppColors.ustpGold,
-                    borderRadius:
-                        BorderRadius.vertical(top: Radius.circular(4)),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        SizedBox(
-          height: 18,
-          child: Center(
-            child: Text(
-              department.departmentCode,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 10,
-                color: AppColors.ustpMuted,
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _DepartmentGridPainter extends CustomPainter {
-  const _DepartmentGridPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = const Color(0xFFE8EDF4)
-      ..strokeWidth = 1;
-    for (var line = 0; line <= 4; line++) {
-      final y = size.height * line / 4;
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _RecentLogsCard extends StatelessWidget {
-  const _RecentLogsCard({required this.future});
-  final Future<List<AuditLogModel>> future;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 7),
-        decoration: _cardDecoration(),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Recent Audit Logs',
-              style: TextStyle(
-                  fontFamily: 'Poppins',
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.ustpDark)),
-          const SizedBox(height: 5),
-          FutureBuilder<List<AuditLogModel>>(
-            future: future,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting &&
-                  !snapshot.hasData) {
-                return const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Center(
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: AppColors.ustpNavy)));
-              }
-              if (snapshot.hasError) {
-                return const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 8),
-                    child: Text('Audit logs are unavailable.',
-                        style: TextStyle(
-                            fontFamily: 'Inter',
-                            fontSize: 9,
-                            color: AppColors.ustpMuted)));
-              }
-              final logs = (snapshot.data ?? const <AuditLogModel>[]).take(4);
-              if (logs.isEmpty) {
-                return const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 8),
-                    child: Text('No recent audit activity.',
-                        style: TextStyle(
-                            fontFamily: 'Inter',
-                            fontSize: 9,
-                            color: AppColors.ustpMuted)));
-              }
-              return Column(children: [
-                for (final log in logs)
-                  Container(
-                    padding: const EdgeInsets.symmetric(vertical: 5),
-                    decoration: const BoxDecoration(
-                        border: Border(
-                            bottom: BorderSide(color: Color(0xFFE9EEF5)))),
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(children: [
-                            Expanded(
-                                child: Text(log.userName,
-                                    style: const TextStyle(
-                                        fontFamily: 'Inter',
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 9.5,
-                                        color: AppColors.ustpDark))),
-                            Text(_timeAgo(log.createdAt),
-                                style: const TextStyle(
-                                    fontFamily: 'Inter',
-                                    fontSize: 8,
-                                    color: Color(0xFF8A9BB3)))
-                          ]),
-                          const SizedBox(height: 1),
-                          Text(log.action,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  fontFamily: 'Inter',
-                                  fontSize: 8.5,
-                                  color: AppColors.ustpMuted)),
-                        ]),
-                  ),
-              ]);
-            },
-          ),
-        ]),
-      );
-
-  String _timeAgo(DateTime date) {
-    final minutes = DateTime.now().difference(date.toLocal()).inMinutes;
-    if (minutes < 1) return 'Just now';
-    if (minutes < 60) return '$minutes min${minutes == 1 ? '' : 's'} ago';
-    final hours = minutes ~/ 60;
-    if (hours < 24) return '$hours hour${hours == 1 ? '' : 's'} ago';
-    if (hours < 48) return 'Yesterday';
-    return DateFormat('MMM d').format(date.toLocal());
   }
 }
 

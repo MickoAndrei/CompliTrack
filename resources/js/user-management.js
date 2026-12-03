@@ -6,14 +6,29 @@ const message = (error, fallback) => error.response?.data?.message || fallback;
 export function enhancedUserManagement(config) {
     if (!config.enhancedUsers) return {};
     return {
-        userForm: { _id: null, fullName: '', email: '', roleId: 3, departmentId: '', isActive: true, assignedDepartmentIds: [], archiveResponsibility: '', archiveUnitIds: [], archiveCollegeIds: [], archiveCluster: '' },
+        userForm: { _id: null, fullName: '', email: '', roleId: 3, departmentId: '', isActive: true, assignedDepartmentIds: [], archiveResponsibility: '', archiveUnitIds: [], archiveCollegeIds: [], archiveCluster: '', administrativeScopes: [], designationReference: '', issuingAuthority: '', designationEffectiveDate: '', designationExpirationDate: '' },
         summary: null, options: { departments: [], colleges: [], responsibilities: [] },
+        orgCampusFilter: '', orgCollegeFilter: '', orgFiltersInitialized: false, auditUnitSelection: '', reviewingUser: false,
         optionsLoadedAt: 0,
         userOptionsLoading: false,
         userRequestController: null,
         filters: { roleId: '', departmentId: '', responsibility: '', status: '' },
         requestNumber: 0, detailRequest: 0, details: null, detailLoading: false, detailError: '',
+        emailCheckText: '', emailCheckVersion: 0, emailCheckTimer: null,
+        scopeSearch: '', scopeTerm: '', scopeOpen: false, scopeIndex: 0, scopesChanged: false,
         formError: '', fieldErrors: {}, originalUser: null, menuTarget: null, menuTrigger: null, actionTarget: null, action: '', actionError: '',
+        scopeResults() {
+            const term = this.scopeTerm.trim().toLocaleLowerCase();
+            return this.options.departments.filter(unit => unit.active && unit.verified && unit.auditEligible && !this.userForm.administrativeScopes.some(scope => scope.level === 'unit' && scope.organizationId === unit._id) && (!term || `${unit.name} ${unit.code || ''}`.toLocaleLowerCase().includes(term))).slice(0, 20);
+        },
+        addScope(unit) {
+            if (!unit || this.userForm.administrativeScopes.some(scope => scope.level === 'unit' && scope.organizationId === unit._id)) return;
+            this.userForm.administrativeScopes.push({level: 'unit', organizationId: unit._id});
+            this.scopesChanged = true; this.scopeSearch = ''; this.scopeTerm = ''; this.scopeIndex = 0; this.scopeOpen = true;
+            this.$nextTick(() => this.$refs.scopeSearch?.focus());
+        },
+        removeScope(index) { this.userForm.administrativeScopes.splice(index, 1); this.scopesChanged = true; },
+        scopeLabel(scope) { return this.options.departments.find(unit => scope.level === 'unit' && unit._id === scope.organizationId)?.name || `${scope.level}: ${scope.organizationId}`; },
         collegeResponsibility() { return ['college_dean', 'college_secretary', 'cluster_administrator'].includes(this.userForm.archiveResponsibility); },
         clusterPosition() { return this.userForm.archiveResponsibility === 'cluster_administrator'; },
         changeCluster() {
@@ -21,6 +36,8 @@ export function enhancedUserManagement(config) {
             if (!this.originalUser?.isAuditTeamLeader && Number(this.userForm.roleId) !== 2) this.userForm.departmentId = '';
         },
         responsibilityName(value) { return ({ department_head: 'Department Head', college_dean: 'College Dean', college_secretary: 'College Secretary', cluster_administrator: 'Cluster Administrator', faculty_staff: 'Faculty / Staff' })[value] || 'Not assigned'; },
+        filteredUnits(units) { return units.filter(unit => (!this.orgCampusFilter || unit.campusId === this.orgCampusFilter) && (!this.orgCollegeFilter || unit.collegeId === this.orgCollegeFilter)); },
+        resetOrganizationFilters() { this.orgCampusFilter = ''; this.orgCollegeFilter = ''; },
         headUnits() { return this.options.departments.filter(unit => unit.authorizedCet || this.originalUser?.archiveUnitIds?.includes(unit._id)); },
         assignmentNames(row) { return row.clusterName || [...(row.organizationalColleges || []), ...(row.organizationalUnits || [])].join(', ') || row.departmentName || 'Not assigned'; },
         availableUnits() {
@@ -61,22 +78,57 @@ export function enhancedUserManagement(config) {
             try {
                 const { data } = await axios.get(`${endpoint}/options`);
                 this.options = data.options; this.optionsLoadedAt = Date.now();
+                if (!this.orgFiltersInitialized && this.originalUser?.departmentId) {
+                    const home = this.options.departments.find(unit => unit._id === this.originalUser.departmentId);
+                    if (home) { this.orgCampusFilter = home.campusId || ''; this.orgCollegeFilter = home.collegeId || ''; }
+                    this.orgFiltersInitialized = true;
+                }
             } catch (error) {
                 this.formError = message(error, 'Organization options could not be refreshed. Please retry.');
             } finally {
                 this.userOptionsLoading = false;
             }
         },
+        emailChanged() {
+            clearTimeout(this.emailCheckTimer);
+            this.emailCheckVersion++;
+            this.emailCheckText = '';
+        },
+        checkEmail() {
+            clearTimeout(this.emailCheckTimer);
+            const version = ++this.emailCheckVersion;
+            this.emailCheckText = '';
+            if (this.userForm._id) return;
+            const email = this.userForm.email.trim();
+            if (!email) return;
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                this.emailCheckText = 'Invalid email format';
+                return;
+            }
+            this.emailCheckText = 'Checking email...';
+            this.emailCheckTimer = setTimeout(async () => {
+                try {
+                    await axios.post(`${endpoint}/check-email`, { email }, { timeout: 10000 });
+                    if (version === this.emailCheckVersion) this.emailCheckText = 'Email is available for registration.';
+                } catch (error) {
+                    if (version !== this.emailCheckVersion) return;
+                    this.emailCheckText = error.response?.data?.code === 'EMAIL_ALREADY_REGISTERED' ? 'Email already registered' :
+                        error.response?.data?.code === 'EMAIL_INVALID_FORMAT' ? 'Invalid email format' : 'Unable to verify email. Please try again.';
+                }
+            }, 500);
+        },
         startUserCreate() { this.openUserEditor(); },
         startUserEdit(row) { this.openUserEditor(row); },
         openUserEditor(row = null) {
             this.refreshUserOptions();
             this.closeUserMenu(); this.originalUser = row ? structuredClone(Alpine.raw(row)) : null;
-            this.formError = ''; this.fieldErrors = {};
+            this.formError = ''; this.fieldErrors = {}; this.reviewingUser = false; this.resetOrganizationFilters(); this.orgFiltersInitialized = false; this.auditUnitSelection = ''; this.scopesChanged = false; this.scopeSearch = ''; this.scopeTerm = ''; this.scopeOpen = false;
+            clearTimeout(this.emailCheckTimer); this.emailCheckVersion++; this.emailCheckText = '';
             this.userForm = { _id: row?._id || null, fullName: row?.fullName || '', email: row?.email || '', roleId: Number(row?.roleId ?? 3),
                 departmentId: row?.departmentId || '', isActive: row?.isActive ?? true,
                 assignedDepartmentIds: [...(row?.assignedDepartmentIds || [])], archiveResponsibility: row?.archiveResponsibility || '',
-                archiveUnitIds: [...(row?.archiveUnitIds || [])], archiveCollegeIds: [...(row?.archiveCollegeIds || [])], archiveCluster: row?.archiveCluster || '' };
+                archiveUnitIds: [...(row?.archiveUnitIds || [])], archiveCollegeIds: [...(row?.archiveCollegeIds || [])], archiveCluster: row?.archiveCluster || '',
+                administrativeScopes: structuredClone(this.originalUser?.administrativeScopes || []), designationReference: row?.designationReference || '', issuingAuthority: row?.issuingAuthority || '', designationEffectiveDate: row?.designationEffectiveDate || '', designationExpirationDate: row?.designationExpirationDate || '' };
             this.$refs.userEditor.showModal();
         },
         changeResponsibility() {
@@ -86,27 +138,40 @@ export function enhancedUserManagement(config) {
         changePrimaryRole() {
             if (this.userForm.roleId !== 2) this.userForm.assignedDepartmentIds = [];
         },
+        keepUserFieldVisible(event) {
+            const target = event.target;
+            if (!target.matches('input, select, textarea')) return;
+            window.setTimeout(() => {
+                if (document.activeElement === target && this.$refs.userEditor?.open) {
+                    target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                }
+            }, 350);
+        },
+        reviewUser() { this.formError = ''; this.reviewingUser = true; this.$nextTick(() => this.$refs.userReview?.focus()); },
         async saveUser() {
             if (this.saving) return;
             this.saving = true; this.formError = ''; this.fieldErrors = {};
             try {
                 const { _id, ...payload } = structuredClone(Alpine.raw(this.userForm));
+                delete payload.isActive; delete payload.designationReference; delete payload.issuingAuthority;
                 payload.departmentId ||= null; payload.archiveResponsibility ||= null; payload.archiveCluster ||= null;
+                payload.designationEffectiveDate ||= null; payload.designationExpirationDate ||= null;
+                if (Number(payload.roleId) !== 1 || (this.originalUser && !this.scopesChanged)) delete payload.administrativeScopes;
                 if (['department_head'].includes(payload.archiveResponsibility) && !payload.departmentId) payload.departmentId = payload.archiveUnitIds[0] || null;
                 if (this.originalUser) {
                     // Send only changed values so existing credentials and legacy relationships keep their BSON representation.
                     for (const key of Object.keys(payload)) {
-                        const original = this.originalUser[key] ?? (Array.isArray(payload[key]) ? [] : ['archiveResponsibility', 'departmentId', 'archiveCluster'].includes(key) ? null : '');
+                        const original = this.originalUser[key] ?? (Array.isArray(payload[key]) ? [] : ['archiveResponsibility', 'departmentId', 'archiveCluster', 'designationEffectiveDate', 'designationExpirationDate'].includes(key) ? null : '');
                         if (JSON.stringify(payload[key]) === JSON.stringify(original)) delete payload[key];
                     }
                 }
                 const response = _id ? await axios.patch(`${endpoint}/${encodeURIComponent(_id)}`, payload)
                     : await axios.post(endpoint, payload);
                 this.$refs.userEditor.close();
-                this.showSuccessPopup(_id ? 'User updated.' : response.data.message || 'User created. An account setup link has been sent.');
+                this.showSuccessPopup(_id ? 'User updated.' : response.data.message, response.data.setupEmailSent === false ? 'error' : 'success');
                 await this.load(_id ? this.page : 1, { refreshOptions: true });
             } catch (error) {
-                this.formError = message(error, 'The user could not be saved.'); this.fieldErrors = error.response?.data?.errors || {};
+                this.reviewingUser = false; this.formError = message(error, 'The user could not be saved.'); this.fieldErrors = error.response?.data?.errors || {};
                 this.$nextTick(() => this.$refs.userEditor.querySelector('[role="alert"]')?.focus());
             } finally { this.saving = false; }
         },

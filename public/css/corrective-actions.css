@@ -12,3 +12,4 @@
 .car-page .car-metric-icon[data-tone="awaitingVerification"]{color:#7c3aed;background:#f5f3ff}
 .car-page .car-metric-icon[data-tone="closed"]{color:#15803d;background:#f0fdf4}
 .car-page .car-metric-icon svg{width:20px;height:20px;color:inherit}
+.car-verification-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:14px}.car-status[data-status=closure_recommended],.car-status[data-status=atl_endorsed]{background:#f3e8ff;color:#6b21a8}.car-status[data-status=officially_closed]{background:#dcfce7;color:#166534}.car-status[data-status=proposed]{background:#f1f5f9;color:#475569}@media(max-width:600px){.car-verification-grid{grid-template-columns:1fr}.car-verification-actions .car-primary{width:100%;min-height:44px}}

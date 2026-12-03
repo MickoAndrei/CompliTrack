@@ -135,8 +135,7 @@ body[data-portal-role="0"] .um-dialog:is([x-ref="userEditor"],[x-ref="userDetail
 .um-activity li { padding:12px 0; border-top:1px solid #edf2f7; font-size:12px; }
 .um-activity span,.um-activity time { display:block; color:#64748b; margin-top:4px; }
 .um-dialog[x-ref="userDetails"] .um-details-content h3 { color:#00205b; font-size:16px; font-weight:800; }
-.um-dialog[x-ref="userDetails"] .um-details-content > section > :not(h3),
-.um-dialog[x-ref="userEditor"] .um-dialog-body > fieldset > :not(legend) { margin-inline-start:20px; }
+
 .um-dialog[x-ref="userDetails"] .um-detail-grid dt { color:#475569; font-weight:600; }
 .um-dialog[x-ref="userDetails"] .um-detail-grid dd { color:#0f172a; font-size:14px; font-weight:600; line-height:1.6; }
 .um-dialog[x-ref="userDetails"] .um-details-content p { color:#334155; font-size:14px; line-height:1.7; }
@@ -154,4 +153,44 @@ body[data-portal-role="0"] .um-dialog:is([x-ref="userEditor"],[x-ref="userDetail
     .um-table td:first-child { display:block; } .um-table td:first-child:before { display:none; } .um-table td > small { grid-column:2; }
     .um-table strong { min-width:0; } .um-menu-trigger { justify-self:start; } .um-fields,.um-detail-grid,.um-check-grid { grid-template-columns:minmax(0,1fr); }
     .um-dialog > header,.um-dialog form > header,.um-dialog-body,.um-dialog footer { padding:18px; } .um-dialog h2 { font-size:20px; }
+}
+
+.um-required, .um-field-error { color: #b91c1c; }
+.um-field-error { display: block; }
+#um-scope-results { max-height: 14rem; overflow-y: auto; border: 1px solid #9ca3af; background: var(--surface, #fff); }
+#um-scope-results button { display: block; width: 100%; min-height: 44px; text-align: left; padding: .5rem .75rem; }
+#um-scope-results button[aria-selected="true"] { outline: 2px solid #1d4ed8; outline-offset: -2px; }
+
+.um-org-picker { position:relative; min-width:0; }
+.um-org-results { position:absolute; z-index:10; width:100%; max-height:14rem; overflow:auto; background:#fff; border:1px solid #94a3b8; border-radius:6px; }
+.um-org-results button { display:block; width:100%; min-height:44px; text-align:left; padding:.5rem .75rem; }
+.um-org-results button[aria-selected="true"] { outline:2px solid #1d4ed8; outline-offset:-2px; }
+.um-info { display:inline-flex; align-self:flex-start; min-width:32px; min-height:32px; align-items:center; justify-content:center; color:#00205b; }
+
+.um-dialog[x-ref="userEditor"] .um-label-row { display:inline-flex; align-items:center; gap:4px; }
+.um-dialog[x-ref="userEditor"] .um-info { display:inline-flex; flex:none; align-items:center; justify-content:center; min-width:24px; min-height:24px; padding:0; }
+.um-dialog[x-ref="userEditor"] .um-search-control { position:relative; display:block; }
+.um-dialog[x-ref="userEditor"] .um-search-control input { width:100%; padding-left:36px; min-height:44px; }
+.um-dialog[x-ref="userEditor"] .um-search-icon { position:absolute; left:12px; top:50%; transform:translateY(-50%); pointer-events:none; }
+.um-dialog[x-ref="userEditor"] .um-fields input:not([type="checkbox"]), .um-dialog[x-ref="userEditor"] .um-fields select { min-height:44px; }
+.um-dialog[x-ref="userEditor"] .um-required { white-space:nowrap; }
+
+/* Shared, compact dialogs: keep focus visible and controls touch-friendly. */
+.um-dialog:is([x-ref="userEditor"],[x-ref="userDetails"]) .um-close { min-width:44px; min-height:44px; }
+.um-dialog[x-ref="userEditor"] .um-search-icon { width:18px; height:18px; color:#475569; }
+.um-dialog:is([x-ref="userEditor"],[x-ref="userDetails"]) :is(input,select,textarea):focus-visible { outline:2px solid #1d4ed8; outline-offset:1px; box-shadow:none; }
+.um-dialog:is([x-ref="userEditor"],[x-ref="userDetails"]) :is(button,a):focus-visible { outline:2px solid #1d4ed8; outline-offset:2px; }
+.um-dialog[x-ref="userEditor"] .um-selected-unit button { min-width:44px; min-height:44px; }
+@media (max-width:600px) {
+    .um-dialog:is([x-ref="userEditor"],[x-ref="userDetails"]) { width:calc(100% - 16px); max-height:calc(100dvh - 16px); margin:8px auto; border-radius:12px; }
+    .um-dialog[x-ref="userEditor"] > form { max-height:calc(100dvh - 16px); }
+    .um-dialog:is([x-ref="userEditor"],[x-ref="userDetails"]) :is(header,footer) { padding:10px 16px; }
+    .um-dialog:is([x-ref="userEditor"],[x-ref="userDetails"]) h2 { font-size:18px; margin:2px 0; }
+    .um-dialog:is([x-ref="userEditor"],[x-ref="userDetails"]) .um-dialog-body { padding:16px; gap:16px; }
+    .um-dialog:is([x-ref="userEditor"],[x-ref="userDetails"]) :is(label,p,dt,dd,li) { font-size:14px; }
+    .um-dialog[x-ref="userEditor"] :is(input:not([type="checkbox"]),select,textarea) { font-size:16px; min-height:44px; }
+    .um-dialog[x-ref="userEditor"] :is(fieldset,.um-details-content section) { padding-bottom:16px; }
+    .um-dialog[x-ref="userEditor"] .um-audit-assignment { padding:12px; margin-top:14px; }
+    .um-dialog:is([x-ref="userEditor"],[x-ref="userDetails"]) :is(.um-fields,.um-detail-grid,.um-details-content) { gap:14px; }
+    .um-dialog:is([x-ref="userEditor"],[x-ref="userDetails"]) :is(.um-primary,.um-secondary) { min-height:44px; }
 }

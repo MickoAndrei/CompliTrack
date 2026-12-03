@@ -1,4 +1,4 @@
-param([string]$Domain = 'undercook-ecosystem-detract.ngrok-free.dev', [switch]$EnableOpcache = $true)
+param([string]$Domain = 'undercook-ecosystem-detract.ngrok-free.dev', [switch]$EnableOpcache = $true, [switch]$SkipFrontendBuild)
 $ErrorActionPreference = 'Stop'
 if ($Domain -notmatch '^[a-z0-9-]+\.(ngrok-free\.dev|ngrok\.app)$') { throw 'Use the hostname assigned to your ngrok account.' }
 $repoRoot = $PSScriptRoot
@@ -15,8 +15,12 @@ foreach ($entry in @{ APP_URL="https://$Domain"; APP_DEBUG='false' }.GetEnumerat
 [IO.File]::WriteAllText($envPath, $envText)
 Push-Location $repoRoot
 try {
-    & npm.cmd run build
-    if ($LASTEXITCODE -ne 0) { throw 'Could not build the frontend assets for ngrok.' }
+    if (-not $SkipFrontendBuild) {
+        & npm.cmd run build
+        if ($LASTEXITCODE -ne 0) { throw 'Could not build the frontend assets for ngrok.' }
+    } elseif (-not (Test-Path -LiteralPath (Join-Path $repoRoot 'public/build/manifest.json'))) {
+        throw 'Frontend build is missing. Run start-complitrack.ps1 -RebuildFrontend.'
+    }
     & php artisan config:clear
     if ($LASTEXITCODE -ne 0) { throw 'Could not clear Laravel configuration.' }
     if (-not (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue)) {
@@ -38,8 +42,44 @@ try {
             $env:COMPLITRACK_REALTIME_UPSTREAM = $savedRealtimeUpstream
         }
     }
-    if (Get-Process ngrok -ErrorAction SilentlyContinue) { throw 'An ngrok agent is already running. Check its endpoint before starting a second agent.' }
-    $agent = Start-Process -FilePath (Get-Command ngrok).Source -ArgumentList @('http','8080',"--url=https://$Domain",'--inspect=false','--log=stdout','--log-format=json') -WorkingDirectory $repoRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $privateDir 'agent.log') -RedirectStandardError (Join-Path $privateDir 'agent.err.log')
+    if (Get-Process ngrok -ErrorAction SilentlyContinue) {
+        try {
+            $existing = Invoke-RestMethod -Uri 'http://127.0.0.1:4040/api/tunnels' -TimeoutSec 2
+            if (@($existing.tunnels | Where-Object { $_.public_url -eq "https://$Domain" }).Count -gt 0) {
+                Write-Output "ngrok is already running for https://$Domain."
+                return
+            }
+        } catch { }
+        throw 'An ngrok agent is already running with a different or unavailable endpoint. Check it before starting another agent.'
+    }
+    $agent = Start-Process -FilePath (Get-Command ngrok).Source -ArgumentList @('http','8080',"--domain=$Domain",'--inspect=false','--log=stdout','--log-format=json') -WorkingDirectory $repoRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $privateDir 'agent.log') -RedirectStandardError (Join-Path $privateDir 'agent.err.log')
     $agent.Id | Set-Content -LiteralPath (Join-Path $privateDir 'agent.pid')
+    # A started process may exit immediately (for example, on invalid flags or authentication failure).
+    # Confirm the expected public endpoint is registered before reporting success.
+    $ready = $false
+    $deadline = (Get-Date).AddSeconds(30)
+    do {
+        Start-Sleep -Milliseconds 500
+        $agent.Refresh()
+        if ($agent.HasExited) {
+            $errorLog = Join-Path $privateDir 'agent.err.log'
+            $agentError = if (Test-Path -LiteralPath $errorLog) { Get-Content -LiteralPath $errorLog -Raw -ErrorAction SilentlyContinue } else { '' }
+            Remove-Item -LiteralPath (Join-Path $privateDir 'agent.pid') -Force -ErrorAction SilentlyContinue
+            if ($agentError -match 'ERR_NGROK_334') {
+                throw "ngrok cannot start https://$Domain because that endpoint is already online (ERR_NGROK_334). Stop the other agent using this domain, including on other computers, and retry."
+            }
+            throw "ngrok exited before the tunnel became ready. Check $privateDir\agent.err.log and agent.log."
+        }
+        try {
+            $tunnels = Invoke-RestMethod -Uri 'http://127.0.0.1:4040/api/tunnels' -TimeoutSec 2
+            $ready = @($tunnels.tunnels | Where-Object { $_.public_url -eq "https://$Domain" }).Count -gt 0
+        } catch {
+            # The agent may still be starting its local API.
+        }
+    } while (-not $ready -and (Get-Date) -lt $deadline)
+    if (-not $ready) {
+        Stop-Process -Id $agent.Id -ErrorAction SilentlyContinue
+        throw "ngrok did not register https://$Domain within 30 seconds. Check $privateDir\agent.err.log and agent.log."
+    }
     Write-Output "ngrok started for https://$Domain (PID $($agent.Id)). Request inspection is disabled."
 } finally { Pop-Location }

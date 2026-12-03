@@ -2,8 +2,9 @@
 
 namespace App\Services;
 
-use App\Models\{Audit, AuditLog, College, Department, Role, User};
+use App\Models\{AuditLog, Campus, College, Department, Role, User};
 use App\Support\MongoId;
+use App\Support\AuditLogFields;
 
 class UserManagementPresenter
 {
@@ -25,46 +26,58 @@ class UserManagementPresenter
     {
         $auditableIds = app(AuditAssignment::class)->units()->map(fn ($unit) => (string) $unit->getKey())->all();
         return [
-            'departments' => Department::orderBy('departmentName')->get(['departmentName', 'departmentCode', 'collegeName', 'unitType', 'collegeId', 'ownershipVerified', 'isActive'])
+            'departments' => Department::orderBy('departmentName')->get(['departmentName', 'departmentCode', 'collegeName', 'unitType', 'collegeId', 'campusId', 'ownershipVerified', 'isActive'])
                 ->map(fn ($unit) => ['_id' => (string) $unit->getKey(), 'name' => $unit->departmentName, 'code' => $unit->departmentCode,
-                    'unitType' => $unit->unitType, 'collegeId' => (string) $unit->collegeId, 'verified' => (bool) $unit->ownershipVerified, 'active' => (bool) $unit->isActive,
+                    'unitType' => $unit->unitType, 'collegeId' => (string) $unit->collegeId, 'campusId' => (string) $unit->campusId, 'verified' => (bool) $unit->ownershipVerified, 'active' => (bool) $unit->isActive,
                     'auditEligible' => in_array((string) $unit->getKey(), $auditableIds, true),
                     'authorizedCet' => $unit->unitType === 'academic_department' && $unit->ownershipVerified && $unit->isActive
-                        && $unit->collegeName === 'CET'])->values()->all(),
-            'colleges' => College::where('isActive', true)->where('collegeCode', 'CET')->get()->map(fn ($college) => [
-                '_id' => (string) $college->getKey(), 'name' => $college->collegeName, 'code' => $college->collegeCode])->all(),
+                        && in_array((string) $unit->getKey(), $auditableIds, true)])->values()->all(),
+            'campuses' => Campus::where('isActive', true)->orderBy('campusName')->get()->map(fn ($campus) => ['_id' => (string) $campus->getKey(), 'name' => $campus->campusName])->all(),
+            'colleges' => app(OrganizationScope::class)->colleges()->get()->map(fn ($college) => [
+                '_id' => (string) $college->getKey(), 'name' => $college->collegeName, 'code' => $college->collegeCode, 'campusId' => (string) $college->campusId])->all(),
             'responsibilities' => config('qms.responsibilities'),
             'clusters' => collect(config('qms.clusters'))->map(fn ($name, $id) => ['id' => $id, 'name' => $name])->values()->all(),
         ];
     }
 
+    /** Restrict account activity before fetching records, including legacy records. */
+    public function technicalAccountActivityQuery(array $values)
+    {
+        return AuditLog::query()->whereRaw(AuditLogFields::technicalFilter())
+            ->whereIn('entityType', ['user', 'authentication'])
+            ->where(fn ($q) => $q->whereIn('userId', $values)
+                ->orWhere(fn ($q) => $q->where('entityType', 'user')->whereIn('entityId', $values)));
+    }
+
     public function details(User $user): array
     {
-        $access = app(QmsArchiveAccess::class);
         $id = MongoId::parse((string) $user->getKey());
         $values = [$id, (string) $id];
-        $query = Audit::query();
         $role = (int) $user->roleId;
-        $assigned = app(RoleScopeService::class)->assignedDepartmentIds($user);
-        $auditIds = $role === 2 ? (clone $query)->whereIn('auditorId', $values)->whereIn('departmentId', $assigned)->get(['auditCode']) : collect();
-        $activity = AuditLog::where(fn ($q) => $q->whereIn('userId', $values)->orWhere(fn ($q) => $q->where('entityType', 'user')->whereIn('entityId', $values)))
+        $administrativeUnits = $role === 1 ? app(OrganizationScope::class)->administrativeIds($user) : [];
+        $preparation = [
+            'activeAccount' => (bool) $user->isActive,
+            'adminRole' => $role === 1,
+            'resolvedUnitCount' => count($administrativeUnits),
+            'currentPolicyAllows' => app(AuditPlanPermissions::class)->canPrepare($user, $administrativeUnits),
+            'scopeStatus' => app(AuditPlanPermissions::class)->preparationScopeStatus($user, $administrativeUnits),
+            'designationVerification' => 'not implemented',
+            'workingDocument' => 'not checked',
+        ];
+        $activity = $this->technicalAccountActivityQuery($values)
             ->orderBy('createdAt', 'desc')->limit(20)->get(['action', 'userName', 'createdAt']);
         return [
+            'auditPlanPreparation' => $preparation,
             'scope' => [
                 'primaryRole' => ['Super Admin', 'Admin / Audit Team Leader', 'Auditor', 'Auditee'][$role],
                 'rolePermissions' => Role::where('roleId', $role)->first()?->permissions ?? [],
                 'policy' => match ($role) {
                     0 => 'System administration and user management. Super Admin cannot perform auditor checklist actions.',
-                    1 => 'CET account and department management; review only audits assigned to this Admin as Audit Team Leader.',
+                    1 => 'Assigned organizational account and unit management; review only audits assigned to this Admin as Audit Team Leader.',
                     2 => 'Only explicitly assigned audits and their permitted evidence. Department membership alone grants no access to unassigned audits.',
                     3 => 'Own compliance records, addressed evidence requests, and archives permitted by explicit organizational scope and document visibility.',
                 },
                 'active' => (bool) $user->isActive,
-                'archiveUnits' => $access->organizationalUnits($user, true)->get(['departmentName'])->map(fn ($unit) => $unit->departmentName)->values(),
-                'accessibleArchiveCount' => $access->documents($user)->count(),
-                'assignedAudits' => $auditIds->map(fn ($audit) => ['id' => (string) $audit->getKey(), 'reference' => $audit->auditCode])->values(),
-                'reviewAuditCount' => $role === 1 ? (clone $query)->whereIn('reviewerId', $values)
-                    ->whereIn('departmentId', app(RoleScopeService::class)->departments($user)->get(['_id'])->pluck('_id')->all())->count() : 0,
             ],
             'activity' => $activity->map(fn ($entry) => ['action' => $entry->action, 'actor' => $entry->userName, 'at' => $entry->createdAt])->values(),
         ];

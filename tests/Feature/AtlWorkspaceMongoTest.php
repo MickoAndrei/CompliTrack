@@ -4,11 +4,13 @@ namespace Tests\Feature;
 
 use App\Models\{ArchiveDocument, Audit, ComplianceCheck, Department, User};
 use Illuminate\Support\Facades\{DB, File};
+use Illuminate\Support\Str;
 use MongoDB\BSON\ObjectId;
 use Tests\TestCase;
 
 class AtlWorkspaceMongoTest extends TestCase
 {
+    use \Tests\Support\ConfiguresPilotRegistry;
     private ?string $databaseName = null;
     private ?string $directory = null;
     private $units;
@@ -30,6 +32,7 @@ class AtlWorkspaceMongoTest extends TestCase
             'departmentCode' => $code, 'departmentName' => $name, 'collegeName' => 'CET', 'unitType' => 'academic_department',
             'ownershipVerified' => true, 'isActive' => true,
         ]))->values();
+        $this->configurePilotRegistry($this->units);
         $this->admin = $this->account(1);
         $this->auditor = $this->account(2);
         $this->auditee = $this->account(3);
@@ -51,8 +54,9 @@ class AtlWorkspaceMongoTest extends TestCase
 
     private function account(int $role): User
     {
+        $home = $role === 2 ? $this->units->get(1, $this->units->first()) : $this->units->first();
         return User::create(['fullName' => 'ATL test '.$role, 'roleId' => $role, 'isActive' => true,
-            'departmentId' => $this->units->first()->getKey(), 'assignedDepartmentIds' => [$this->units->first()->getKey()]]);
+            'departmentId' => $home->getKey(), 'assignedDepartmentIds' => [$this->units->first()->getKey()]]);
     }
 
     private function items(array $results = ['C', 'N', 'O']): array
@@ -64,10 +68,16 @@ class AtlWorkspaceMongoTest extends TestCase
 
     private function audit(string $status = 'submitted', array $extra = []): Audit
     {
+        $items = $extra['items'] ?? $this->items();
+        $submissionId = (string) Str::uuid();
+        $submission = ['id' => $submissionId, 'number' => 1, 'hash' => hash('sha256', json_encode($items)),
+            'submittedBy' => (string) $this->auditor->getKey(), 'submittedAt' => now()->utc()->toIso8601String(),
+            'auditVersion' => 1, 'items' => $items, 'evidenceRequests' => [], 'interviews' => [], 'referenceRevisions' => []];
         return Audit::create($extra + ['auditCode' => 'ATL-'.bin2hex(random_bytes(3)), 'title' => 'Assigned audit', 'scope' => 'Process scope',
             'criteria' => 'ISO criterion', 'departmentId' => $this->units->first()->getKey(), 'departmentName' => $this->units->first()->departmentName,
             'auditorId' => $this->auditor->getKey(), 'reviewerId' => $this->admin->getKey(), 'version' => 1,
-            'status' => $status, 'schedule' => '2026-11-10', 'items' => $this->items(),
+            'status' => $status, 'schedule' => '2026-11-10', 'items' => $items,
+            'resultSubmissions' => [$submission], 'currentSubmissionId' => $submissionId, 'submittedResultHash' => $submission['hash'],
             'history' => [['action' => 'submit', 'at' => now()->toIso8601String(), 'actor' => (string) $this->auditor->getKey(), 'previousItems' => [], 'previousStatus' => 'ready']]]);
     }
 

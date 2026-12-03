@@ -19,15 +19,15 @@ class UserOrganization
         if (count($units) !== count($unitIds) || count($colleges) !== count($collegeIds)) {
             $fail('archiveUnitIds', 'Organizational assignments must contain unique valid IDs.');
         }
-        if (Department::whereIn('_id', $units)->where('ownershipVerified', true)->where('isActive', true)
+        if (app(OrganizationScope::class)->units()->whereIn('_id', $units)
             ->where('unitType', '!=', 'legacy_unclassified')->count() !== count($units)) {
             $fail('archiveUnitIds', 'Select active, verified departments or offices.');
         }
-        if (College::whereIn('_id', $colleges)->where('isActive', true)->where('collegeCode', 'CET')->count() !== count($colleges)) {
-            $fail('archiveCollegeIds', 'Select an active CET college.');
+        if (app(OrganizationScope::class)->colleges()->whereIn('_id', $colleges)->count() !== count($colleges)) {
+            $fail('archiveCollegeIds', 'Select an enabled college or administrative office.');
         }
         if ($responsibility === 'cluster_administrator' && !array_key_exists($cluster ?? '', config('qms.clusters'))) {
-            $fail('archiveCluster', 'Select Cluster A (Claveria Group) or Cluster B (Cagayan de Oro/Main Group).');
+            $fail('archiveCluster', 'Select a configured cluster.');
         }
         if ($responsibility !== 'cluster_administrator' && $cluster !== null) {
             $fail('archiveCluster', 'A cluster can only be assigned to a Cluster Administrator.');
@@ -40,9 +40,9 @@ class UserOrganization
             $fail('archiveCollegeIds', 'College positions require one college and no department assignment.');
         }
         if (in_array($responsibility, ['department_head'], true)) {
-            $unit = count($units) === 1 ? Department::whereIn('_id', $units)->where('unitType', 'academic_department')->where('collegeName', 'CET')->first() : null;
+            $unit = count($units) === 1 ? app(OrganizationScope::class)->units()->whereIn('_id', $units)->first() : null;
             if (!$unit) {
-                $fail('archiveUnitIds', 'Select one active, verified CET academic department for this position.');
+                $fail('archiveUnitIds', 'Select one active, verified organizational unit for this position.');
             }
         }
         if ($responsibility === null && ($units !== [] || $colleges !== [])) {

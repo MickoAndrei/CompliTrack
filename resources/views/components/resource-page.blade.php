@@ -18,6 +18,21 @@
     'enhancedUsers' => false,
     'showHeading' => true,
 ])
+@php
+    $organizationCatalog = [];
+    if ($endpoint === 'departments') {
+        $scope = app(\App\Services\OrganizationScope::class);
+        if ((int) auth()->user()->roleId === 0) { $colleges = \App\Models\College::where('isActive', true)->get(); }
+        else {
+            $administrativeIds = $scope->administrativeIds(auth()->user());
+            $colleges = $administrativeIds === [] ? collect() : $scope->colleges()->whereIn('_id', $scope->values($scope->units()->whereIn('_id', $administrativeIds)->pluck('collegeId')->all()))->get();
+        }
+        foreach ($colleges as $college) {
+            $campus = app(\App\Services\QmsCampusReferences::class)->officialName($college->campusName);
+            if ($campus) { $organizationCatalog[$campus][$college->collegeCode] = $college->collegeName; }
+        }
+    }
+@endphp
 @php($roleId = (int) auth()->user()->roleId)
 @php($adminDirectory = $roleId === 1 && in_array($endpoint, ['users', 'departments'], true))
 @php($superAdminDepartments = $roleId === 0 && $endpoint === 'departments')
@@ -25,7 +40,7 @@
 @php($visualRole = $roleId === 3 ? 2 : $roleId)
 @php($searchLabel = match ($title) { 'User Management' => 'User', 'Archive Repository' => 'Archive', 'Audit Logs' => 'Audit Logs', default => strtolower($title) })
 @php($panelClass = match ($visualRole) { 0, 2 => 'app-view-panel active', 3 => 'view-panel active', default => '' })
-<section class="{{ $panelClass }} {{ $directoryPage ? 'attention-page directory-page' : '' }} {{ $endpoint === 'logs' ? 'audit-logs-page' : '' }} {{ $roleId === 1 ? 'admin-resource-page' : '' }}" x-data="resourcePage({ endpoint: @js($endpoint), directoryPage: @js($directoryPage), enhancedUsers: @js($enhancedUsers), columns: @js($columns), perPage: {{ (int) $perPage }}, detailBase: @js($detailBase), allowStatusUpdates: {{ $allowStatusUpdates ? 'true' : 'false' }}, allowArchiveActions: {{ $allowArchiveActions ? 'true' : 'false' }}, allowNotificationActions: {{ $allowNotificationActions ? 'true' : 'false' }}, allowUserCreate: {{ $allowUserCreate ? 'true' : 'false' }}, allowUserActions: {{ $allowUserActions ? 'true' : 'false' }}, actorRoleId: {{ $actorRoleId === null ? 'null' : (int) $actorRoleId }}, departmentColleges: @js($endpoint === 'departments' ? config('qms.campusColleges') : []), allowDepartmentCreate: {{ $allowDepartmentCreate ? 'true' : 'false' }}, allowDepartmentActions: {{ $allowDepartmentActions ? 'true' : 'false' }}, allowBroadcast: {{ $allowBroadcast ? 'true' : 'false' }} })" x-init="load()">
+<section class="{{ $panelClass }} {{ $directoryPage ? 'attention-page directory-page' : '' }} {{ $endpoint === 'logs' ? 'audit-logs-page' : '' }} {{ $roleId === 1 ? 'admin-resource-page' : '' }}" x-data="resourcePage({ endpoint: @js($endpoint), directoryPage: @js($directoryPage), enhancedUsers: @js($enhancedUsers), columns: @js($columns), perPage: {{ (int) $perPage }}, detailBase: @js($detailBase), allowStatusUpdates: {{ $allowStatusUpdates ? 'true' : 'false' }}, allowArchiveActions: {{ $allowArchiveActions ? 'true' : 'false' }}, allowNotificationActions: {{ $allowNotificationActions ? 'true' : 'false' }}, allowUserCreate: {{ $allowUserCreate ? 'true' : 'false' }}, allowUserActions: {{ $allowUserActions ? 'true' : 'false' }}, actorRoleId: {{ $actorRoleId === null ? 'null' : (int) $actorRoleId }}, departmentColleges: @js($endpoint === 'departments' ? $organizationCatalog : []), allowDepartmentCreate: {{ $allowDepartmentCreate ? 'true' : 'false' }}, allowDepartmentActions: {{ $allowDepartmentActions ? 'true' : 'false' }}, allowBroadcast: {{ $allowBroadcast ? 'true' : 'false' }} })" x-init="load()">
     @if($roleId === 1 && $showHeading && !$directoryPage)<header class="admin-resource-heading"><h2>{{ $title }}</h2><p>{{ $description }}</p></header>@endif
     @if ($enhancedUsers)
         @include('super-admin.partials.user-management')
@@ -58,7 +73,7 @@
             @endif
             @if($endpoint === 'departments')
             @if($roleId === 0)
-            <label><span>Campus</span><select x-model="departmentFilters.campusName" @change="load(1)" aria-label="Filter departments by campus"><option value="">All campuses</option>@foreach(config('qms.campuses') as $campus)<option value="{{ $campus }}">{{ $campus }}</option>@endforeach</select></label>
+            <label><span>Campus</span><select x-model="departmentFilters.campusName" @change="load(1)" aria-label="Filter departments by campus"><option value="">All campuses</option>@foreach(array_keys($organizationCatalog) as $campus)<option value="{{ $campus }}">{{ $campus }}</option>@endforeach</select></label>
             <label><span>Status</span><select x-model="departmentFilters.status" @change="load(1)" aria-label="Filter departments by status"><option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select></label>
             @endif
             @if($roleId !== 0)
@@ -67,7 +82,7 @@
             @endif
             @if($roleId === 1 && $endpoint === 'notifications')
             <label class="admin-unread-filter"><input type="checkbox" x-model="unreadOnly" @change="load(1)">Unread only</label>
-            <label class="admin-type-filter"><span class="sr-only">Notification type</span><select x-model="typeFilter" @change="load(1)" aria-label="Notification type"><option value="">All notification types</option>@foreach(['audit_assigned'=>'Audit assignments','audit_submitted'=>'Submitted audits','audit_returned'=>'Returned audits','audit_accepted'=>'Accepted audits','status_changed'=>'CAR updates','admin_broadcast'=>'Announcements'] as $value=>$label)<option value="{{ $value }}">{{ $label }}</option>@endforeach</select></label>
+            <label class="admin-type-filter"><span class="sr-only">Notification type</span><select x-model="typeFilter" @change="load(1)" aria-label="Notification type"><option value="">All notification types</option>@foreach(['audit_assigned'=>'Audit assignments','audit_submitted'=>'Submitted audits','audit_returned'=>'Returned audits','audit_accepted'=>'Accepted audits','corrective_action_created'=>'Corrective action prepared','corrective_evidence_submitted'=>'Corrective evidence submitted','car_verification_failed'=>'CAR verification failed','car_closure_recommended'=>'CAR closure recommended','car_atl_endorsed'=>'ATL concurrence recorded','car_returned'=>'CAR returned','status_changed'=>'Legacy CAR updates','admin_broadcast'=>'Announcements'] as $value=>$label)<option value="{{ $value }}">{{ $label }}</option>@endforeach</select></label>
             @endif
             <label x-show="endpoint === 'logs'" x-cloak class="flex items-center gap-2 text-[12.5px] font-medium text-ustp-muted">
                 <span>Sort by</span>

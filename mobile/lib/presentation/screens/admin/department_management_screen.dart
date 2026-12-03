@@ -142,7 +142,7 @@ class _DepartmentManagementScreenState
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              'CET Claveria',
+                              'Assigned organizational scope',
                               style: TextStyle(
                                 fontFamily: 'Inter',
                                 fontSize: 14,
@@ -227,7 +227,7 @@ class _DepartmentManagementScreenState
                                       EmptyState(
                                         title: 'No departments found',
                                         subtitle:
-                                            'No departments are available in CET Claveria.',
+                                            'No departments are available in Assigned organizational scope.',
                                         icon: AppIcons.department,
                                       ),
                                     ],

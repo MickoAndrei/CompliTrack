@@ -307,6 +307,7 @@ class _ArchiveFileCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 3),
+                    Text('${archive.classLabel} | ${archive.revisionLabel}', maxLines: 2, style: const TextStyle(fontSize: 10)),
                     Text(
                       '${DateFormat('MMM d, yyyy').format(archive.createdAt.toLocal())} · $type',
                       maxLines: 1,
@@ -327,7 +328,7 @@ class _ArchiveFileCard extends StatelessWidget {
             width: double.infinity,
             height: 34,
             child: OutlinedButton.icon(
-              onPressed: downloading ? null : onDownload,
+              onPressed: downloading || !archive.canDownload ? null : onDownload,
               icon: downloading
                   ? const SizedBox(
                       width: 14,

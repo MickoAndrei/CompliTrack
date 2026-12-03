@@ -7,8 +7,10 @@
     <form method="POST" action="/audits/{{ $audit->getKey() }}/requests" class="aw-form">@csrf<input type="hidden" name="version" value="{{ $audit->version }}"><input type="hidden" name="workspaceAction" value="request">
         <label>Related check item<select name="itemId" required autofocus>@foreach($audit->items ?? [] as $item)<option value="{{ $item['id'] }}" @selected(old('itemId') === $item['id'])>{{ $item['question'] }}</option>@endforeach</select></label>
         <label>Auditee<select name="auditeeId" required>@foreach($auditees as $person)<option value="{{ $person->getKey() }}" @selected(old('workspaceAction') === 'request' && old('auditeeId') === (string) $person->getKey())>{{ $person->fullName }}</option>@endforeach</select></label>
+        <label>Request title (optional)<input name="title" maxlength="200" value="{{ old('title') }}" placeholder="Short evidence request label"></label>
         <label>Permitted evidence request<textarea name="description" required maxlength="2000">{{ old('description') }}</textarea></label>
-        <label>Reference standard<select name="referenceStandard">@foreach(['ISO9001-9.2','ARTA-3days','ARTA-7days','ARTA-20days'] as $standard)<option @selected(old('referenceStandard') === $standard)>{{ $standard }}</option>@endforeach</select></label>
+        <label>Response due date (optional)<input type="date" name="dueDate" value="{{ old('dueDate') }}"></label>
+        <p class="aw-muted">The request inherits the selected check item's applicable criterion and exact pinned reference revisions. No filename or folder is used to infer a revision.</p>
         <label><input type="checkbox" name="allowUpload" value="1" @checked(old('allowUpload'))> Authorize file copying for this request (only if document-control rules permit).</label>
         <div class="aw-actions"><button type="button" class="aw-button" @click="closeModal($event)">Cancel</button><button class="aw-button aw-button-primary">Send evidence request</button></div>
     </form>

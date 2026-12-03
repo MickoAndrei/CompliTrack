@@ -1,6 +1,8 @@
 @php
     $hasCar = $check->result === 'non_compliant' && filled($check->correctiveStatus);
     $needsEvidence = $hasCar && in_array($check->correctiveStatus, ['open', 'in_progress', 'returned_for_revision'], true);
+    $canEditPart2 = $needsEvidence && ((int) ($check->workflowVersion ?? 1) < 2 || filled($check->issuedAt ?? null));
+    $part2 = $check->part2 ?? [];
 @endphp
 <div data-result-detail class="result-detail">
     <header data-result-detail-header class="result-detail-header">
@@ -33,14 +35,30 @@
         <section role="tabpanel" id="result-panel-corrective" aria-labelledby="result-tab-corrective" data-result-panel="corrective" tabindex="0">
             <div class="results-section-heading"><h2>Corrective Action</h2><x-status-badge class="results-status-badge" :status="$hasCar ? $check->correctiveStatus : 'none'" :label="$hasCar ? ucfirst(str_replace('_', ' ', $check->correctiveStatus)) : 'No CAR'"/></div>
             <p>Deadline: {{ $check->dueDate?->format('M j, Y') ?? 'Not recorded' }}</p>
-            @if($needsEvidence)<div class="results-next-action"><h3>Next action: provide corrective evidence</h3><p>Review the finding and provide authorized supporting evidence for auditor review.</p></div>@else<p class="results-empty">{{ $check->correctiveStatus === 'closed' && $hasCar ? 'This corrective action is closed. No response is required.' : ($hasCar ? 'This CAR is read-only in its recorded status. Contact your auditor for the next step.' : 'No corrective response is required for this result.') }}</p>@endif
+            @if($needsEvidence)<div class="results-next-action"><h3>Next action: prepare corrective action and evidence</h3><p>Record root cause, correction, corrective action, implementation and permitted evidence. Requesting verification does not close the CAR.</p></div>@else<p class="results-empty">{{ in_array($check->correctiveStatus, ['officially_closed','closed'], true) && $hasCar ? ($check->correctiveStatus === 'officially_closed' ? 'This CAR is officially closed.' : 'This legacy CAR is recorded as closed. Consult its history for authority evidence.') : ($hasCar ? 'This CAR is read-only in its current review stage.' : 'No corrective response is required for this result.') }}</p>@endif
             <div class="corrective-detail-grid">
             @include('auditee.car-timeline')
+            @if($canEditPart2)
+            <section class="results-detail-block"><h3>CAR Part 2 — Corrective Action</h3><p class="workflow-muted">Save a working draft or submit the completed response for independent verification.</p>
+                <form method="POST" action="/auditee/finding-details/{{ $check->getKey() }}/corrective-action" class="corrective-plan-form">@csrf
+                    <input type="hidden" name="version" value="{{ (int) ($check->recordVersion ?? 0) }}">
+                    <label>Root-cause analysis <span aria-hidden="true">*</span><textarea name="rootCause" required maxlength="5000" rows="4">{{ $part2['rootCause'] ?? '' }}</textarea></label>
+                    <label>Immediate correction <span aria-hidden="true">*</span><textarea name="correction" required maxlength="5000" rows="3">{{ $part2['correction'] ?? '' }}</textarea></label>
+                    <label>Corrective action to prevent recurrence <span aria-hidden="true">*</span><textarea name="correctiveAction" required maxlength="5000" rows="4">{{ $part2['correctiveAction'] ?? '' }}</textarea></label>
+                    <label>Implementation completed / observed <textarea name="implementation" maxlength="5000" rows="3">{{ $part2['implementation'] ?? '' }}</textarea></label>
+                    <label>Target date <span aria-hidden="true">*</span><input type="date" name="targetDate" required value="{{ $part2['targetDate'] ?? $check->dueDate?->format('Y-m-d') }}"></label>
+                    <div class="workflow-actions"><button class="workflow-secondary" type="submit" name="action" value="draft">Save draft</button><button class="workflow-primary" type="submit" name="action" value="submit">Request verification</button></div>
+                </form>
+            </section>
+            @elseif((int) ($check->workflowVersion ?? 1) >= 2 && $check->correctiveStatus === 'proposed')
+            <section class="results-detail-block"><h3>Draft CAR is not issued</h3><p>This draft remains confidential until matching external issuance authorization is recorded.</p></section>
+            @endif
             @if($needsEvidence)
             <section id="corrective-evidence" class="results-detail-block"><h3>Provide Corrective Evidence</h3><p>Provide a reference or arrange an original for inspection, or <a href="/auditee/documents?checkId={{ $check->getKey() }}@if($check->departmentId)&amp;folder={{ $check->departmentId }}@endif">open Documents and upload an authorized file into the department folder</a>. Submission does not change the result or close the CAR.</p>
                 <div data-corrective-reference>@include('auditee.evidence-response-form', ['entry' => [], 'responseAction' => '/auditee/finding-details/'.$check->getKey().'/response', 'canDraft' => false])</div>
             </section>
             @endif
+            @if(!empty($check->verificationHistory))<section class="results-detail-block"><h3>Independent verification history</h3>@foreach($check->verificationHistory as $attempt)<article class="workflow-response"><strong>{{ ucfirst($attempt['result'] ?? 'Result') }}</strong><p>{{ $attempt['remarks'] ?? '' }}</p>@if(!empty($attempt['additionalAction']))<p>Further action: {{ $attempt['additionalAction'] }}</p>@endif<time>{{ \App\Support\PortalDate::format($attempt['verifiedAt'] ?? null, true) }}</time></article>@endforeach</section>@endif
             </div>
         </section>
     </div>

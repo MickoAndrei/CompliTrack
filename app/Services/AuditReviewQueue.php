@@ -2,7 +2,7 @@
 
 namespace App\Services;
 
-use App\Models\{Audit, User};
+use App\Models\{Audit, Department, User};
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 
@@ -29,6 +29,24 @@ class AuditReviewQueue
         $counts = collect(['submitted', 'returned', 'accepted'])->mapWithKeys(fn ($s) => [$s => $records->where('status', $s)->count()])->all();
         $people = User::whereIn('_id', $records->pluck('auditorId')->unique()->values()->all())->get(['fullName'])->keyBy(fn ($u) => (string) $u->getKey());
         $departments = $records->mapWithKeys(fn ($a) => [(string) $a->departmentId => $a->departmentName])->all();
+        $departmentRows = Department::whereIn('_id', app(QmsArchiveAccess::class)->ids($records->pluck('departmentId')->map('strval')->all()))
+            ->get(['campusName'])->keyBy(fn ($unit) => (string) $unit->getKey());
+        $consolidation = $records->where('status', 'accepted')->map(function ($audit) use ($departmentRows) {
+            $snapshot = app(AuditResultWorkflow::class)->current($audit);
+            $progress = AuditChecklist::progress($snapshot['items'] ?? []);
+            return [
+                'cycle' => $audit->cycle ?: 'Cycle not recorded',
+                'campus' => $departmentRows->get((string) $audit->departmentId)?->campusName ?: 'Campus not recorded',
+                'unit' => $audit->departmentName ?: 'Unit not recorded',
+                'process' => $audit->process ?: 'Process not recorded',
+                'audits' => 1, 'N' => $progress['N'], 'C' => $progress['C'], 'O' => $progress['O'],
+            ];
+        })->groupBy(fn ($row) => implode('|', [$row['cycle'], $row['campus'], $row['unit'], $row['process']]))
+            ->map(function ($rows) {
+                $first = $rows->first();
+                return $first + ['audits' => $rows->sum('audits'), 'N' => $rows->sum('N'),
+                    'C' => $rows->sum('C'), 'O' => $rows->sum('O')];
+            })->sortBy(fn ($row) => implode('|', [$row['cycle'], $row['campus'], $row['unit'], $row['process']]))->values();
         $plans = app(AtlWorkspace::class)->evidence($request->user(), $records->pluck('planId')->filter()->map('strval')->all());
         $filtered = $records->filter(function ($audit) use ($request, $status) {
             if ($audit->status !== $status) { return false; }
@@ -41,6 +59,6 @@ class AuditReviewQueue
         $perPage = min(max($request->integer('perPage', 20), 1), 100);
         $audits = new LengthAwarePaginator($filtered->forPage($request->integer('page', 1), $perPage), $filtered->count(), $perPage,
             $request->integer('page', 1), ['path' => $request->url(), 'query' => $request->query()]);
-        return compact('audits', 'counts', 'status', 'people', 'departments', 'plans');
+        return compact('audits', 'counts', 'status', 'people', 'departments', 'plans', 'consolidation');
     }
 }

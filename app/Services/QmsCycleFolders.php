@@ -35,7 +35,7 @@ class QmsCycleFolders
             return $id;
         };
         $root = $add($current);
-        $campus = $add('USTP Claveria', $root);
+        $campus = $add(preg_replace('/\s+Campus$/i', '', config('qms.campus')), $root);
         $admin = $add('01 Audit Administration', $campus);
         foreach (['Approved Audit Plan', 'Audit Schedule', 'Auditor Assignments'] as $name) { $add($name, $admin); }
         $add('02 Auditor Workspaces', $campus);

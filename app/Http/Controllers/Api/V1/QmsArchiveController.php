@@ -14,12 +14,14 @@ class QmsArchiveController extends Controller
 
     public function auditFolders(Request $request)
     {
+        abort_if((int) $request->user()->roleId === 0, 403);
         $path = $request->validate(array_fill_keys(\App\Services\QmsAuditArchive::PATH, 'nullable|string|regex:/^[a-f0-9]{24}$/i'));
         return response()->json(app(\App\Services\QmsAuditArchive::class)->tree($request->user(), $path))->header('Cache-Control', 'private, no-store');
     }
 
     public function tree(Request $request)
     {
+        abort_if((int) $request->user()->roleId === 0, 403);
         $browser = app(\App\Services\QmsBrowser::class);
         $documents = $this->access->summaryDocuments($request->user())->get(['departmentId', 'categoryId', 'recordType', 'fileSize']);
         $units = $this->access->organizationalUnits($request->user(), true)->orderBy('departmentName')->get();
@@ -120,17 +122,10 @@ class QmsArchiveController extends Controller
             ->get(['action', 'userName', 'createdAt'])->map(fn ($entry) => ['action' => $entry->action, 'actor' => $entry->userName, 'at' => $entry->createdAt?->toIso8601String()]);
         $options = ['accounts' => [], 'audits' => []];
         if ($this->access->canManage($request->user(), $document)) {
-            $unitValues = [MongoId::parse((string) $document->departmentId), (string) $document->departmentId];
-            $collegeValues = $document->collegeId ? [MongoId::parse((string) $document->collegeId), (string) $document->collegeId] : [];
-            $options['accounts'] = User::where('isActive', true)->where('roleId', '!=', 2)->whereRaw(['$or' => [
-                ['departmentId' => ['$in' => $unitValues]], ['archiveUnitIds' => ['$in' => $unitValues]],
-                ['$and' => [['archiveCollegeIds' => ['$in' => $collegeValues]], ['archiveResponsibility' => ['$in' => ['college_dean', 'college_secretary', 'cluster_administrator']]]]],
-            ]])->get(['fullName', 'userCode'])->map(fn ($user) => ['_id' => (string) $user->getKey(), 'name' => $user->fullName, 'identifier' => $user->userCode ?: (string) $user->getKey()]);
-            $options['audits'] = Audit::where('departmentId', MongoId::parse((string) $document->departmentId))->get(['auditCode', 'auditorId'])
+            $options['audits'] = Audit::where('departmentId', MongoId::parse((string) $document->departmentId))->get(['auditCode', 'auditorId', 'departmentId', 'status'])
                 ->filter(function ($audit) use ($document) {
                     $auditor = User::find($audit->auditorId);
-                    return $auditor && $auditor->isActive && (int) $auditor->roleId === 2
-                        && in_array((string) $document->departmentId, array_map('strval', $auditor->assignedDepartmentIds ?? []), true);
+                    return $auditor && app(\App\Services\QmsRepositoryPolicy::class)->assigned($auditor, $audit);
                 })->map(fn ($audit) => ['_id' => (string) $audit->getKey(), 'reference' => $audit->auditCode ?: 'Assigned audit'])->values();
         }
         return response()->json(['data' => $this->presenter->document($document, $request->user()), 'versions' => $versions, 'activity' => $activity, 'accessOptions' => $options])->header('Cache-Control', 'private, no-store');
@@ -184,9 +179,12 @@ class QmsArchiveController extends Controller
     {
         $document = $this->access->documents($request->user())->where('_id', MongoId::parse($id))->firstOrFail();
         abort_unless($this->access->canManage($request->user(), $document), 403);
+        abort_unless(app(\App\Services\QmsDocumentIdentity::class)->ordinaryMutationAllowed($document), 403, 'This revision is official or its status is unresolved.');
         $data = $request->validate(['visibility' => 'required|in:owner,department,college,restricted', 'downloadAllowed' => 'required|boolean',
             'accessUserIds' => 'present|array|max:100', 'accessUserIds.*' => 'string|regex:/^[a-f0-9]{24}$/i|distinct']);
-        $data['accessUserIds'] = $this->access->ids($data['accessUserIds']);
+        abort_if(!empty($data['accessUserIds']), 422, 'Responsibility-scoped document grants are not available until authorization is confirmed.');
+        // Retain legacy grant data as evidence; it is not an active authorization branch.
+        unset($data['accessUserIds']);
         $folder = $document->categoryId ? QmsCategory::find($document->categoryId) : null;
         if ($folder) {
             abort_unless(in_array($data['visibility'], app(\App\Services\QmsFolderAccess::class)->allowedVisibility($folder), true), 422, 'Document visibility cannot exceed its folder classification.');
@@ -200,11 +198,11 @@ class QmsArchiveController extends Controller
     {
         $document = $this->access->documents($request->user())->where('_id', MongoId::parse($id))->firstOrFail();
         abort_unless($this->access->canManage($request->user(), $document), 403);
+        abort_unless(app(\App\Services\QmsDocumentIdentity::class)->ordinaryMutationAllowed($document), 403, 'Official distribution and unresolved revisions require confirmed authority.');
         $data = $request->validate(['auditId' => 'required|string|regex:/^[a-f0-9]{24}$/i']);
         $audit = Audit::where('_id', MongoId::parse($data['auditId']))->where('departmentId', MongoId::parse((string) $document->departmentId))->firstOrFail();
         $auditor = User::find($audit->auditorId);
-        abort_unless($auditor && $auditor->isActive && (int) $auditor->roleId === 2
-            && in_array((string) $document->departmentId, array_map('strval', $auditor->assignedDepartmentIds ?? []), true), 403);
+        abort_unless($auditor && app(\App\Services\QmsRepositoryPolicy::class)->assigned($auditor, $audit), 403);
         $document->getConnection()->getMongoDB()->selectCollection($document->getTable())->updateOne(['_id' => MongoId::parse((string) $document->getKey())], ['$addToSet' => ['sharedAuditIds' => MongoId::parse((string) $audit->getKey())]]);
         $this->logs->record($request, 'Shared QMS evidence with assigned audit', 'archive_document', $document->getKey());
         return response()->json(['message' => 'Evidence shared only with the assigned auditor for this audit.']);
@@ -222,7 +220,7 @@ class QmsArchiveController extends Controller
     public function organization(Request $request)
     {
         abort_unless($this->access->isAuditTeamLeader($request->user()), 403);
-        return response()->json(['users' => User::where('isActive', true)->get(['fullName', 'email', 'roleId', 'departmentId', 'archiveResponsibility', 'archiveUnitIds', 'archiveCollegeIds', 'archiveCluster'])
+        return response()->json(['users' => app(\App\Services\RoleScopeService::class)->users($request->user())->where('isActive', true)->get(['fullName', 'email', 'roleId', 'departmentId', 'archiveResponsibility', 'archiveUnitIds', 'archiveCollegeIds', 'archiveCluster'])
             ->map(fn ($user) => ['_id' => (string) $user->getKey(), 'name' => $user->fullName, 'email' => $user->email, 'roleId' => $user->roleId,
                 'departmentId' => $user->departmentId ? (string) $user->departmentId : null, 'cluster' => $user->archiveCluster,
                 'responsibility' => $user->archiveResponsibility ?: 'faculty_staff', 'unitIds' => array_map('strval', $user->archiveUnitIds ?? []), 'collegeIds' => array_map('strval', $user->archiveCollegeIds ?? [])]),
@@ -232,13 +230,19 @@ class QmsArchiveController extends Controller
     public function assign(Request $request, string $id)
     {
         abort_unless($this->access->isAuditTeamLeader($request->user()), 403);
-        $user = User::findOrFail(MongoId::parse($id));
+        $user = app(\App\Services\RoleScopeService::class)->users($request->user())->where('_id', MongoId::parse($id))->firstOrFail();
         abort_if((int) $user->roleId === 2 && !in_array($request->input('responsibility'), ['department_head', 'faculty_staff'], true), 422, 'Auditors may retain an independent department chair responsibility.');
         $data = $request->validate(['responsibility' => ['required', Rule::in(config('qms.responsibilities'))],
             'cluster' => ['nullable', 'string', Rule::in(array_keys(config('qms.clusters')))],
             'unitIds' => 'present|array|max:50', 'unitIds.*' => 'string|regex:/^[a-f0-9]{24}$/i|distinct',
             'collegeIds' => 'present|array|max:20', 'collegeIds.*' => 'string|regex:/^[a-f0-9]{24}$/i|distinct']);
         $assignment = app(\App\Services\UserOrganization::class)->validate((int) $user->roleId, $data['responsibility'], $data['unitIds'], $data['collegeIds'], $data['cluster'] ?? null);
+        $scope = app(\App\Services\OrganizationScope::class);
+        foreach ($data['unitIds'] as $unitId) { abort_unless($scope->manages($request->user(), $unitId), 403); }
+        foreach ($data['collegeIds'] as $collegeId) { abort_unless($scope->managesCollege($request->user(), $collegeId), 403); }
+        if ($data['responsibility'] === 'cluster_administrator') {
+            foreach ($scope->colleges()->where('clusterId', $data['cluster'])->get() as $college) { abort_unless($scope->managesCollege($request->user(), $college->getKey()), 403); }
+        }
         $user->fill($assignment)->save();
         $this->logs->record($request, 'Assigned scoped QMS position', 'user', $user->getKey());
         return response()->json(['message' => 'Position updated. Authentication role is unchanged.']);

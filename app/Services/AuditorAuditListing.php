@@ -14,7 +14,8 @@ class AuditorAuditListing
     {
         // The same assignment boundary protects the register and each workspace.
         $records = app(AtlWorkspace::class)->audits($actor)->orderBy('createdAt', 'desc')->get([
-            'auditCode', 'title', 'departmentId', 'departmentName', 'schedule', 'status', 'reviewerId',
+            'auditCode', 'title', 'departmentId', 'departmentName', 'schedule', 'sessionStartTime', 'sessionEndTime', 'scheduleEntryId', 'status', 'reviewerId',
+            'iqaNumber', 'auditType', 'cycle', 'objectives', 'scope', 'process', 'referenceRevisions', 'planAuthorizationSnapshot.referenceRevisions', 'preparationStatus',
             'items.result', 'items.evidence.method', 'history.action', 'history.actor', 'history.notes', 'history.at',
         ]);
         return $this->present($records, $request);
@@ -29,7 +30,7 @@ class AuditorAuditListing
             fn ($card) => ['id' => $card['departmentId'], 'name' => $card['department']])->values();
         $filters = ['search' => trim((string) $request->query('search', '')), 'departmentId' => (string) $request->query('departmentId', ''), 'status' => (string) $request->query('status', '')];
         $search = mb_strtolower($filters['search']);
-        $filtered = $cards->filter(fn ($card) => ($search === '' || str_contains(mb_strtolower($card['title'].' '.$card['code'].' '.$card['department']), $search))
+        $filtered = $cards->filter(fn ($card) => ($search === '' || str_contains(mb_strtolower($card['title'].' '.$card['code'].' '.$card['department'].' '.$card['cycle'].' '.$card['process']), $search))
             && (!$filters['departmentId'] || $card['departmentId'] === $filters['departmentId'])
             && (!$filters['status'] || $card['status'] === $filters['status']))->values();
         $page = max(1, (int) $request->query('page', 1));
@@ -43,7 +44,7 @@ class AuditorAuditListing
     {
         $progress = AuditChecklist::progress($audit->items ?? []);
         $status = $audit->status;
-        if ($status === 'ready' && collect($audit->items ?? [])->contains(fn ($item) => !empty($item['evidence']) || in_array($item['result'] ?? null, ['N', 'C', 'O'], true))) {
+        if (in_array($status, ['draft', 'ready'], true) && collect($audit->items ?? [])->contains(fn ($item) => !empty($item['evidence']) || in_array($item['result'] ?? null, ['N', 'C', 'O'], true))) {
             $status = 'in_progress';
         }
         $feedback = null;
@@ -59,13 +60,22 @@ class AuditorAuditListing
             try { $scheduled = \Illuminate\Support\Carbon::parse($audit->schedule)->format('M j, Y'); }
             catch (\Throwable) { $scheduled = 'Schedule unavailable'; }
         }
+        if ($scheduled !== 'Not scheduled' && $audit->sessionStartTime && $audit->sessionEndTime) {
+            $scheduled .= ' · '.$audit->sessionStartTime.'–'.$audit->sessionEndTime;
+        }
         $action = match ($status) {
             'draft' => 'Prepare Checklist', 'ready' => 'Open Audit', 'in_progress' => 'Continue Audit',
             'submitted' => 'View Submission', 'returned' => 'Review Feedback & Revise', 'accepted' => 'View Final Results', default => 'View Audit',
         };
+        $references = $audit->referenceRevisions ?? ($audit->planAuthorizationSnapshot['referenceRevisions'] ?? []);
         return ['id' => (string) $audit->getKey(), 'title' => $audit->title ?: 'Title not recorded', 'code' => $audit->auditCode,
             'departmentId' => (string) $audit->departmentId, 'department' => $audit->departmentName ?: 'Department not recorded',
-            'scheduled' => $scheduled, 'status' => $status, 'label' => \App\Support\AuditStatus::label($audit->status),
+            'scheduled' => $scheduled, 'status' => $status, 'label' => \App\Support\AuditStatus::label($status),
+            'iqaNumber' => $audit->iqaNumber ?: null, 'auditType' => $audit->auditType ?: null,
+            'cycle' => $audit->cycle ?: 'Cycle not recorded', 'process' => $audit->process ?: 'Process not recorded',
+            'objectives' => $audit->objectives ?: 'Objectives not recorded', 'scope' => $audit->scope ?: 'Scope not recorded',
+            'referenceCount' => count(is_array($references) ? $references : []),
+            'preparationStatus' => $audit->preparationStatus ?: ($audit->status === 'draft' ? 'assigned' : 'ready'),
             'progress' => $progress, 'action' => $action, 'feedback' => $feedback,
             'awaitingAtl' => $status === 'submitted' && !empty($audit->reviewerId),
             'url' => '/audits/'.$audit->getKey().(in_array($status, ['submitted', 'accepted', 'returned'], true) ? '#review' : '#checklist')];

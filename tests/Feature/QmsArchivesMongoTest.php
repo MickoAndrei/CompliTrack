@@ -673,7 +673,7 @@ class QmsArchivesMongoTest extends TestCase
         \Illuminate\Support\Facades\Cache::store('file')->forget('document-editor:'.$session);
     }
 
-    public function test_scoped_folder_uploads_preserve_atl_document_management_and_super_admin_folder_only_access(): void
+    public function test_scoped_folder_uploads_preserve_atl_document_management_and_deny_super_admin_repository_access(): void
     {
         $this->migrate();
         $units = $this->units(); $unit = $units->first(); $other = $units->last();
@@ -684,13 +684,11 @@ class QmsArchivesMongoTest extends TestCase
         $category = QmsCategory::where('unitType', 'academic_department')->firstOrFail();
         $record = ['purpose' => 'qms', 'unitId' => (string) $unit->getKey(), 'categoryId' => (string) $category->getKey(),
             'title' => 'Leader reference', 'recordType' => 'digital-reference', 'documentReference' => 'QMS-LEADER', 'visibility' => 'department'];
-        $this->actingAs($super)->getJson('/api/v1/documents/tree')->assertOk()->assertJsonCount(6, 'units')
-            ->assertJsonPath('canManageOrganization', false)->assertJsonPath('canViewDocuments', false)->assertJsonPath('units.0.canCreate', false)
-            ->assertJsonPath('total', 2)->assertJsonPath('archiveStorageBytes', 2048);
-        $this->getJson('/api/v1/system/dashboard')->assertOk()->assertJsonPath('data.stats.archivedDocuments', 2)->assertJsonPath('data.stats.archiveStorageBytes', 2048);
-        $this->getJson('/api/v1/documents')->assertOk()->assertJsonCount(0, 'data')->assertJsonPath('meta.total', 0);
+        $this->actingAs($super)->getJson('/api/v1/documents/tree')->assertForbidden();
+        $this->getJson('/api/v1/system/dashboard')->assertOk()->assertJsonMissingPath('data.stats.archivedDocuments')->assertJsonMissingPath('data.stats.archiveStorageBytes');
+        $this->getJson('/api/v1/documents')->assertForbidden();
         foreach (['', '/download', '/verify-checksum'] as $suffix) {
-            $this->getJson('/api/v1/documents/'.$document->getKey().$suffix)->assertNotFound();
+            $this->getJson('/api/v1/documents/'.$document->getKey().$suffix)->assertForbidden();
         }
         $this->getJson('/api/v1/documents/organization')->assertForbidden();
         $this->getJson('/api/v1/directory/organization')->assertOk()->assertJsonMissingPath('users.0.email');

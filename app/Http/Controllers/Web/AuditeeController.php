@@ -3,8 +3,8 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
-use App\Models\{Audit, ComplianceCheck, User};
-use App\Services\{AuditeeEvidenceService, RoleScopeService, NotificationDispatchService};
+use App\Models\{ArchiveDocument, Audit, ComplianceCheck, User};
+use App\Services\{AuditChecklist, AuditeeEvidenceService, QmsArchiveAccess, QmsDocumentIdentity, RoleScopeService, NotificationDispatchService};
 use App\Support\MongoId;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -19,7 +19,8 @@ class AuditeeController extends Controller
         abort_unless($request->user()->isActive, 403);
         $checks = $this->scopes->checks($request->user())->orderBy('createdAt', 'desc')->get();
         $requests = Audit::where('departmentId', MongoId::parse((string) $request->user()->departmentId))
-            ->where('evidenceRequests.auditeeId', (string) $request->user()->getKey())->get()
+            ->where('evidenceRequests.auditeeId', (string) $request->user()->getKey())
+            ->whereNotIn('status', ['cancelled', 'revoked'])->get()
             ->flatMap(fn ($audit) => collect($audit->evidenceRequests ?? [])->filter(fn ($entry) => $entry['auditeeId'] === (string) $request->user()->getKey())
                 ->map(fn ($entry) => ['auditCode' => $audit->auditCode, 'auditTitle' => $audit->title, 'auditStatus' => $audit->status] + $entry));
         $notifications = $this->scopes->notifications($request->user())->orderBy('createdAt', 'desc')->limit(4)->get();
@@ -69,9 +70,15 @@ class AuditeeController extends Controller
         $audit = $this->evidence->audit($request->user(), $id);
         $this->evidence->ensureCurrentVersion($audit, $request);
         $data = $request->validate(['itemId' => 'required|uuid', 'auditeeId' => 'required|string',
-            'description' => 'required|string|max:2000', 'allowUpload' => 'sometimes|boolean',
-            'referenceStandard' => 'required|in:ARTA-3days,ARTA-7days,ARTA-20days,ISO9001-9.2']);
-        abort_unless(collect($audit->items ?? [])->contains('id', $data['itemId']), 404);
+            'title' => 'nullable|string|max:200', 'description' => 'required|string|max:2000',
+            'dueDate' => 'nullable|date', 'allowUpload' => 'sometimes|boolean',
+            'referenceStandard' => 'nullable|string|max:500']);
+        $item = collect($audit->items ?? [])->firstWhere('id', $data['itemId']);
+        abort_unless($item, 404);
+        $referenceRevisionIds = AuditChecklist::exactRevisionIds($item['referenceRevisionIds'] ?? [], $audit);
+        if (AuditChecklist::pinnedRevisionIds($audit) && !$referenceRevisionIds) {
+            throw ValidationException::withMessages(['itemId' => 'Link the check item to at least one exact pinned reference revision before requesting evidence.']);
+        }
         $person = User::where('_id', MongoId::parse($data['auditeeId']))->where('roleId', 3)->where('isActive', true)->firstOrFail();
         abort_unless((string) $person->departmentId === (string) $audit->departmentId, 403);
         $requests = $audit->evidenceRequests ?? [];
@@ -81,8 +88,12 @@ class AuditeeController extends Controller
             }
         }
         $key = (string) Str::uuid();
-        $requests[] = $data + ['id' => $key, 'status' => 'requested', 'createdAt' => now()->utc()->toIso8601String(),
-            'responses' => [], 'allowUpload' => $request->boolean('allowUpload')];
+        $at = now()->utc()->toIso8601String();
+        $requests[] = $data + ['id' => $key, 'status' => 'requested', 'createdAt' => $at,
+            'criteria' => $item['criteria'] ?? $item['reference'] ?? null,
+            'referenceRevisionIds' => $referenceRevisionIds, 'responses' => [],
+            'history' => [['status' => 'requested', 'actor' => (string) $request->user()->getKey(), 'at' => $at]],
+            'allowUpload' => $request->boolean('allowUpload')];
         $this->evidence->save($audit, $request, ['evidenceRequests' => $requests]);
         app(NotificationDispatchService::class)->persist($person->getKey(), 'request:'.$key, 'evidence_requested', 'Evidence requested',
             $audit->auditCode.': '.$data['description'], $request->user()->getKey(), null, '/auditee/evidence-requests#request-'.$key);
@@ -98,6 +109,7 @@ class AuditeeController extends Controller
         $data = $request->validate(['submissionKey' => 'required|uuid', 'action' => 'required|in:draft,submit',
             'method' => 'required|in:digital-reference,physical-original,interview-process,file',
             'reference' => 'nullable|string|max:500', 'notes' => 'required|string|max:5000',
+            'documentRevisionId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i',
             'availability' => 'required_if:method,physical-original|nullable|in:available,to-arrange']);
         foreach ($requests[$index]['responses'] as $response) {
             if ($response['submissionKey'] === $data['submissionKey']) {
@@ -109,6 +121,24 @@ class AuditeeController extends Controller
         $this->evidence->ensureCurrentVersion($audit, $request);
         unset($data['action']);
         if ($data['method'] !== 'physical-original') { unset($data['availability']); }
+        if ($data['method'] === 'digital-reference' && !empty($audit->publicationKey)) {
+            if (empty($data['documentRevisionId'])) {
+                throw ValidationException::withMessages(['documentRevisionId' => 'Select the exact permitted document revision being presented.']);
+            }
+            $document = app(QmsArchiveAccess::class)->documents($request->user())
+                ->where('_id', MongoId::parse($data['documentRevisionId']))
+                ->whereIn('recordType', ['file', 'digital-reference'])->firstOrFail();
+            abort_unless((string) $document->departmentId === (string) $audit->departmentId
+                || in_array($id, array_map('strval', $document->sharedAuditIds ?? []), true), 403,
+                'The selected revision is not authorized for this audit assignment.');
+            $identity = app(QmsDocumentIdentity::class);
+            $data['archiveId'] = (string) $document->getKey();
+            $data['documentCanonicalId'] = $identity->documentId($document);
+            $data['documentRevisionId'] = $identity->revisionId($document);
+            $data['documentRevisionNumber'] = $document->versionNumber;
+        } else {
+            unset($data['documentRevisionId']);
+        }
         if ($data['method'] === 'file') {
             abort_unless($requests[$index]['allowUpload'] ?? false, 403, 'File copying has not been authorized for this request.');
             $request->validate(['copyAuthorized' => 'required|accepted']);
@@ -121,6 +151,11 @@ class AuditeeController extends Controller
                 $uploaded = app(\App\Http\Controllers\Api\V1\ArchiveController::class)->upload($request)->getData(true);
                 $data['archiveId'] = $uploaded['data']['_id'];
             }
+            $document = ArchiveDocument::findOrFail(MongoId::parse($data['archiveId']));
+            $identity = app(QmsDocumentIdentity::class);
+            $data['documentCanonicalId'] = $identity->documentId($document);
+            $data['documentRevisionId'] = $identity->revisionId($document);
+            $data['documentRevisionNumber'] = $document->versionNumber;
         }
         $data += ['author' => (string) $request->user()->getKey(), 'at' => now()->utc()->toIso8601String()];
         if ($request->input('action') === 'draft') { $requests[$index]['draft'] = $data; }
@@ -128,6 +163,7 @@ class AuditeeController extends Controller
             $requests[$index]['responses'][] = $data;
             unset($requests[$index]['draft']);
             $requests[$index]['status'] = 'response_submitted';
+            $requests[$index]['history'][] = ['status' => 'response_submitted', 'actor' => (string) $request->user()->getKey(), 'at' => $data['at']];
         }
         $this->evidence->save($audit, $request, ['evidenceRequests' => $requests]);
         if ($request->input('action') === 'submit') {
@@ -153,7 +189,9 @@ class AuditeeController extends Controller
             throw ValidationException::withMessages(['signature' => 'Record the actual physical-signature review outcome.']);
         }
         $requests[$index]['status'] = $data['decision'];
-        $requests[$index]['responses'][$last]['review'] = $data + ['author' => (string) $request->user()->getKey(), 'at' => now()->utc()->toIso8601String()];
+        $reviewedAt = now()->utc()->toIso8601String();
+        $requests[$index]['responses'][$last]['review'] = $data + ['author' => (string) $request->user()->getKey(), 'at' => $reviewedAt];
+        $requests[$index]['history'][] = ['status' => $data['decision'], 'actor' => (string) $request->user()->getKey(), 'at' => $reviewedAt];
         $items = $audit->items;
         if ($data['decision'] === 'reviewed') {
             foreach ($items as &$item) {
@@ -161,14 +199,20 @@ class AuditeeController extends Controller
                     $item['evidence'][] = ['method' => $response['method'] === 'physical-original' ? 'physical-original' : ($response['method'] === 'interview-process' ? 'interview-process' : 'digital'),
                         'reference' => $response['reference'] ?? null, 'notes' => $data['feedback'], 'signature' => $response['method'] === 'physical-original' ? $data['signature'] : null,
                         'archiveId' => $response['archiveId'] ?? null, 'requestId' => $requestId,
-                        'reviewedBy' => (string) $request->user()->getKey(), 'reviewedAt' => now()->utc()->toIso8601String()];
+                        'documentCanonicalId' => $response['documentCanonicalId'] ?? null,
+                        'documentRevisionId' => $response['documentRevisionId'] ?? null,
+                        'documentRevisionNumber' => $response['documentRevisionNumber'] ?? null,
+                        'referenceRevisionIds' => $requests[$index]['referenceRevisionIds'] ?? [],
+                        'reviewedBy' => (string) $request->user()->getKey(), 'reviewedAt' => $reviewedAt];
                 }
             }
             unset($item);
         }
         $this->evidence->save($audit, $request, ['evidenceRequests' => $requests, 'items' => $items]);
-        app(NotificationDispatchService::class)->persist($requests[$index]['auditeeId'], 'response-review:'.$response['submissionKey'], 'evidence_reviewed',
-            'Evidence response reviewed', $data['feedback'], $request->user()->getKey(), null, '/auditee/evidence-requests#request-'.$requestId);
+        app(NotificationDispatchService::class)->persist($requests[$index]['auditeeId'], 'response-review:'.$response['submissionKey'],
+            $data['decision'] === 'reviewed' ? 'evidence_reviewed' : 'evidence_needs_information',
+            $data['decision'] === 'reviewed' ? 'Evidence response reviewed' : 'Additional evidence requested',
+            $data['feedback'], $request->user()->getKey(), null, '/auditee/evidence-requests#request-'.$requestId);
         return back()->with('status', 'Evidence review saved. N/C/O must be evaluated separately.');
     }
 
@@ -287,5 +331,22 @@ class AuditeeController extends Controller
         $message = 'Corrective evidence saved; the CAR remains subject to authorized verification.';
         if ($request->expectsJson()) { return response()->json(['message' => $message]); }
         return back()->with('status', $message);
+    }
+
+    public function correctivePlan(Request $request, string $id, \App\Services\CorrectiveActionWorkflow $workflow)
+    {
+        abort_unless((int) $request->user()->roleId === 3 && $request->user()->isActive, 403);
+        $check = $this->scopes->checks($request->user())->where('_id', MongoId::parse($id))->firstOrFail();
+        $data = $request->validate([
+            'version' => 'required|integer|min:0', 'action' => 'required|in:draft,submit',
+            'rootCause' => 'required|string|max:5000', 'correction' => 'required|string|max:5000',
+            'correctiveAction' => 'required|string|max:5000', 'implementation' => 'nullable|string|max:5000',
+            'targetDate' => 'required|date_format:Y-m-d',
+        ]);
+        $workflow->savePlan($request->user(), $check, $data, $request);
+        $message = $data['action'] === 'submit'
+            ? 'Corrective action submitted for independent verification.' : 'Corrective action draft saved.';
+
+        return $request->expectsJson() ? response()->json(['message' => $message]) : back()->with('status', $message);
     }
 }

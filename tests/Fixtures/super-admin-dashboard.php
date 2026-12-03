@@ -12,7 +12,9 @@ $directory = storage_path('framework/testing/super-admin-browser');
 Illuminate\Support\Facades\File::ensureDirectoryExists($directory);
 $manifest = json_decode(file_get_contents(public_path('build/manifest.json')), true);
 $bundle = 'file:///'.str_replace('\\', '/', public_path('build/'.$manifest['resources/js/app.js']['file']));
+$selected = array_filter(explode(',', getenv('CT_BROWSER_VIEWS') ?: ''));
 foreach (['dashboard' => 'super-admin.dashboard', 'departments' => 'super-admin.departments', 'archives' => 'super-admin.archives', 'logs' => 'super-admin.logs', 'profile' => 'auth.profile', 'users' => 'super-admin.users'] as $view => $template) {
+    if ($selected && !in_array($view, $selected, true)) { continue; }
     $html = view($template)->render();
     $html = preg_replace('/<script\b[^>]*>.*?<\/script>/s', '', $html);
     $html = preg_replace('/<link[^>]+(?:fonts\.googleapis|fonts\.gstatic)[^>]*>/', '', $html);
@@ -21,6 +23,7 @@ foreach (['dashboard' => 'super-admin.dashboard', 'departments' => 'super-admin.
     file_put_contents($directory.'/'.$view.'.html', $html);
 }
 foreach ([1, 2, 3] as $role) {
+    if ($selected && !in_array('profile', $selected, true)) { break; }
     $user->roleId = $role;
     $html = view('auth.profile')->render();
     $html = preg_replace('/<script\b[^>]*>.*?<\/script>/s', '', $html);

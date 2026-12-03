@@ -20,7 +20,7 @@ class QmsDocumentRoutesTest extends TestCase
         foreach (['super-admin', 'admin', 'auditor', 'auditee'] as $role => $portal) {
             $user = new User(['fullName' => 'Document route test', 'roleId' => $role, 'isActive' => true]);
             $user->setAttribute('_id', new ObjectId());
-            $this->actingAs($user)->get('/'.$portal.'/documents')->assertOk()->assertSee('QMS Documents')
+            $this->actingAs($user)->get('/'.$portal.'/documents')->assertOk()->assertSee($role === 0 ? 'Document Storage' : 'QMS Documents')
                 ->assertSee('href="/'.$portal.'/documents"', false)->assertDontSee('href="/'.$portal.'/archives"', false);
             $this->get('/'.$portal.'/archives')->assertNotFound();
             $otherPortal = $role === 0 ? 'admin' : 'super-admin';

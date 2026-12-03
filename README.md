@@ -19,7 +19,9 @@
 
 ## Overview
 
-**CompliTrack** is a centralized, secure, and auditable compliance management system developed specifically for the College of Engineering and Technology (CET) at USTP Claveria. It replaces manual, paper-based tracking with an authoritative digital source of truth for regulatory evidence, audit findings, and corrective actions. The system streamlines institutional accountability and ensures verifiable compliance with key regulatory standards, including the **ARTA 3/7/20-day rule** and **ISO 9001:2015 Clauses 9.2 & 10.2**.
+CompliTrack's architecture supports configurable university-wide use at USTP. Initial implementation and evaluation remain limited to USTP Claveria CET; university-wide deployment or validation is not claimed. See [organization architecture and pilot scope](docs/UNIVERSITY_ORGANIZATION_SCOPING.md) and [validation results](docs/UNIVERSITY_SCOPING_VALIDATION.md). This scope statement supersedes older CET-only architectural descriptions below.
+
+**CompliTrack** is a centralized, secure, and auditable compliance management system designed for configurable university-wide use at USTP, with initial implementation and pilot evaluation limited to the College of Engineering and Technology (CET), USTP Claveria. It replaces manual, paper-based tracking with an authoritative digital source of truth for regulatory evidence, audit findings, and corrective actions. The system streamlines institutional accountability and ensures verifiable compliance with key regulatory standards, including the **ARTA 3/7/20-day rule** and **ISO 9001:2015 Clauses 9.2 & 10.2**.
 
 > [!NOTE]
 > **Current Status:** The project is currently in the scaffold stage. Foundational directory structures, database models, route definitions, role middleware, and role seeders are implemented. Controllers, services, Blade views, the `realtime/` notification service, and the `mobile/` application are active placeholders undergoing implementation. Features described in this document represent the architectural design target; refer to the [Development Roadmap](#development-roadmap) for current implementation progress.
@@ -174,13 +176,15 @@ For local development on Windows, an automated startup script manages service or
    - Generates `.env` and `realtime\.env` if missing and generates application keys.
    - Verifies the MongoDB connection configured in `.env`.
    - Runs database migrations and seeders (one-time initialization per database target).
-   - Clears stale web sessions, builds frontend assets, and launches Laravel, Vite, and the Node.js realtime microservice concurrently.
+   - Clears stale web sessions when starting Laravel, then launches Laravel, Vite, and the Node.js realtime microservice.
+   - Builds frontend assets if no build exists and starts the configured ngrok tunnel. Use `-RebuildFrontend` after frontend changes to refresh the public build, or `-DisableNgrok` for local-only startup. The tunnel helper updates `APP_URL` and disables debug mode for the public URL.
+   - Requires an installed, authenticated ngrok agent for tunnel startup. A running tunnel for the configured domain is reused.
 
 2. **Stop running services:**
    ```powershell
    .\stop-complitrack.ps1
    ```
-   *Note: This script terminates Laravel, Vite, and the Node.js service, leaving the MongoDB instance running.*
+   *This stops Laravel, Vite, the realtime service, scheduler, and the ngrok agent and proxy started by this checkout. MongoDB remains running.*
 
 #### MongoDB Connection Troubleshooting
 If startup halts with a TLS handshake or server selection error, execute:

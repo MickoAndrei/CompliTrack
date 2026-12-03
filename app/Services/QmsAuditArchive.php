@@ -31,12 +31,12 @@ class QmsAuditArchive
     {
         $access = app(QmsArchiveAccess::class);
         $query = Audit::query();
-        if (!$actor->isActive || !in_array((int) $actor->roleId, [0, 1, 2, 3], true)) { return $query->whereRaw(['_id' => null]); }
+        if (!$actor->isActive || !in_array((int) $actor->roleId, [1, 2, 3], true)) { return $query->whereRaw(['_id' => null]); }
         $actorIds = [MongoId::parse((string) $actor->getKey()), (string) $actor->getKey()];
         $positions = ['department_head', 'college_dean', 'college_secretary', 'cluster_administrator'];
         if ((int) $actor->roleId === 1 && !in_array($actor->archiveResponsibility, $positions, true)) {
             $query->whereIn('reviewerId', $actorIds);
-            $units = Department::where('isActive', true)->where('ownershipVerified', true);
+            $units = app(OrganizationScope::class)->units();
         } elseif (in_array($actor->archiveResponsibility, ['department_head'], true) && (int) $actor->roleId !== 2) {
             $unitIds = ($actor->archiveUnitIds ?? []) ?: [$actor->departmentId];
             $units = Department::where('isActive', true)->where('ownershipVerified', true)->whereIn('_id', $access->ids($unitIds));
@@ -47,19 +47,24 @@ class QmsAuditArchive
         $unitIds = $units->whereIn('collegeId', $access->ids($activeColleges))->get(['_id'])->map(fn ($unit) => $unit->getKey())->all();
         $ids = $access->ids($unitIds);
         $query->whereIn('departmentId', array_merge($ids, array_map('strval', $ids)));
-        if ((int) $actor->roleId === 2) { $query->whereIn('auditorId', $actorIds); }
+        if ((int) $actor->roleId === 2) {
+            $query->whereIn('auditorId', $actorIds)
+                ->whereIn('departmentId', app(OrganizationScope::class)->values(app(QmsRepositoryPolicy::class)->auditorUnitIds($actor)))
+                ->whereNotIn('status', ['cancelled', 'revoked']);
+        }
         return $query;
     }
 
     private function authorizationMatches(array $snapshot, array $authorization): bool
     {
-        foreach (['status', 'approvedBy', 'approvedAt', 'approvalVersion', 'scope', 'criteria', 'scheduleStart', 'scheduleEnd', 'procedureReference'] as $field) {
+        foreach (['status', 'approvedBy', 'approvedAt', 'approvalVersion', 'cycle', 'objectives', 'campusId', 'scope', 'criteria', 'scheduleStart', 'scheduleEnd', 'procedureReference'] as $field) {
             if ((string) ($snapshot[$field] ?? '') !== (string) ($authorization[$field] ?? '')) { return false; }
         }
         foreach (['unitIds', 'reviewerIds'] as $field) {
             $left = array_map('strval', $snapshot[$field] ?? []); $right = array_map('strval', $authorization[$field] ?? []);
             sort($left); sort($right); if ($left !== $right) { return false; }
         }
+        if (($snapshot['assignments'] ?? []) !== ($authorization['assignments'] ?? [])) { return false; }
         return true;
     }
 

@@ -92,7 +92,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         children: [
           AdminPageHeader(
             title: 'Compliance Overview',
-            subtitle: 'CET USTP Claveria Central Administration Console',
+            subtitle: 'USTP Scoped Administration Console',
             onProfileTap: () => context.go('/common/profile'),
           ),
           Expanded(

@@ -20,9 +20,10 @@ class ArchiveDocument extends Model
         'documentReference', 'physicalLocation', 'signatureRequired', 'signatureStatus',
         'visibility', 'accessUserIds', 'downloadAllowed', 'copyAuthorized', 'sharedAuditIds',
         'versionGroupId', 'versionNumber', 'previousVersionId', 'qmsSchemaVersion',
+        'documentClass', 'revisionKind', 'revisionState', 'effectiveFrom', 'effectiveUntil', 'repositoryArea',
     ];
 
-    protected $hidden = ['encryptedPath', 'encryptionIv', 'encryptionTag', 'encryptionKeyId', 'onlyofficeWorkspace', 'onlyofficeRevision', 'onlyofficeSave'];
+    protected $hidden = ['encryptedPath', 'encryptionIv', 'encryptionTag', 'encryptionKeyId', 'onlyofficeWorkspace', 'onlyofficeRevision', 'onlyofficeSave', 'responsibilityGrants'];
 
     protected $casts = [
         'departmentId' => NullableObjectId::class,

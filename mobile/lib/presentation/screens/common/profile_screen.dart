@@ -309,13 +309,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         .whereType<String>()
                         .where((value) => value.isNotEmpty)
                         .join(' — ')
-                    : 'CET — System-Wide',
+                    : 'Assigned organizational scope',
                 style: const TextStyle(
                   fontFamily: 'Inter',
                   fontSize: 14,
                   color: Color(0xFF64748B),
                 ),
-                decoration: _accountDecoration('CET — System-Wide'),
+                decoration: _accountDecoration('Assigned organizational scope'),
               ),
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 20),

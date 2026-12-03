@@ -18,16 +18,16 @@ class QmsFolderAccess
 
     public function units(User $actor)
     {
-        $query = Department::where('isActive', true)->where('ownershipVerified', true)->where('unitType', '!=', 'legacy_unclassified');
+        $query = app(OrganizationScope::class)->units();
         $access = app(QmsArchiveAccess::class);
         if (!$actor->isActive || !in_array((int) $actor->roleId, [0, 1, 2, 3], true)) { return $query->whereRaw(['_id' => null]); }
-        if ($access->isAuditTeamLeader($actor)) { return app(QmsRepositoryPolicy::class)->units(); }
+        if ((int) $actor->roleId === 1) { return $query->whereIn('_id', app(OrganizationScope::class)->values(array_merge(app(OrganizationScope::class)->administrativeIds($actor), app(OrganizationScope::class)->membershipIds($actor)))); }
         $query->whereIn('collegeId', $access->ids(College::where('isActive', true)->get(['_id'])->map(fn ($college) => $college->getKey())->all()));
         if ($actor->archiveResponsibility === 'cluster_administrator') {
             $colleges = College::where('isActive', true);
             if ($actor->archiveCluster) {
                 $colleges->where(fn ($q) => $q->where('clusterId', $actor->archiveCluster)
-                    ->orWhereIn('campusName', config('qms.clusterCampuses.'.$actor->archiveCluster, [])));
+                    );
             } else { $colleges->whereIn('_id', $access->ids($actor->archiveCollegeIds ?? [])); }
             return $query->whereIn('collegeId', $access->ids($colleges->get(['_id'])->map(fn ($college) => $college->getKey())->all()));
         }
@@ -36,14 +36,14 @@ class QmsFolderAccess
         }
         if ((int) $actor->roleId === 0) { return $query->whereRaw(['_id' => null]); }
         if (in_array($actor->archiveResponsibility, ['department_head'], true)) {
-            if ((int) $actor->roleId === 2) { return $query->whereIn('_id', $access->ids(array_merge(($actor->archiveUnitIds ?? []) ?: [$actor->departmentId], $actor->assignedDepartmentIds ?? []))); }
+            if ((int) $actor->roleId === 2) { return $query->whereIn('_id', $access->ids(array_merge(($actor->archiveUnitIds ?? []) ?: [$actor->departmentId], app(QmsRepositoryPolicy::class)->auditorUnitIds($actor)))); }
             return $query->whereIn('_id', $access->ids(($actor->archiveUnitIds ?? []) ?: [$actor->departmentId]));
         }
         if ((int) $actor->roleId === 1) {
             return $query->whereIn('_id', $access->ids(Audit::whereIn('reviewerId', [MongoId::parse((string) $actor->getKey()), (string) $actor->getKey()])
                 ->whereNotIn('status', ['accepted', 'cancelled', 'archived'])->pluck('departmentId')->all()));
         }
-        if ((int) $actor->roleId === 2) { return $query->whereIn('_id', $access->ids($actor->assignedDepartmentIds ?? [])); }
+        if ((int) $actor->roleId === 2) { return $query->whereIn('_id', $access->ids(app(QmsRepositoryPolicy::class)->auditorUnitIds($actor))); }
         $explicit = $actor->archiveUnitIds ?? [];
         $ids = in_array($actor->archiveResponsibility, ['department_head'], true) && $explicit !== [] ? $explicit : [$actor->departmentId];
         return $query->whereIn('_id', $access->ids($ids));
@@ -53,13 +53,13 @@ class QmsFolderAccess
     {
         if ($folder?->folderPolicy) {
             if ($folder->folderPolicy === 'administration') {
-                return array_fill_keys(self::ACTIONS, app(QmsRepositoryPolicy::class)->leader($actor)
+                return array_fill_keys(self::ACTIONS, app(QmsRepositoryPolicy::class)->leader($actor) && app(OrganizationScope::class)->manages($actor, $unit->getKey())
                     && (string) $unit->collegeId === (string) $folder->collegeId && $folder->isActive);
             }
             if ((string) $folder->departmentId !== (string) $unit->getKey()) { return array_fill_keys(self::ACTIONS, false); }
             return app(QmsRepositoryPolicy::class)->permissions($actor, $folder);
         }
-        if (app(QmsArchiveAccess::class)->isAuditTeamLeader($actor) && app(QmsRepositoryPolicy::class)->unit((string) $unit->getKey())) {
+        if (app(QmsRepositoryPolicy::class)->leader($actor) && app(OrganizationScope::class)->manages($actor, $unit->getKey())) {
             $matches = !$folder || ($folder->isActive && (string) $folder->collegeId === (string) $unit->collegeId && $folder->unitType === $unit->unitType
                 && (!$folder->userManaged || (string) $folder->departmentId === (string) $unit->getKey()));
             $permissions = array_fill_keys(self::ACTIONS, $matches);

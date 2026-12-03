@@ -14,7 +14,8 @@ class AuditeeEvidenceService
     {
         abort_unless($actor->isActive && (int) $actor->roleId === 3, 403);
         return Audit::where('departmentId', MongoId::parse((string) $actor->departmentId))
-            ->where('evidenceRequests.auditeeId', (string) $actor->getKey());
+            ->where('evidenceRequests.auditeeId', (string) $actor->getKey())
+            ->whereNotIn('status', ['cancelled', 'revoked']);
     }
 
     public function requestCard(Audit $audit, array $entry, ?string $auditorName): array
@@ -44,15 +45,23 @@ class AuditeeEvidenceService
             'id' => $requestId, 'auditeeId' => (string) $actor->getKey(),
         ]]]);
         if ($auditId) { $query->where('_id', MongoId::parse($auditId)); }
-        $audit = $query->firstOrFail(['auditCode', 'title', 'departmentName', 'auditorId', 'status', 'version', 'evidenceRequests']);
+        $audit = $query->firstOrFail(['auditCode', 'title', 'departmentName', 'auditorId', 'status', 'version',
+            'referenceRevisions', 'planAuthorizationSnapshot.referenceRevisions', 'evidenceRequests']);
         $index = $this->requestIndex($audit, $requestId, $actor);
-        $entry = Arr::only($audit->evidenceRequests[$index], ['id', 'description', 'referenceStandard', 'status', 'allowUpload', 'draft']);
+        $entry = Arr::only($audit->evidenceRequests[$index], ['id', 'description', 'criteria', 'referenceStandard',
+            'referenceRevisionIds', 'status', 'allowUpload', 'draft', 'history']);
         $entry['responses'] = collect($audit->evidenceRequests[$index]['responses'] ?? [])->map(function ($response) {
-            $safe = Arr::only($response, ['method', 'at', 'reference', 'notes', 'availability', 'archiveId']);
+            $safe = Arr::only($response, ['method', 'at', 'reference', 'notes', 'availability', 'archiveId',
+                'documentCanonicalId', 'documentRevisionId', 'documentRevisionNumber']);
             if (isset($response['review'])) { $safe['review'] = Arr::only($response['review'], ['feedback', 'signature', 'at']); }
             return $safe;
         })->all();
-        $entry['draft'] = Arr::only($entry['draft'] ?? [], ['method', 'reference', 'notes', 'availability', 'archiveId']);
+        $entry['draft'] = Arr::only($entry['draft'] ?? [], ['method', 'reference', 'notes', 'availability', 'archiveId',
+            'documentCanonicalId', 'documentRevisionId', 'documentRevisionNumber']);
+        $pinned = collect($audit->referenceRevisions ?? ($audit->planAuthorizationSnapshot['referenceRevisions'] ?? []))
+            ->keyBy(fn ($revision) => (string) ($revision['revisionId'] ?? ''));
+        $entry['pinnedReferences'] = collect($entry['referenceRevisionIds'] ?? [])->map(fn ($id) => $pinned->get((string) $id))
+            ->filter()->map(fn ($revision) => Arr::only($revision, ['documentId', 'revisionId', 'revisionNumber', 'title', 'reference']))->values()->all();
         // A stored reference never grants archive access. Only render download links already in the actor's archive scope.
         $archiveIds = collect($entry['responses'])->pluck('archiveId')->filter(fn ($id) => preg_match('/^[a-f0-9]{24}$/i', (string) $id))->unique();
         $downloadIds = $archiveIds->isEmpty() ? [] : app(QmsArchiveAccess::class)->documents($actor, true)
@@ -62,8 +71,24 @@ class AuditeeEvidenceService
                     ->orWhereIn('sharedAuditIds', [MongoId::parse((string) $audit->getKey()), (string) $audit->getKey()]);
             })
             ->get(['_id'])->map(fn ($archive) => (string) $archive->getKey())->all();
+        $identity = app(QmsDocumentIdentity::class);
+        $eligibleDocuments = app(QmsArchiveAccess::class)->documents($actor)
+            ->whereIn('recordType', ['file', 'digital-reference'])
+            ->where(function ($query) use ($audit) {
+                $query->whereIn('departmentId', [$audit->getRawOriginal('departmentId'), (string) $audit->departmentId])
+                    ->orWhereIn('sharedAuditIds', [$audit->getKey(), (string) $audit->getKey()]);
+            })->orderBy('updatedAt', 'desc')->limit(50)
+            ->get(['title', 'originalName', 'documentReference', 'versionGroupId', 'versionNumber', 'documentClass', 'revisionKind', 'revisionState'])
+            ->map(fn ($document) => [
+                'id' => (string) $document->getKey(), 'canonicalId' => $identity->documentId($document),
+                'revisionId' => $identity->revisionId($document), 'revisionNumber' => $document->versionNumber,
+                'title' => $document->title ?: $document->originalName ?: 'Untitled permitted record',
+                'reference' => $document->documentReference, 'classification' => $identity->recordClass($document),
+                'revisionKind' => $document->revisionKind, 'revisionState' => $document->revisionState,
+            ])->values()->all();
         return ['record' => $this->requestCard($audit, $audit->evidenceRequests[$index], User::find($audit->auditorId, ['fullName'])?->fullName),
-            'entry' => $entry, 'version' => $audit->version, 'downloadIds' => $downloadIds];
+            'entry' => $entry, 'version' => $audit->version, 'downloadIds' => $downloadIds,
+            'eligibleDocuments' => $eligibleDocuments];
     }
 
     public function audit(User $actor, string $id): Audit
@@ -71,13 +96,17 @@ class AuditeeEvidenceService
         abort_unless($actor->isActive, 403);
         $query = Audit::where('_id', MongoId::parse($id));
         if ((int) $actor->roleId === 2) {
-            $query->where('auditorId', MongoId::parse((string) $actor->getKey()))
-                ->whereIn('departmentId', app(RoleScopeService::class)->assignedDepartmentIds($actor));
+            $query->whereIn('auditorId', [MongoId::parse((string) $actor->getKey()), (string) $actor->getKey()])
+                ->whereIn('departmentId', app(OrganizationScope::class)->values(app(QmsRepositoryPolicy::class)->auditorUnitIds($actor)))
+                ->whereNotIn('status', ['cancelled', 'revoked']);
         } elseif ((int) $actor->roleId === 3) {
             $query->where('departmentId', MongoId::parse((string) $actor->departmentId))
-                ->where('evidenceRequests.auditeeId', (string) $actor->getKey());
+                ->where('evidenceRequests.auditeeId', (string) $actor->getKey())
+                ->whereNotIn('status', ['cancelled', 'revoked']);
         } else { abort(403); }
-        return $query->firstOrFail();
+        $audit = $query->firstOrFail();
+        if ((int) $actor->roleId === 2) { abort_unless(app(QmsRepositoryPolicy::class)->assigned($actor, $audit), 404); }
+        return $audit;
     }
 
     public function requestIndex(Audit $audit, string $id, User $actor): int

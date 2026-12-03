@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+globalThis.window = { confirm: () => false };
+await import('../../public/js/organization-registry.js');
+const vm = window.organizationRegistry();
+vm.form.level = 'unit'; vm.form.parentLevel = 'campus';
+assert.equal(vm.parentLevel(), 'campus');
+vm.api = async path => path.startsWith('organizations/search?') ? {data:[{id:'123',name:'Test campus'}]} : {data:{affectedAccounts:1,dependentOrganizations:0}};
+vm.parentSearch='test'; await vm.searchParents(); assert.equal(vm.parentResults.length,1);
+vm.chooseParent(vm.parentResults[0]); assert.equal(vm.form.parentId,'123'); assert.equal(vm.parentSearch,'Test campus');
+vm.resetParent(); assert.equal(vm.form.parentId,'');
+vm.data = {university:{name:'University'},campuses:[{_id:'123',campusName:'Test campus',isActive:true}],colleges:[],units:[]};
+vm.search='test'; assert.equal(vm.filteredRows().length,1); vm.statusFilter='inactive'; assert.equal(vm.filteredRows().length,0);
+await vm.update({level:'campus',_id:'123'}, {isActive:false}); assert.match(vm.message,/1 accounts/);
+console.log('Parent search, selection, filtering and dependency warning passed.');

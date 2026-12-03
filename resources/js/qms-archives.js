@@ -14,7 +14,7 @@ document.addEventListener('alpine:init', () => {
         currentView: 'my', layout: 'list', sort: 'newest', selectedId: '', actionId: '', uploadProgress: 0,
         newMenu: false, folderMode: 'create', folderName: '', folderTarget: null, folderParentId: '', folderError: '', folderSaving: false,
         archivePath: {}, archiveFolders: [], archiveBreadcrumbs: [], archiveLeaf: false, archiveNotice: '',
-        repositoryId: '', folderPolicy: 'department', folderUnitId: '', folderAssignmentId: '',
+        repositoryId: '', folderPolicy: 'department', folderUnitId: '', folderAssignmentId: '', folderCollegeId: '',
         get repositoryMode() { return !!this.repositoryId || ['cycles', 'assigned'].includes(this.currentView) || (this.currentView === 'my' && !this.unitId && !this.collegeId); },
         get showDocumentContents() { return !this.repositoryFolder?.navigationOnly && (this.currentView !== 'my' || !!(this.unitId || this.categoryId || this.repositoryId)); },
         get showRepositoryFolders() { return this.repositoryMode || this.currentView === 'starred' || (['my','department'].includes(this.currentView) && this.unitId && !this.categoryId && this.repositoryChildren.length > 0); },
@@ -87,7 +87,7 @@ document.addEventListener('alpine:init', () => {
             if (options.units?.length) policies.push({id:'department',name:'Department Documents',description:'Visible to authorized department members.'});
             if (options.assignments?.some(a => options.units?.some(u => u._id === a.unitId) || options.leader)) policies.push({id:'evidence',name:'Assigned Audit Evidence',description:'Assignment eligibility and explicit evidence permissions apply.'});
             if (options.assignments?.some(a => a.canNotes)) policies.push({id:'notes',name:'Auditor Internal Notes',description:'Restricted to the assigned auditor and ATL oversight.'});
-            if (options.leader) policies.push({id:'administration',name:'General Audit Administration',description:'CET repository administration, managed by the ATL.'});
+            if (options.leader) policies.push({id:'administration',name:'General Audit Administration',description:'Repository administration within the assigned organizational scope.'});
             return policies.filter(p => !this.repositoryFolder || this.repositoryFolder.folderPolicy === 'administration' || this.repositoryFolder.folderPolicy === p.id);
         },
         get folderAssignments() { return (this.tree.folderOptions?.assignments || []).filter(a => this.folderPolicy === 'notes' ? a.canNotes : this.tree.folderOptions?.leader || this.tree.folderOptions?.units?.some(u => u._id === a.unitId)); },
@@ -192,6 +192,7 @@ document.addEventListener('alpine:init', () => {
             this.folderPolicy = this.repositoryFolder?.folderPolicy || (this.tree.folderOptions?.leader && this.repositoryMode ? 'administration' : 'department');
             this.folderUnitId = this.repositoryFolder?.departmentId || this.unitId || this.tree.folderOptions?.units?.[0]?._id || '';
             this.folderAssignmentId = this.repositoryFolder?.auditAssignmentId || '';
+            this.folderCollegeId = this.repositoryFolder?.collegeId || this.tree.folderOptions?.colleges?.[0]?._id || '';
             this.$refs.folderDialog.showModal(); await this.$nextTick();
             (mode === 'move' ? this.$refs.folderParent : this.$refs.folderName).focus();
         },
@@ -202,6 +203,7 @@ document.addEventListener('alpine:init', () => {
                 if (this.folderMode === 'create') {
                     if (this.repositoryMode) {
                         data.folderPolicy = this.folderPolicy; data.parentId = this.repositoryId || null;
+                        if (this.folderPolicy === 'administration') data.collegeId = this.folderCollegeId;
                         const assignment = this.folderAssignments.find(a => a._id === this.folderAssignmentId);
                         data.unitId = this.folderPolicy === 'administration' ? null : this.folderPolicy === 'department' ? this.folderUnitId : assignment?.unitId;
                         data.auditAssignmentId = ['evidence','notes'].includes(this.folderPolicy) ? this.folderAssignmentId : null;
@@ -525,6 +527,8 @@ document.addEventListener('alpine:init', () => {
         date(value) { return portalDate(value, {precise:true}); },
         type(value) { return ({file: 'Digital file', 'digital-reference': 'Document reference', 'physical-original': 'Physical original'})[value] || value; },
         label(value) { return String(value || '').replaceAll('_', ' ').replace(/\b\w/g, letter => letter.toUpperCase()); },
+        classLabel(value) { return ({controlled_reference:'Controlled reference', organizational_record:'Organizational / operational record', audit_working_document:'Audit working document', official_audit_record:'Official audit record'})[value] || 'Unknown / unclassified'; },
+        revisionLabel(doc) { return doc.revisionKind === 'working' && doc.revisionState === 'draft' ? 'Working draft' : doc.revisionKind === 'official' ? 'Official revision' : 'Status unresolved'; },
         async inspect(document, open = true) {
             const number = ++this.detailNumber;
             this.detailTarget = document; this.detailLoading = true; this.detailError = ''; this.detail = null;
@@ -552,7 +556,7 @@ document.addEventListener('alpine:init', () => {
             this.previous = previous; this.notice = ''; this.error = '';
             this.form = { unitId: previous?.departmentId || this.unitId || this.tree.units.find(unit => unit.canCreate)?._id || '',
                 categoryId: previous?.categoryId || this.categoryId || '', title: previous?.title || '', description: previous?.description || '',
-                recordType: previous?.recordType || 'file', documentReference: previous?.documentReference || '', physicalLocation: previous?.physicalLocation || '',
+                documentClass: previous?.documentClass || '', recordType: previous?.recordType || 'file', documentReference: previous?.documentReference || '', physicalLocation: previous?.physicalLocation || '',
                 visibility: previous?.visibility || 'owner', downloadAllowed: previous?.downloadAllowed ?? true, copyAuthorized: false, checkId: '' };
             this.uploadFile = null; this.uploadDragging = false; this.uploadChecks = [];
             this.uploadDestination = { unitId: this.unitId, categoryId: this.categoryId,
@@ -601,7 +605,7 @@ document.addEventListener('alpine:init', () => {
                 } });
                 this.$refs.upload.close(); await this.refreshTree(); await this.load();
                 if (this.$refs.details.open) await this.inspect(result.data.data, false);
-                this.notice = this.previous ? 'New version saved. Earlier versions are preserved.' : 'Archive record saved.';
+                this.notice = this.previous ? 'Working draft saved. Earlier revisions are preserved; no approval was issued.' : 'Working draft saved. It is not approved or effective.';
             } catch (error) { this.error = this.message(error); }
             finally { this.saving = false; }
         },
@@ -609,7 +613,7 @@ document.addEventListener('alpine:init', () => {
             this.saving = true;
             try {
                 await window.axios.patch(`/api/v1/documents/${this.detail._id}/permissions`, { visibility: this.detail.visibility || 'owner',
-                    downloadAllowed: !!this.detail.downloadAllowed, accessUserIds: this.detail.accessUserIds || [] });
+                    downloadAllowed: !!this.detail.downloadAllowed, accessUserIds: [] });
                 this.notice = 'Document permissions updated.'; await this.refreshTree(); await this.load();
             } catch (error) { this.error = this.message(error); } finally { this.saving = false; }
         },

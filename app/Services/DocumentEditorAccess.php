@@ -13,15 +13,15 @@ class DocumentEditorAccess
         $request = Request::create('/', 'GET', $context);
         $query = app(QmsAuditArchive::class)->applyContext(app(QmsArchiveAccess::class)->documents($actor, true), $actor, $request);
         if (!$query->where('_id', $document->getKey())->exists()) { return false; }
-        return $this->classificationAllowed($actor, $document) && $this->scopeAllowed($actor, $document);
+        return true; // The shared document policy already checks membership, grants, assignments and classification.
     }
 
     private function units(User $actor, bool $editing)
     {
         $key = 'onlyoffice.units.'.(string) $actor->getKey().'.'.(int) $editing;
         if (!request()->attributes->has($key)) {
-            if (app(QmsArchiveAccess::class)->isAuditTeamLeader($actor)) {
-                $units = app(QmsRepositoryPolicy::class)->units();
+            if ((int) $actor->roleId === 1) {
+                $units = app(OrganizationScope::class)->units()->whereIn('_id', app(OrganizationScope::class)->values(app(OrganizationScope::class)->administrativeIds($actor)));
             } elseif (in_array($actor->archiveResponsibility, ['department_head'], true)) {
                 $units = Department::where('isActive', true)->where('ownershipVerified', true)->whereIn('_id', app(QmsArchiveAccess::class)->ids(($actor->archiveUnitIds ?? []) ?: [$actor->departmentId]));
             } elseif ((int) $actor->roleId === 1 && !in_array($actor->archiveResponsibility, ['college_dean', 'college_secretary', 'cluster_administrator'], true)) {
@@ -42,7 +42,7 @@ class DocumentEditorAccess
 
     public function classificationAllowed(User $actor, ArchiveDocument $document): bool
     {
-        if (app(QmsArchiveAccess::class)->isAuditTeamLeader($actor)) { return true; }
+        if (app(QmsArchiveAccess::class)->isAuditTeamLeader($actor) && app(OrganizationScope::class)->manages($actor, $document->departmentId)) { return true; }
         // Administrative roles do not override a protected classification in the editor.
         if (in_array($document->visibility, ['owner', 'restricted'], true) && (int) $actor->roleId !== 2) {
             return (string) $document->uploadedByUserId === (string) $actor->getKey()
@@ -53,6 +53,10 @@ class DocumentEditorAccess
 
     public function canEdit(User $actor, ArchiveDocument $document, bool $visibleChecked = false): bool
     {
+        if (!app(QmsDocumentIdentity::class)->ordinaryMutationAllowed($document)) { return false; }
+        if (\App\Models\AuditPlanAuthorizationEvidence::where('evidenceRevisionId', app(QmsDocumentIdentity::class)->revisionId($document))->exists()) {
+            return false;
+        }
         $folder = $document->categoryId ? app(QmsRequestReferences::class)->find(\App\Models\QmsCategory::class, $document->categoryId) : null;
         if ($folder?->folderPolicy === 'notes') {
             return $this->visible($actor, $document) && app(QmsRepositoryPolicy::class)->permissions($actor, $folder)['upload'];

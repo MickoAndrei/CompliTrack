@@ -32,12 +32,14 @@ class PasswordResetService
         }
     }
 
-    public function send(User $user, ?string $watch = null): void
+    public function send(User $user, ?string $watch = null, bool $accountSetup = false): void
     {
         $token = Str::random(64);
         PasswordResetToken::updateOrCreate(
             ['email' => strtolower($user->email)],
-            ['token' => hash('sha256', $token), 'createdAt' => now()->utc()],
+            ['token' => hash('sha256', $token), 'createdAt' => now()->utc(),
+                'purpose' => $accountSetup ? 'account_setup' : 'password_reset',
+                'userId' => $accountSetup ? (string) $user->getKey() : null],
         );
 
         if ($watch) {

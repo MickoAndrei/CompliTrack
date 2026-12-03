@@ -89,6 +89,9 @@ class AuthController extends Controller
             return response()->json(['message' => 'The current password is incorrect.'], 422);
         }
 
+        if ($reset->purpose === 'account_setup' && (string) $reset->userId === (string) $user->getKey()) {
+            $user->email_verified_at = now();
+        }
         $user->password = Hash::make($validated['password'], ['rounds' => 12]);
         $user->save();
 

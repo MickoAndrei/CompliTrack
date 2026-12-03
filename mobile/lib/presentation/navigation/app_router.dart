@@ -26,6 +26,7 @@ import '../screens/auth/reset_password_screen.dart';
 import '../screens/common/forbidden_403_screen.dart';
 import '../screens/common/profile_screen.dart';
 import '../screens/super_admin/settings_readonly_screen.dart';
+import '../screens/super_admin/documents_restricted_screen.dart';
 import '../screens/super_admin/super_admin_dashboard_screen.dart';
 import '../screens/super_admin/system_logs_screen.dart';
 import '../screens/super_admin/user_management_screen.dart';
@@ -152,7 +153,7 @@ class AppRouter {
               routes: [
                 GoRoute(
                   path: '/super-admin/documents',
-                  builder: (context, state) => const ArchiveRepositoryScreen(),
+                  builder: (context, state) => const DocumentsRestrictedScreen(),
                 ),
               ],
             ),

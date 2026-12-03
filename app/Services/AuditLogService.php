@@ -29,6 +29,7 @@ class AuditLogService
             'ipAddress' => $request->ip(),
             'userAgent' => $request->userAgent(),
             'category' => AuditLogFields::category($action, $entityType),
+            'domain' => AuditLogFields::domain($action, $entityType),
             'outcome' => $outcome,
             // Route templates carry no query strings, credentials or document content.
             'route' => $request->route()?->uri(),

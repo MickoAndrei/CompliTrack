@@ -106,7 +106,7 @@ class _ReportsViewScreenState extends State<ReportsViewScreen> {
           margin: const pw.EdgeInsets.all(36),
           build: (context) => [
             pw.Text(
-              'USTP Claveria CET · Compliance Report',
+              'USTP · Scoped Compliance Report',
               style: pw.TextStyle(
                 fontSize: 20,
                 fontWeight: pw.FontWeight.bold,
@@ -181,7 +181,7 @@ class _ReportsViewScreenState extends State<ReportsViewScreen> {
         children: [
           const AdminPageHeader(
             title: 'Reports',
-            subtitle: 'CET Admin · Generate compliance PDFs',
+            subtitle: 'Assigned scope · Generate compliance PDFs',
           ),
           Expanded(
             child: FutureBuilder<Map<String, dynamic>>(
@@ -338,7 +338,7 @@ class _ReportPanel extends StatelessWidget {
                   ),
                   color: AppColors.ustpNavy,
                   child: const Text(
-                    'USTP Claveria CET · Report Preview',
+                    'USTP · Scoped Report Preview',
                     style: TextStyle(
                       color: AppColors.ustpWhite,
                       fontSize: 9,

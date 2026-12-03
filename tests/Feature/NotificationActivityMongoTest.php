@@ -17,6 +17,7 @@ use Tests\TestCase;
 
 class NotificationActivityMongoTest extends TestCase
 {
+    use \Tests\Support\ConfiguresPilotRegistry;
     private ?string $databaseName = null;
 
     protected function setUp(): void
@@ -49,13 +50,14 @@ class NotificationActivityMongoTest extends TestCase
     private function account(int $role = 3, string $name = 'Inbox user'): User
     {
         return User::create(['fullName' => $name, 'email' => bin2hex(random_bytes(5)).'@example.test',
-            'roleId' => $role, 'isActive' => true, 'password' => Hash::make('Attention-test-password-123!')]);
+            'roleId' => $role, 'administrativeScopes' => $role === 1 ? [['level' => 'university', 'organizationId' => 'ustp']] : [], 'isActive' => true, 'password' => Hash::make('Attention-test-password-123!')]);
     }
 
     public function test_broadcast_delivers_to_active_department_auditors_and_auditees_only(): void
     {
         $department = Department::create(['departmentName' => 'Information Technology', 'collegeName' => 'CET', 'isActive' => true, 'unitType' => 'academic_department']);
         $other = Department::create(['departmentName' => 'Other department', 'collegeName' => 'CET', 'isActive' => true, 'unitType' => 'academic_department']);
+        $this->configurePilotRegistry([$department, $other]);
         $recipients = [];
         foreach ([2, 3] as $role) {
             foreach ([new ObjectId((string) $department->getKey()), (string) $department->getKey()] as $reference) {
@@ -166,6 +168,7 @@ class NotificationActivityMongoTest extends TestCase
     {
         $auditor = $this->account(2);
         $department = Department::create(['departmentName' => 'Inbox department', 'collegeName' => 'CET', 'isActive' => true]);
+        $this->configurePilotRegistry([$department]);
         $auditor->update(['assignedDepartmentIds' => [$department->getKey()]]);
         $audit = Audit::create(['auditorId' => $auditor->getKey(), 'departmentId' => $department->getKey(), 'status' => 'draft']);
         $notice = $this->notification($auditor, ['dedupeKey' => 'audit:'.$audit->getKey().':assigned']);
@@ -188,15 +191,17 @@ class NotificationActivityMongoTest extends TestCase
         $request = Request::create('/api/v1/logs');
         $request->setUserResolver(fn () => $super);
         app(AuditLogService::class)->record($request, 'Access denied', 'security', outcome: 'denied');
+        app(AuditLogService::class)->record($request, 'Reset password via web', 'user', $super->getKey());
         $this->actingAs($super)->getJson('/api/v1/logs?includeSummary=1&perPage=2')->assertOk()
-            ->assertJsonPath('meta.total', 5)->assertJsonPath('meta.lastPage', 3)->assertJsonPath('summary.activities', 5)
+            ->assertJsonPath('meta.total', 2)->assertJsonPath('meta.lastPage', 1)->assertJsonPath('summary.activities', 2)
             ->assertJsonPath('summary.security', 1)->assertJsonPath('summary.denied', 1);
-        foreach (['documents', 'permissions', 'audits', 'authentication', 'security'] as $category) {
+        foreach (['authentication', 'security'] as $category) {
             $this->getJson('/api/v1/logs?category='.$category)->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.category', $category);
         }
-        $this->getJson('/api/v1/logs?outcome=success')->assertJsonPath('meta.total', 4);
+        foreach (['documents', 'permissions', 'audits'] as $category) { $this->getJson('/api/v1/logs?category='.$category)->assertJsonPath('meta.total', 0); }
+        $this->getJson('/api/v1/logs?outcome=success')->assertJsonPath('meta.total', 1);
         $this->getJson('/api/v1/logs?outcome=denied')->assertJsonPath('meta.total', 1);
-        $this->getJson('/api/v1/logs?actor=Reviewer&userId='.$super->getKey())->assertJsonPath('meta.total', 5);
+        $this->getJson('/api/v1/logs?actor=Reviewer&userId='.$super->getKey())->assertJsonPath('meta.total', 2);
         $this->getJson('/api/v1/logs?actor=.*')->assertJsonPath('meta.total', 0);
         $this->getJson('/api/v1/logs?category=invalid')->assertUnprocessable();
         $this->getJson('/api/v1/logs?outcome=invalid')->assertUnprocessable();
@@ -208,7 +213,11 @@ class NotificationActivityMongoTest extends TestCase
         $super = $this->account(0);
         $log = new AuditLog(['action' => 'Viewed QMS document metadata', 'entityType' => 'archive_document']);
         $log->forceFill(['token' => 'secret-token', 'password' => 'secret-password', 'payload' => ['documentText' => 'protected-qms-content'], 'userAgent' => 'secret-header'])->save();
-        $response = $this->actingAs($super)->getJson('/api/v1/logs/'.$log->getKey())->assertOk();
+        $this->actingAs($super)->getJson('/api/v1/logs/'.$log->getKey())->assertNotFound();
+        $request = Request::create('/api/v1/logs'); $request->setUserResolver(fn () => $super);
+        app(AuditLogService::class)->record($request, 'Signed in', 'authentication', $super->getKey());
+        $technical = AuditLog::where('action', 'Signed in')->where('domain', 'system')->firstOrFail();
+        $response = $this->getJson('/api/v1/logs/'.$technical->getKey())->assertOk();
         foreach (['secret-token', 'secret-password', 'protected-qms-content', 'secret-header'] as $secret) {
             $response->assertDontSee($secret);
             $this->getJson('/api/v1/logs')->assertDontSee($secret);
@@ -220,6 +229,27 @@ class NotificationActivityMongoTest extends TestCase
         }
         $this->assertSame('Viewed QMS document metadata', $log->fresh()->action);
         $this->assertGreaterThanOrEqual(9, AuditLog::where('outcome', 'denied')->count());
+    }
+
+    public function test_technical_log_scope_filters_search_details_counts_and_csv(): void
+    {
+        $super = $this->account(0, 'Scoped Reviewer');
+        $request = Request::create('/api/v1/logs'); $request->setUserResolver(fn () => $super);
+        app(AuditLogService::class)->record($request, 'Signed in', 'authentication', $super->getKey());
+        $business = AuditLog::create(['domain' => 'document', 'action' => 'Viewed QMS document metadata', 'entityType' => 'archive_document', 'userName' => 'Secret CAR reference']);
+        $ambiguous = AuditLog::create(['action' => 'Signed in', 'entityType' => 'authentication', 'userName' => 'Legacy actor']);
+        $forged = AuditLog::create(['domain' => 'system', 'action' => 'Viewed QMS document metadata', 'entityType' => 'archive_document', 'userName' => 'Secret document']);
+        $this->actingAs($super)->getJson('/api/v1/logs?includeSummary=1&search=Scoped')->assertOk()
+            ->assertJsonPath('meta.total', 1)->assertJsonPath('summary.activities', 1);
+        $this->getJson('/api/v1/logs?search=Secret')->assertOk()->assertJsonPath('meta.total', 0);
+        foreach ([$business, $ambiguous, $forged] as $hidden) {
+            $this->getJson('/api/v1/logs/'.$hidden->getKey())->assertNotFound();
+        }
+        $csv = $this->get('/api/v1/logs/export?category=authentication')->assertOk()->streamedContent();
+        $this->assertStringContainsString('Signed in', $csv);
+        $this->assertStringNotContainsString('Secret', $csv);
+        $this->assertStringNotContainsString('Legacy actor', $csv);
+        $this->assertNotNull($business->fresh());
     }
 
     public function test_authentication_events_record_results_without_credentials(): void
@@ -242,6 +272,8 @@ class NotificationActivityMongoTest extends TestCase
         for ($attempt = 0; $attempt < 2; $attempt++) {
             $process = new Process([PHP_BINARY, 'scripts/apply-attention-indexes.php'], base_path(), [
                 'MONGODB_DATABASE' => $this->databaseName,
+                'MONGODB_LOCAL_DATABASE' => $this->databaseName,
+                'MONGODB_REMOTE_DATABASE' => $this->databaseName,
             ]);
             $process->setTimeout(30);
             $process->mustRun();

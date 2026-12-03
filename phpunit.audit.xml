@@ -18,8 +18,14 @@
         </include>
     </source>
     <php>
-        <env name="RUN_MONGODB_AUDIT_TESTS" value="1" force="true"/>
-        <env name="MONGODB_DATABASE" value="complitrack_audit_test_boot" force="true"/>
+        <!--
+            Fail closed. A caller must explicitly opt in and supply an authenticated,
+            isolated URI. The neutral selector prevents .env's active local/remote
+            application target from overriding the test URI.
+        -->
+        <env name="MONGODB_ACTIVE_ENVIRONMENT" value="" force="true"/>
+        <env name="MONGODB_URI" value="mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1000"/>
+        <env name="MONGODB_DATABASE" value="complitrack_audit_test_boot"/>
         <env name="APP_ENV" value="testing"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>

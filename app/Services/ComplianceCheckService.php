@@ -97,6 +97,8 @@ class ComplianceCheckService
         $check = $this->scopes->checks($actor)->where('_id', $objectId)->firstOrFail();
         abort_unless($this->scopes->canAccessDepartment($actor, MongoId::parse((string) $check->departmentId)), 403);
         abort_unless($check->result === 'non_compliant', 422, 'Only a nonconforming check can have a corrective action.');
+        abort_if((int) ($check->workflowVersion ?? 1) >= 2, 409,
+            'This CAR uses the versioned Part 2, independent verification and ATL concurrence workflow. Use its stage-specific action.');
         $previousStatus = $check->getRawOriginal('correctiveStatus');
         if ($nextStatus === 'closed') {
             $permissions = app(CarPermissions::class);
@@ -168,6 +170,7 @@ class ComplianceCheckService
     public static function allowedTransitions(ComplianceCheck $check): array
     {
         if ($check->result !== 'non_compliant') { return []; }
+        if ((int) ($check->workflowVersion ?? 1) >= 2) { return []; }
         return match ($check->correctiveStatus) {
             'open' => ['in_progress'], 'in_progress' => ['closed'], 'awaiting_verification' => ['in_progress', 'closed'],
             'returned_for_revision' => ['in_progress'], 'closed' => ['open'], default => ['open'],

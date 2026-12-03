@@ -12,6 +12,11 @@ use MongoDB\BSON\ObjectId;
 
 class RoleScopeService
 {
+    public function canAccessAuditBusiness(User $actor): bool
+    {
+        return (bool) $actor->isActive && in_array((int) $actor->roleId, [1, 2, 3], true);
+    }
+
     public function users(User $actor)
     {
         $query = User::query();
@@ -19,9 +24,9 @@ class RoleScopeService
         return match ((int) $actor->roleId) {
             0 => $query,
             1 => $query->whereIn('roleId', [2, 3])
-                ->whereIn('departmentId', array_merge($this->cetDepartmentIds(), array_map('strval', $this->cetDepartmentIds()))),
+                ->whereIn('departmentId', app(OrganizationScope::class)->values(app(OrganizationScope::class)->administrativeIds($actor, true))),
             2 => $query->where('roleId', 3)
-                ->whereIn('departmentId', $this->assignedDepartmentIds($actor)),
+                ->whereIn('departmentId', app(OrganizationScope::class)->values(app(OrganizationScope::class)->units(true)->whereIn('_id', $this->assignedDepartmentIds($actor))->get(['_id'])->modelKeys())),
             3 => $query->where('_id', $actor->getKey()),
             default => $query->whereRaw(['_id' => null]),
         };
@@ -29,11 +34,12 @@ class RoleScopeService
 
     public function departments(User $actor)
     {
-        $query = Department::whereNotIn('unitType', ['college_office', 'legacy_unclassified']);
+        $query = ((int) $actor->roleId === 0 ? Department::query() : app(OrganizationScope::class)->units(true))
+            ->whereNotIn('unitType', ['college_office', 'legacy_unclassified']);
 
         return match ((int) $actor->roleId) {
             0 => $query,
-            1 => $query->where('collegeName', 'CET'),
+            1 => $query->whereIn('_id', app(OrganizationScope::class)->values(app(OrganizationScope::class)->administrativeIds($actor, true))),
             2 => $query->whereIn('_id', $this->assignedDepartmentIds($actor)),
             3 => $query->where('_id', $this->objectId($actor->departmentId)),
             default => $query->whereRaw(['_id' => null]),
@@ -48,12 +54,19 @@ class RoleScopeService
     public function checks(User $actor)
     {
         $query = ComplianceCheck::query();
+        if (!$this->canAccessAuditBusiness($actor)) {
+            return $query->whereRaw(['_id' => ['$exists' => false]]);
+        }
+        if ((int) $actor->roleId !== 0) {
+            $query->whereIn('departmentId', app(OrganizationScope::class)->values(app(OrganizationScope::class)->units(true)->get(['_id'])->modelKeys()));
+        }
 
         return match ((int) $actor->roleId) {
-            0 => $query,
-            1 => $query->whereIn('departmentId', $this->cetDepartmentIds()),
-            2 => $query->where('auditorId', new ObjectId((string) $actor->getKey())),
-            3 => $query->where('auditeeId', new ObjectId((string) $actor->getKey())),
+            1 => $query->whereIn('departmentId', app(OrganizationScope::class)->values(app(OrganizationScope::class)->administrativeIds($actor, true))),
+            2 => $query->where('auditorId', new ObjectId((string) $actor->getKey()))
+                ->whereIn('departmentId', app(OrganizationScope::class)->values(app(QmsRepositoryPolicy::class)->auditorUnitIds($actor))),
+            3 => $query->where('auditeeId', new ObjectId((string) $actor->getKey()))
+                ->whereNotIn('correctiveStatus', ['proposed', 'draft']),
             default => $query->whereRaw(['_id' => null]),
         };
     }
@@ -66,21 +79,26 @@ class RoleScopeService
 
     public function auditLogs(User $actor)
     {
-        abort_unless((int) $actor->roleId === 0, 403);
+        abort_unless($actor->isActive && (int) $actor->roleId === 0, 403);
 
-        return AuditLog::query();
+        return AuditLog::query()->whereRaw(\App\Support\AuditLogFields::technicalFilter());
     }
 
     public function canAccessDepartment(User $actor, ObjectId $departmentId): bool
     {
+        if (!$actor->isActive) { return false; }
         if ((int) $actor->roleId === 0) {
-            return true;
+            return false;
         }
 
         if ((int) $actor->roleId === 1) {
-            return Department::where('_id', $departmentId)
-                ->where('collegeName', 'CET')
-                ->exists();
+            return in_array((string) $departmentId, array_map('strval', app(OrganizationScope::class)->administrativeIds($actor, true)), true);
+        }
+
+        if (!app(OrganizationScope::class)->units(true)->where('_id', $departmentId)->exists()) { return false; }
+
+        if ((int) $actor->roleId === 2) {
+            return app(QmsRepositoryPolicy::class)->auditorUnitAllowed($actor, (string) $departmentId);
         }
 
         return in_array(
@@ -101,13 +119,6 @@ class RoleScopeService
             static fn ($id) => $id instanceof ObjectId ? $id : new ObjectId((string) $id),
             $ids,
         ), SORT_REGULAR));
-    }
-
-    private function cetDepartmentIds(): array
-    {
-        return Department::where('collegeName', 'CET')->get(['_id'])
-            ->map(static fn ($department) => new ObjectId((string) $department->getKey()))
-            ->all();
     }
 
     private function objectId(?string $id): ?ObjectId

@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Sanctum\Sanctum;
+use App\Contracts\{AuditPlanAuthorizationVerifier, AuditPlanPublicationObserver};
+use App\Services\{NullAuditPlanPublicationObserver, UnavailableAuditPlanAuthorizationVerifier};
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -18,7 +20,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->bind(AuditPlanAuthorizationVerifier::class, UnavailableAuditPlanAuthorizationVerifier::class);
+        $this->app->bind(AuditPlanPublicationObserver::class, NullAuditPlanPublicationObserver::class);
     }
 
     /**

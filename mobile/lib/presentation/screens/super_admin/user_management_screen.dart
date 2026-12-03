@@ -52,7 +52,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     _isPreloadingMetadata = true;
     try {
       final results = await Future.wait([
-        DepartmentRepository().getDepartments(campus: 'Claveria'),
+        DepartmentRepository().getDepartments(),
         _userRepository.getOptions(),
       ]);
       if (mounted) {
@@ -108,7 +108,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     setState(() => _loadingFormUserId = user.id);
     try {
       final results = await Future.wait([
-        DepartmentRepository().getDepartments(campus: 'Claveria'),
+        DepartmentRepository().getDepartments(),
         _userRepository.getOptions().then<Map<String, dynamic>?>(
           (opt) => opt,
           onError: (_) => null,
@@ -144,7 +144,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     setState(() => _isLoadingCreateForm = true);
     try {
       final results = await Future.wait([
-        DepartmentRepository().getDepartments(campus: 'Claveria'),
+        DepartmentRepository().getDepartments(),
         _userRepository.getOptions().then<Map<String, dynamic>?>(
           (opt) => opt,
           onError: (_) => null,
@@ -193,19 +193,23 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
             onPressed: () async {
               Navigator.pop(context);
               try {
-                await _userRepository.deactivateUser(user.id);
-              } catch (_) {}
-              if (mounted) {
+                if (user.isActive) {
+                  await _userRepository.deactivateUser(user.id);
+                } else {
+                  await _userRepository.reactivateUser(user.id);
+                }
+                if (!mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      user.isActive
-                          ? '${user.fullName} deactivated'
-                          : '${user.fullName} activated',
-                    ),
-                  ),
+                  SnackBar(content: Text(user.isActive
+                      ? '${user.fullName} deactivated'
+                      : '${user.fullName} activated')),
                 );
                 _loadUsers();
+              } catch (_) {
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Account status could not be changed.')),
+                );
               }
             },
             child: Text(user.isActive ? 'Deactivate' : 'Activate'),

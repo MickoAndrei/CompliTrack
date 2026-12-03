@@ -14,14 +14,14 @@ const rows = Array.from({ length: 12 }, (_, index) => ({
     finding: 'An inspection record is missing.', auditorRemarks: 'Original register inspected on site.',
     departmentId: 'engineering', departmentName: 'Engineering', auditeeName: 'Responsible Auditee', auditorName: 'Assigned Auditor',
     referenceStandard: 'ISO 9001 clause 9.2', correctiveStatus: 'in_progress', displayStatus: 'awaiting_verification', statusLabel: 'Awaiting Verification',
-    createdAt: '2026-11-01T10:00:00Z', dueDate: '2026-11-20T10:00:00Z', allowedTransitions: ['closed'],
+    createdAt: '2026-11-01T10:00:00Z', dueDate: '2026-11-20T10:00:00Z', allowedTransitions: [], canVerify: true, recordVersion: 3, workflowVersion: 2,
     evidence: [{ id: id(99), name: 'Inspection evidence.pdf', canDownload: true }],
     responses: [{ method: 'physical-original', notes: 'Signed original available for inspection', availability: 'available', at: '2026-11-03T10:00:00Z', actor: 'Responsible Auditee' }],
     timeline: [
         { label: 'Open', kind: 'status', state: 'completed', at: '2026-11-01T10:00:00Z', actor: 'Assigned Auditor', role: 'Auditor' },
         { label: 'Returned for revision', kind: 'status', state: 'completed', returned: true, at: '2026-11-02T10:00:00Z', actor: 'Assigned Auditor', remarks: 'Provide the signed original' },
         { label: 'Corrective evidence resubmitted — Awaiting Verification', kind: 'evidence', state: 'current', at: '2026-11-03T10:00:00Z', actor: 'Responsible Auditee' },
-        { label: 'Awaiting auditor verification', kind: 'upcoming', state: 'upcoming', at: null, actor: null },
+        { label: 'Closure recommendation or further action', kind: 'upcoming', state: 'upcoming', at: null, actor: null },
     ],
 }));
 let origin;
@@ -36,9 +36,16 @@ const server = http.createServer((request, response) => {
         const page = Math.min(Number(url.searchParams.get('page') || 1), Math.max(1, Math.ceil(filtered.length / 10)));
         return json(response, { data: filtered.slice((page - 1) * 10, page * 10), summary: { total: rows.length, inProgress: 0, awaitingVerification: rows.filter(row => row.displayStatus === 'awaiting_verification').length, closed: rows.filter(row => row.correctiveStatus === 'closed').length }, departments: [{ id: 'engineering', name: 'Engineering' }], meta: { total: filtered.length, currentPage: page, lastPage: Math.max(1, Math.ceil(filtered.length / 10)) } });
     }
-    const match = /^\/api\/v1\/compliance-checks\/([a-f0-9]+)(\/status)?$/.exec(url.pathname);
+    const match = /^\/api\/v1\/compliance-checks\/([a-f0-9]+)(\/(?:status|verification))?$/.exec(url.pathname);
     if (match) {
         const row = rows.find(row => row._id === match[1]);
+        if (request.method === 'POST' && match[2] === '/verification') {
+            let body = ''; request.on('data', data => { body += data; }); request.on('end', () => {
+                const data = JSON.parse(body); assert.equal(data.result, 'pass'); assert.equal(data.version, 3); assert.ok(data.remarks);
+                row.correctiveStatus = row.displayStatus = 'closure_recommended'; row.statusLabel = 'Closure Recommended'; row.canVerify = false; row.recordVersion = 4;
+                json(response, { data: row, message: 'Closure recommended for ATL review; the CAR is not officially closed.' });
+            }); return;
+        }
         if (request.method === 'PATCH') {
             let body = ''; request.on('data', data => { body += data; }); request.on('end', () => {
                 const data = JSON.parse(body); assert.ok(data.remarks); assert.equal(data.correctiveStatus, 'closed');
@@ -100,15 +107,16 @@ const server = http.createServer((request, response) => {
         await waitFor(`${app}.rows.length === 1 && !${app}.loading`);
         assert.equal(requests.filter(request => request.path === '/api/v1/compliance-checks').at(-1).params.departmentId, 'engineering');
         await evaluate("document.querySelector('.car-record button').click()"); await waitFor(`${app}.detail && !${app}.detailLoading`);
-        await evaluate(`${app}.remarks='Verified original inspection register'; ${app}.submitTransition()`);
-        await waitFor(`${app}.detail?.correctiveStatus === 'closed' && !${app}.saving`);
-        assert.equal(requests.filter(request => request.method === 'PATCH').length, 1);
-        assert.equal(await evaluate(`${app}.rows.length`), 0, 'Closed record leaves Awaiting Verification filter');
+        await evaluate(`${app}.remarks='Verified original inspection register and effectiveness'; ${app}.verificationResult='pass'; ${app}.verificationMethod='physical-original'; ${app}.submitTransition()`);
+        await waitFor(`${app}.detail?.correctiveStatus === 'closure_recommended' && !${app}.saving`);
+        assert.equal(requests.filter(request => request.method === 'POST' && request.path.endsWith('/verification')).length, 1);
+        assert.equal(await evaluate(`${app}.notice.includes('not officially closed')`), true);
+        assert.equal(await evaluate(`${app}.rows.length`), 0, 'Recommended record leaves Awaiting Verification filter');
         await evaluate("document.querySelector('.car-files [data-evidence-preview]').click()");
         await waitFor("document.querySelector('#evidence-preview-modal').open");
         assert.equal(await evaluate("document.querySelector('.car-dialog').open"), true, 'Preview preserves CAR details');
         assert.deepEqual(exceptions, [], 'No JavaScript exceptions');
-        console.log('Passed CAR browser checks: cards, read-only badges, details, timeline, pagination, filters, verification, evidence preview, 1440/768/390/320px.');
+        console.log('Passed CAR browser checks: cards, read-only badges, details, timeline, pagination, filters, closure recommendation without closure, evidence preview, 1440/768/390/320px.');
         await send('Browser.close');
     } finally { socket?.close(); browser.kill(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

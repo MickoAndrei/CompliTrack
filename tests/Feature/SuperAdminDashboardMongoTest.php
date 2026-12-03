@@ -37,10 +37,10 @@ class SuperAdminDashboardMongoTest extends TestCase
         return User::create(['fullName' => 'Dashboard test', 'email' => bin2hex(random_bytes(5)).'@example.test', 'roleId' => $role, 'isActive' => true]);
     }
 
-    public function test_dashboard_distinguishes_completed_evaluations_legacy_checks_cars_and_authorized_storage(): void
+    public function test_technical_dashboard_does_not_expose_audit_or_document_data(): void
     {
         $super = $this->actor();
-        $college = College::create(['collegeCode' => 'CET', 'collegeName' => 'CET', 'isActive' => true]);
+        $college = College::create(['collegeCode' => 'CET', 'collegeName' => 'CET', 'isActive' => true, 'pilotEnabled' => true]);
         $units = collect(config('qms.departments'))->map(fn ($name, $code) => Department::create(['departmentCode' => $code,
             'departmentName' => $name, 'collegeName' => 'CET', 'collegeId' => $college->getKey(), 'unitType' => 'academic_department', 'ownershipVerified' => true, 'isActive' => true]))->values();
         $office = Department::create(['departmentName' => 'Office of the Dean', 'collegeName' => 'CET', 'collegeId' => $college->getKey(), 'unitType' => 'college_office', 'ownershipVerified' => true, 'isActive' => true]);
@@ -63,22 +63,14 @@ class SuperAdminDashboardMongoTest extends TestCase
         }
         $response = $this->actingAs($super)->getJson('/api/v1/system/dashboard')->assertOk()
             ->assertJsonPath('data.stats.totalUsers', 2)->assertJsonPath('data.stats.cetDepartments', 5)
-            ->assertJsonPath('data.stats.activeAudits', 4)->assertJsonPath('data.stats.openCars', 2)
-            ->assertJsonPath('data.stats.archivedDocuments', 3)->assertJsonPath('data.stats.archiveStorageBytes', 1050112)
-            ->assertJsonPath('data.recordSummary.legacyChecks', 3)->assertJsonPath('data.recordSummary.checklistLinkedCars', 1)
-            ->assertJsonCount(5, 'data.departmentCompliance')->assertJsonCount(6, 'data.recentAuditActivity')->assertJsonCount(6, 'data.userGrowth')
-            ->assertJsonPath('data.correctiveAttention.0.reference', 'LEGACY-OPEN')->assertJsonPath('data.correctiveAttention.0.overdue', true);
-        $comparison = collect($response->json('data.departmentCompliance'))->keyBy('code');
-        $this->assertEquals(50, $comparison['CET-ABE']['percentage']);
-        $this->assertSame(['N' => 1, 'C' => 1, 'O' => 1], $comparison['CET-ABE']['counts']);
-        $this->assertNull($comparison['CET-ENV']['percentage']);
-        $this->assertEquals(0, $comparison['CET-FPT']['percentage']);
-        $this->assertNull($comparison['CET-HM']['percentage']);
-        $this->assertNull($comparison['CET-IT']['percentage']);
-        $this->assertSame(0, $response->json('data.userGrowth.0.count'));
+            ->assertJsonMissingPath('data.stats.activeAudits')->assertJsonMissingPath('data.stats.openCars')
+            ->assertJsonMissingPath('data.stats.archivedDocuments')->assertJsonMissingPath('data.stats.archiveStorageBytes')
+            ->assertJsonMissingPath('data.recordSummary')->assertJsonMissingPath('data.departmentCompliance')
+            ->assertJsonMissingPath('data.recentAuditActivity')->assertJsonMissingPath('data.correctiveAttention')
+            ->assertJsonCount(6, 'data.userGrowth');
         $linked->update(['correctiveStatus' => 'closed']);
-        $afterClosure = $this->getJson('/api/v1/system/dashboard')->assertOk()->assertJsonPath('data.stats.openCars', 1);
-        $this->assertSame(1, collect($afterClosure->json('data.departmentCompliance'))->keyBy('code')['CET-ABE']['counts']['N']);
+        $this->getJson('/api/v1/system/dashboard')->assertOk()->assertJsonMissingPath('data.stats.openCars');
+
     }
 
     public function test_management_routes_remain_super_admin_only_and_do_not_grant_audit_editing(): void
@@ -96,49 +88,42 @@ class SuperAdminDashboardMongoTest extends TestCase
         $this->get('/audits')->assertForbidden();
         $this->postJson('/api/v1/compliance-checks', ['departmentId' => (string) new ObjectId(), 'auditeeId' => (string) new ObjectId(),
             'referenceStandard' => 'ISO9001-9.2', 'result' => 'compliant'])->assertForbidden();
-        $this->get('/super-admin/dashboard')->assertSee('Not Yet Assessed')->assertSee('Archive Storage Usage')->assertSee('System Health');
-        $this->get('/super-admin/departments')->assertSee('Positions')->assertSee('College Secretary');
+        $this->get('/super-admin/dashboard')->assertDontSee('Department Compliance')->assertDontSee('Active Audits')->assertSee('System Health');
+        $this->get('/super-admin/organizations')->assertOk()->assertSee('Organization Registry')->assertSee('Administrative scope');
     }
 
-    public function test_department_college_dropdown_choices_can_be_saved(): void
+    public function test_department_choices_require_configured_parents_and_preserve_parent_identity(): void
     {
         $this->actingAs($this->actor());
-        College::create(['collegeCode' => 'CET', 'collegeName' => 'College of Engineering and Technology', 'isActive' => true]);
-        foreach (['CET', 'College of Agriculture', 'College of Arts and Sciences'] as $index => $college) {
-            $this->postJson('/api/v1/departments', ['departmentCode' => 'CHOICE-'.$index,
-                'departmentName' => $index === 0 ? array_values(config('qms.departments'))[0] : 'Test department '.$index,
-                'collegeName' => $college, 'campusName' => 'Claveria'])->assertCreated()->assertJsonPath('data.collegeName', $college);
+        $campus = \App\Models\Campus::create(['campusKey' => 'synthetic-a', 'campusName' => 'Synthetic Campus A', 'isActive' => true]);
+        foreach (['SYN-A', 'SYN-B'] as $index => $code) {
+            $this->postJson('/api/v1/organizations', ['level' => 'college', 'code' => $code, 'name' => 'Synthetic College '.$index,
+                'parentId' => (string) $campus->getKey()])->assertCreated()->assertJsonPath('data.pilotEnabled', false);
+            $this->postJson('/api/v1/departments', ['departmentCode' => 'CHOICE-'.$index, 'departmentName' => 'Synthetic department '.$index,
+                'collegeName' => $code, 'campusName' => 'Synthetic Campus A'])->assertCreated()->assertJsonPath('data.collegeName', $code);
         }
-        $department = Department::where('collegeName', 'College of Agriculture')->firstOrFail();
-        $this->patchJson('/api/v1/departments/'.$department->getKey(), ['collegeName' => 'College of Arts and Sciences'])
-            ->assertOk()->assertJsonPath('data.collegeName', 'College of Arts and Sciences');
-        foreach (config('qms.campuses') as $campus) {
-            $college = array_key_first(config('qms.campusColleges')[$campus]);
-            if ($college === 'CET') { $college = 'College of Agriculture'; }
-            $this->patchJson('/api/v1/departments/'.$department->getKey(), ['campusName' => $campus, 'collegeName' => $college])
-                ->assertOk()->assertJsonPath('data.campusName', $campus);
-        }
+        $department = Department::where('departmentCode', 'CHOICE-0')->firstOrFail();
+        $parent = $department->collegeId;
+        $this->patchJson('/api/v1/departments/'.$department->getKey(), ['collegeName' => 'SYN-B'])->assertUnprocessable();
+        $this->assertSame($parent, $department->fresh()->collegeId);
+        $this->patchJson('/api/v1/organizations/unit/'.$department->getKey(), ['name' => 'Renamed synthetic department'])->assertOk();
+        $this->assertSame($parent, $department->fresh()->collegeId);
     }
 
-    public function test_departments_reject_colleges_from_a_different_campus_and_accept_campus_level_records(): void
+    public function test_unconfigured_and_cross_campus_department_parents_are_rejected(): void
     {
         $this->actingAs($this->actor());
-        $payload = ['departmentCode' => 'OFFICIAL-TEST', 'departmentName' => 'Test department', 'campusName' => 'Cagayan de Oro'];
-        $this->postJson('/api/v1/departments', $payload + ['collegeName' => 'College of Agriculture'])
-            ->assertUnprocessable()->assertJsonValidationErrors('collegeName');
+        $payload = ['departmentCode' => 'SYN-UNIT', 'departmentName' => 'Synthetic unit', 'campusName' => 'Synthetic Campus A'];
+        $this->postJson('/api/v1/departments', $payload + ['collegeName' => 'UNCONFIGURED'])->assertUnprocessable()->assertJsonValidationErrors('collegeName');
         $this->postJson('/api/v1/departments', $payload)->assertUnprocessable()->assertJsonValidationErrors('collegeName');
-        $id = $this->postJson('/api/v1/departments', $payload + ['collegeName' => 'College of Nursing'])
-            ->assertCreated()->assertJsonPath('data.collegeName', 'College of Nursing')->json('data._id');
-        $this->patchJson('/api/v1/departments/'.$id, ['campusName' => 'Claveria'])
-            ->assertUnprocessable()->assertJsonValidationErrors('collegeName');
-        $this->assertSame('Cagayan de Oro', Department::findOrFail($id)->campusName);
-        $this->patchJson('/api/v1/departments/'.$id, ['campusName' => 'Claveria', 'collegeName' => 'College of Arts and Sciences'])->assertOk();
-        $this->patchJson('/api/v1/departments/'.$id, ['campusName' => 'Jasaan', 'collegeName' => null])
-            ->assertOk()->assertJsonPath('data.collegeName', null);
-        $this->postJson('/api/v1/departments', array_merge($payload, ['campusName' => 'Jasaan', 'collegeName' => 'College of Agriculture']))
-            ->assertUnprocessable()->assertJsonValidationErrors('collegeName');
-        $this->postJson('/api/v1/departments', array_merge($payload, ['departmentCode' => 'CAMPUS-LEVEL', 'campusName' => 'Jasaan']))
-            ->assertCreated()->assertJsonPath('data.collegeName', null);
+        $campus = \App\Models\Campus::create(['campusKey' => 'synthetic-b', 'campusName' => 'Synthetic Campus B', 'isActive' => true]);
+        $this->postJson('/api/v1/organizations', ['level' => 'college', 'code' => 'SYN-B', 'name' => 'Synthetic College B',
+            'parentId' => (string) $campus->getKey()])->assertCreated();
+        $this->postJson('/api/v1/departments', $payload + ['collegeName' => 'SYN-B'])->assertUnprocessable()->assertJsonValidationErrors('collegeName');
+        $id = $this->postJson('/api/v1/departments', array_replace($payload, ['collegeName' => 'SYN-B', 'campusName' => 'Synthetic Campus B']))
+            ->assertCreated()->json('data._id');
+        $this->patchJson('/api/v1/departments/'.$id, ['campusName' => 'Synthetic Campus A'])->assertUnprocessable();
+        $this->assertSame('Synthetic Campus B', Department::findOrFail($id)->campusName);
     }
 
     public function test_department_sorting_and_search_apply_before_five_row_pagination(): void

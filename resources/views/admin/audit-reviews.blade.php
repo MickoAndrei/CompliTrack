@@ -18,6 +18,14 @@
         @endforeach
     </div>
     <div class="review-panel">
+        <details class="review-consolidation">
+            <summary>Scoped accepted-result consolidation</summary>
+            <p class="atl-muted">Working analytics use each accepted audit's exact submitted result version. They are grouped by cycle, campus, unit and process and do not constitute an official report.</p>
+            <div class="review-table-wrap"><table class="review-table"><thead><tr><th>Cycle</th><th>Campus</th><th>Unit</th><th>Process</th><th>Audits</th><th>N</th><th>C</th><th>O</th></tr></thead><tbody>
+                @forelse($consolidation as $row)<tr><td data-label="Cycle">{{ $row['cycle'] }}</td><td data-label="Campus">{{ $row['campus'] }}</td><td data-label="Unit">{{ $row['unit'] }}</td><td data-label="Process">{{ $row['process'] }}</td><td data-label="Audits">{{ $row['audits'] }}</td><td data-label="N">{{ $row['N'] }}</td><td data-label="C">{{ $row['C'] }}</td><td data-label="O">{{ $row['O'] }}</td></tr>
+                @empty<tr><td colspan="8" class="review-empty">No accepted result versions are available in your authorized scope.</td></tr>@endforelse
+            </tbody></table></div>
+        </details>
         <form method="GET" action="/audits" class="review-filters" aria-label="Filter review queue" data-review-filters>
             <input type="hidden" name="view" value="reviews">
             <label class="review-search">Search<input name="search" value="{{ request('search') }}" placeholder="Audit reference, title or department" maxlength="160"></label>

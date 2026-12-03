@@ -168,7 +168,7 @@ function Start-ManagedServices {
 function Stop-ManagedServices {
     $script:servicesStopped = $true
     try {
-        & (Join-Path $repoRoot 'stop-complitrack.ps1')
+        & (Join-Path $repoRoot 'stop-complitrack.ps1') -KeepNgrok
     } catch {
         Write-SwitchLog ('Managed service stop script failed: {0}' -f $_.Exception.GetType().Name)
         throw

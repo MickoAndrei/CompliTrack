@@ -8,6 +8,22 @@ class DepartmentRepository {
 
   DepartmentRepository({Dio? dio}) : _dio = dio ?? ApiClient().dio;
 
+  Future<Map<String, Map<String, String>>> getOrganizationCatalog() async {
+    final response = await _dio.get('/api/v1/organizations');
+    final catalog = <String, Map<String, String>>{};
+    final colleges = response.data['colleges'] as List? ?? [];
+    for (final college in colleges.whereType<Map>()) {
+      if (college['isActive'] != true) continue;
+      final campus = '${college['campusName'] ?? ''}'
+          .replaceFirst(RegExp(r'^USTP\s+', caseSensitive: false), '')
+          .replaceFirst(RegExp(r'\s+Campus$', caseSensitive: false), '');
+      final code = '${college['collegeCode'] ?? ''}';
+      if (campus.isEmpty || code.isEmpty) continue;
+      catalog.putIfAbsent(campus, () => {})[code] = '${college['collegeName'] ?? code}';
+    }
+    return catalog;
+  }
+
   Future<List<DepartmentModel>> getDepartments({String? campus}) async {
     final departments = <DepartmentModel>[];
     var page = 1;

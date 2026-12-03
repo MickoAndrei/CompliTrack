@@ -173,7 +173,8 @@ class AuditWorkflowMongoTest extends TestCase
         $this->post('/audits/'.$audit->getKey().'/requests', ['version' => $audit->fresh()->version, 'itemId' => $audit->fresh()->items[1]['id'], 'auditeeId' => (string) $person->getKey(), 'description' => 'Please make the original available', 'referenceStandard' => 'ISO9001-9.2'])->assertRedirect()->assertSessionHasNoErrors();
         $draft = $this->get('/audits/'.$audit->getKey())->assertOk()->assertHeader('Cache-Control', 'no-store, private')
             ->assertSee('Audit Checklist')->assertSee('Auditee Interviews')->assertSee('Review &amp; Submit', false)
-            ->assertSee('workspace-question-dialog')->assertSee('Mark checklist ready')->assertDontSee('name="result"', false)
+            ->assertSee('workspace-question-dialog')->assertSee('Mark checklist ready')->assertSee('name="result"', false)
+            ->assertSee('Preparation readiness is advisory')
             ->assertSee('Workspace Auditee')->assertSee('Internal factual interview note')->assertSee('Please make the original available')
             ->assertViewHas('readiness', fn ($value) => !$value['eligible'] && $value['decisions'] === 2);
         $this->saveAction($audit, 'ready')->assertSessionHasNoErrors();
@@ -209,7 +210,7 @@ class AuditWorkflowMongoTest extends TestCase
         $auditor->forceFill(['departmentId' => $homeId, 'conflictDepartmentIds' => [$audit->departmentId]])->save();
         $this->postJson('/audits', $data)->assertUnprocessable()->assertJsonValidationErrors('auditorId');
         $auditor->forceFill(['conflictDepartmentIds' => []])->save();
-        $office = Department::create(['collegeName' => 'CET', 'departmentName' => 'Office of the Dean', 'unitType' => 'college_office', 'ownershipVerified' => true, 'isActive' => true]);
+        $office = Department::create(['collegeId' => Department::findOrFail($audit->departmentId)->collegeId, 'collegeName' => 'CET', 'departmentName' => 'Office of the Dean', 'unitType' => 'college_office', 'ownershipVerified' => true, 'isActive' => true]);
         $this->postJson('/audits', array_replace($data, ['departmentId' => (string) $office->getKey()]))->assertUnprocessable()->assertJsonValidationErrors('departmentId');
         $plan = \App\Models\ArchiveDocument::findOrFail($audit->planId);
         $authorization = $plan->assignmentAuthorization;
@@ -416,6 +417,8 @@ class AuditWorkflowMongoTest extends TestCase
         $this->actingAs($auditor)->getJson('/api/v1/compliance-checks')->assertOk()->assertJsonPath('meta.total', 1);
         $this->getJson('/api/v1/documents')->assertOk()->assertJsonPath('meta.total', 0);
         $check->update(['linkedArchiveIds' => [$archive->getKey()]]);
+        $this->getJson('/api/v1/documents')->assertOk()->assertJsonPath('meta.total', 0);
+        $check->forceFill(['sourceAuditId' => $audit->getKey()])->save();
         $this->getJson('/api/v1/documents')->assertOk()->assertJsonPath('meta.total', 1);
         $this->patchJson('/api/v1/compliance-checks/'.$check->getKey().'/status', ['correctiveStatus' => 'closed'])->assertUnprocessable();
         $this->patchJson('/api/v1/compliance-checks/'.$check->getKey().'/status', ['correctiveStatus' => 'closed', 'remarks' => 'Corrective action verified'])->assertOk();

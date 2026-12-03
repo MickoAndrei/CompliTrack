@@ -8,6 +8,7 @@ use Tests\TestCase;
 
 class LiveRetestReportTest extends TestCase
 {
+    use \Tests\Support\ConfiguresPilotRegistry;
     private ?string $database = null;
 
     protected function setUp(): void
@@ -36,7 +37,8 @@ class LiveRetestReportTest extends TestCase
             'departmentName' => $name, 'collegeName' => 'CET', 'unitType' => 'academic_department', 'ownershipVerified' => true, 'isActive' => true]))->values();
         $units->push(Department::create(['departmentCode' => 'CET-DEAN', 'departmentName' => 'Office of the Dean', 'collegeName' => 'CET',
             'unitType' => 'college_office', 'ownershipVerified' => true, 'isActive' => true]));
-        $atl = User::create(['fullName' => 'Isolated report ATL', 'roleId' => 1, 'isActive' => true]);
+        $college = $this->configurePilotRegistry($units);
+        $atl = User::create(['administrativeScopes' => [['level' => 'college', 'organizationId' => (string) $college->getKey()]], 'fullName' => 'Isolated report ATL', 'roleId' => 1, 'isActive' => true]);
         $other = User::create(['fullName' => 'Isolated other ATL', 'roleId' => 1, 'isActive' => true]);
         $auditor = User::create(['fullName' => 'Isolated auditor', 'roleId' => 2, 'isActive' => true]);
         $plan = ArchiveDocument::create(['title' => 'Isolated CET annual plan', 'departmentId' => $units[5]->getKey(), 'ownershipVerified' => true]);

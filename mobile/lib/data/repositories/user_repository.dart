@@ -35,7 +35,6 @@ class UserRepository {
     required int roleId,
     String? departmentId,
     String? officeName,
-    bool? isActive,
     List<String>? assignedDepartmentIds,
     String? archiveResponsibility,
     List<String>? archiveUnitIds,
@@ -51,7 +50,6 @@ class UserRepository {
         if (departmentId != null) 'departmentId': departmentId,
         if (officeName != null && officeName.isNotEmpty)
           'officeName': officeName,
-        if (isActive != null) 'isActive': isActive,
         if (assignedDepartmentIds != null)
           'assignedDepartmentIds': assignedDepartmentIds,
         if (archiveResponsibility != null && archiveResponsibility.isNotEmpty)
@@ -72,7 +70,6 @@ class UserRepository {
     int? roleId,
     String? departmentId,
     String? officeName,
-    bool? isActive,
     List<String>? assignedDepartmentIds,
     String? archiveResponsibility,
     List<String>? archiveUnitIds,
@@ -87,7 +84,6 @@ class UserRepository {
         if (roleId != null) 'roleId': roleId,
         if (departmentId != null) 'departmentId': departmentId,
         if (officeName != null) 'officeName': officeName,
-        if (isActive != null) 'isActive': isActive,
         if (assignedDepartmentIds != null)
           'assignedDepartmentIds': assignedDepartmentIds,
         if (archiveResponsibility != null)
@@ -102,7 +98,12 @@ class UserRepository {
 
   Future<bool> deactivateUser(String userId) async {
     final response =
-        await _dio.patch('/api/v1/users/$userId', data: {'isActive': false});
+        await _dio.delete('/api/v1/users/$userId');
+    return response.statusCode == 200;
+  }
+
+  Future<bool> reactivateUser(String userId) async {
+    final response = await _dio.post('/api/v1/users/$userId/reactivate');
     return response.statusCode == 200;
   }
 

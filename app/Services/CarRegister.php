@@ -16,11 +16,16 @@ class CarRegister extends CorrectiveActionPresenter
     public function scope(User $actor)
     {
         abort_unless($actor->isActive && (int) $actor->roleId === 1, 403);
-        $units = Department::where('collegeName', 'CET')->where('unitType', '!=', 'legacy_unclassified');
+        $units = app(OrganizationScope::class)->units()->whereIn('_id', app(OrganizationScope::class)->administrativeIds($actor));
         // Archive responsibility can narrow the college boundary; it never widens it.
-        if (filled($actor->archiveResponsibility)) {
-            $allowed = app(QmsFolderAccess::class)->units($actor)->get(['_id'])->map(fn ($unit) => $unit->getKey())->all();
-            $units->whereIn('_id', app(QmsArchiveAccess::class)->ids($allowed));
+        $scope = app(OrganizationScope::class);
+        if ($actor->archiveResponsibility === 'department_head') {
+            $units->whereIn('_id', $scope->values(($actor->archiveUnitIds ?? []) ?: [$actor->departmentId]));
+        } elseif (in_array($actor->archiveResponsibility, ['college_dean', 'college_secretary'], true)) {
+            $units->whereIn('collegeId', $scope->values($actor->archiveCollegeIds ?? []));
+        } elseif ($actor->archiveResponsibility === 'cluster_administrator') {
+            $colleges = $scope->colleges()->where('clusterId', $actor->archiveCluster)->get(['_id'])->modelKeys();
+            $units->whereIn('collegeId', $scope->values($colleges));
         }
         $ids = app(QmsArchiveAccess::class)->ids($units->get(['_id'])->map(fn ($unit) => $unit->getKey())->all());
         return ComplianceCheck::whereIn('departmentId', array_merge($ids, array_map('strval', $ids)))
@@ -54,7 +59,7 @@ class CarRegister extends CorrectiveActionPresenter
     public function index(Request $request): array
     {
         $request->validate(['search' => 'nullable|string|max:255', 'departmentId' => 'nullable|regex:/^[a-f0-9]{24}$/i',
-            'status' => 'nullable|in:open,in_progress,awaiting_verification,closed,returned_for_revision',
+            'status' => 'nullable|in:proposed,open,in_progress,awaiting_verification,closure_recommended,atl_endorsed,pending_official_closure,officially_closed,closed,returned_for_revision',
             'kind' => 'nullable|in:formal,legacy', 'overdue' => 'nullable|boolean',
             'sort' => 'nullable|in:target,reference,newest', 'page' => 'nullable|integer|min:1', 'perPage' => 'nullable|integer|in:5,10,20,50,100']);
         $checks = $this->scope($request->user())->orderBy('_id')->get();
@@ -66,9 +71,9 @@ class CarRegister extends CorrectiveActionPresenter
             && ($search === '' || mb_stripos(implode(' ', array_merge(array_values($r['official']), [$r['checkCode'], $r['auditItem'], $r['finding'], $r['departmentName'], $r['auditeeName']])), $search) !== false)
             && (!$request->filled('kind') || $r['formal'] === ($request->query('kind') === 'formal')));
         $formal = $rows->where('formal', true);
-        $summary = ['Open' => $formal->where('displayStatus', 'open')->count(), 'In Progress' => $formal->where('displayStatus', 'in_progress')->count(),
+        $summary = ['Open' => $formal->whereIn('displayStatus', ['open', 'in_progress', 'returned_for_revision'])->count(), 'In Progress' => $formal->where('displayStatus', 'in_progress')->count(),
             'Awaiting Verification' => $formal->where('displayStatus', 'awaiting_verification')->count(), 'Overdue' => $formal->where('overdue', true)->count(),
-            'Closed' => $formal->where('correctiveStatus', 'closed')->count()];
+            'Closed' => $formal->whereIn('correctiveStatus', ['officially_closed', 'closed'])->count()];
         $legacyCount = $rows->where('formal', false)->count();
         $rows = $rows->filter(fn ($r) => (!$request->filled('status') || $r['displayStatus'] === $request->query('status'))
             && (!$request->boolean('overdue') || $r['overdue']));

@@ -8,6 +8,7 @@ use Tests\TestCase;
 
 class CorrectiveActionsMongoTest extends TestCase
 {
+    use \Tests\Support\ConfiguresPilotRegistry;
     private ?string $databaseName = null;
     private User $auditor;
     private User $auditee;
@@ -24,6 +25,7 @@ class CorrectiveActionsMongoTest extends TestCase
         $this->withoutVite();
         \App\Models\Role::create(['roleId' => 2, 'permissions' => ['cars.verify', 'cars.close']]);
         $this->department = Department::create(['departmentName' => 'Engineering', 'collegeName' => 'CET', 'ownershipVerified' => true, 'unitType' => 'academic_department', 'isActive' => true]);
+        $this->configurePilotRegistry([$this->department]);
         $this->auditor = $this->account(2, 'Assigned Auditor');
         $this->auditee = $this->account(3, 'Responsible Auditee');
     }
@@ -215,12 +217,12 @@ class CorrectiveActionsMongoTest extends TestCase
 
     public function test_cluster_monitoring_cannot_widen_college_scope_or_reach_foreign_detail_and_export(): void
     {
-        $college = \App\Models\College::create(['collegeName' => 'CET', 'isActive' => true, 'clusterId' => 'north']);
+        $college = \App\Models\College::create(['collegeName' => 'CET', 'isActive' => true, 'pilotEnabled' => true, 'clusterId' => 'north']);
         $this->department->forceFill(['collegeId' => $college->getKey()])->save();
         $admin = $this->account(1);
         $admin->update(['archiveResponsibility' => 'cluster_administrator', 'archiveCluster' => 'north']);
         $allowed = $this->car(['carLog' => ['carNo' => 'NORTH-CAR']]);
-        $otherCollege = \App\Models\College::create(['collegeName' => 'CET', 'isActive' => true, 'clusterId' => 'south']);
+        $otherCollege = \App\Models\College::create(['collegeName' => 'CET', 'isActive' => true, 'pilotEnabled' => true, 'clusterId' => 'south']);
         $outside = Department::create(['departmentName' => 'South CET', 'collegeName' => 'CET', 'collegeId' => $otherCollege->getKey(),
             'unitType' => 'academic_department', 'ownershipVerified' => true, 'isActive' => true]);
         $private = $this->car(['departmentId' => $outside->getKey(), 'carLog' => ['carNo' => 'PRIVATE-SOUTH-CAR']]);

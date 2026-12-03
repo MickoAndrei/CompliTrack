@@ -42,7 +42,9 @@ class ArchiveController extends Controller
             'categoryId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i', 'recordType' => 'nullable|in:file,digital-reference,physical-original',
             'view' => 'nullable|in:my,shared,audit,recent,starred,department,cycles,assigned', 'sort' => 'nullable|in:newest,oldest,name,modified',
             'auditId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i', 'scope' => 'nullable|in:current,authorized']);
+        $request->validate(['repositoryArea' => ['nullable', \Illuminate\Validation\Rule::in(array_keys(\App\Services\QmsLogicalAreas::AREAS))]]);
         $query = app(\App\Services\QmsAuditArchive::class)->applyContext($this->scopes->archives($request->user()), $request->user(), $request);
+        if ($request->filled('repositoryArea')) { $query->where('repositoryArea', $request->query('repositoryArea')); }
         $actorIds = [MongoId::parse((string) $request->user()->getKey()), (string) $request->user()->getKey()];
         $browser = app(\App\Services\QmsBrowser::class);
         $recentIds = $request->query('view') === 'recent' ? app(\App\Services\QmsRecentDocuments::class)->ids($request->user()) : [];
@@ -332,6 +334,8 @@ class ArchiveController extends Controller
             'unitId' => 'required|string|regex:/^[a-f0-9]{24}$/i', 'categoryId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i',
             'checkId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i',
             'title' => 'required|string|max:255', 'description' => 'nullable|string|max:3000',
+            'documentClass' => ['nullable', \Illuminate\Validation\Rule::in(\App\Services\QmsDocumentIdentity::CLASSES)],
+            'repositoryArea' => ['nullable', \Illuminate\Validation\Rule::in(array_keys(\App\Services\QmsLogicalAreas::AREAS))],
             'recordType' => 'required|in:file,digital-reference,physical-original',
             'documentReference' => 'required_if:recordType,digital-reference|nullable|string|max:500',
             'physicalLocation' => 'required_if:recordType,physical-original|nullable|string|max:500',
@@ -339,6 +343,7 @@ class ArchiveController extends Controller
             'accessUserIds' => 'sometimes|array|max:100', 'accessUserIds.*' => 'string|regex:/^[a-f0-9]{24}$/i|distinct',
         ]);
         $access = app(\App\Services\QmsArchiveAccess::class);
+        abort_if(!$previous && !empty($data['accessUserIds']), 422, 'Responsibility-scoped document grants are not available until authorization is confirmed.');
         $unit = Department::findOrFail(MongoId::parse($data['unitId']));
         $category = !empty($data['categoryId']) ? \App\Models\QmsCategory::where('_id', MongoId::parse($data['categoryId']))->where('isActive', true)
             ->where('collegeId', MongoId::parse((string) $unit->collegeId))
@@ -361,6 +366,8 @@ class ArchiveController extends Controller
         }
         if ($previous) {
             abort_unless((string) $previous->departmentId === (string) $unit->getKey() && ($previous->recordType ?: 'file') === $data['recordType'], 422);
+            abort_if(array_key_exists('documentClass', $data) && $data['documentClass'] !== $previous->documentClass, 422, 'A working revision cannot change document class.');
+            abort_if(array_key_exists('repositoryArea', $data) && $data['repositoryArea'] !== $previous->repositoryArea, 422, 'A working revision cannot change its logical area.');
         }
         $path = null;
         $fileData = [];
@@ -389,6 +396,9 @@ class ArchiveController extends Controller
             'sharedAuditIds' => [], 'versionGroupId' => $previous ? ($previous->versionGroupId ?? $previous->getKey()) : new \MongoDB\BSON\ObjectId(),
             'versionNumber' => $previous ? ($previous->versionNumber ?: 1) + 1 : 1, 'previousVersionId' => $previous?->getKey(), 'qmsSchemaVersion' => 1,
         ];
+        $metadata += app(\App\Services\QmsDocumentIdentity::class)->workingRevision($previous);
+        if (!$previous && !empty($data['documentClass'])) { $metadata['documentClass'] = $data['documentClass']; }
+        $metadata['repositoryArea'] = $previous ? $previous->repositoryArea : ($data['repositoryArea'] ?? null);
         try {
             $document = ArchiveDocument::create(array_merge($metadata, $fileData, $check ? ['referenceStandard' => $check->referenceStandard] : []));
             if ($check) {

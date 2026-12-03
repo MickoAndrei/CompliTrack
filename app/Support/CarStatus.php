@@ -18,7 +18,8 @@ class CarStatus
         if ($value === null) { return null; }
         $key = strtolower(trim(str_replace(['-', ' '], '_', $value)));
         return match ($key) {
-            'open', 'in_progress', 'closed', 'awaiting_verification', 'returned_for_revision' => $key,
+            'proposed', 'open', 'in_progress', 'closed', 'awaiting_verification', 'returned_for_revision',
+            'closure_recommended', 'atl_endorsed', 'pending_official_closure', 'officially_closed' => $key,
             'inprogress' => 'in_progress', 'returned', 'needs_revision' => 'returned_for_revision',
             default => $value,
         };
@@ -26,7 +27,8 @@ class CarStatus
 
     public static function known(?string $value): bool
     {
-        return in_array(self::canonical($value), ['open', 'in_progress', 'closed', 'awaiting_verification', 'returned_for_revision'], true);
+        return in_array(self::canonical($value), ['proposed', 'open', 'in_progress', 'closed', 'awaiting_verification',
+            'returned_for_revision', 'closure_recommended', 'atl_endorsed', 'pending_official_closure', 'officially_closed'], true);
     }
 
     public static function nextAction(?string $value): string
@@ -34,7 +36,11 @@ class CarStatus
         return match (self::canonical($value)) {
             'open', 'in_progress', 'returned_for_revision' => 'Assigned auditee: provide corrective evidence. Assigned auditor: review and record verification before closure.',
             'awaiting_verification' => 'Assigned auditor: review corrective evidence and record verification, or return to In Progress.',
-            'closed' => 'Closed. Consult the recorded history for verification details. Assigned auditor may reopen with a reason.',
+            'closure_recommended' => 'Scoped ATL: review the independent verification and record concurrence or return it for further action.',
+            'atl_endorsed', 'pending_official_closure' => 'Awaiting external QA/QML closure authorization. This CAR remains open.',
+            'officially_closed' => 'Officially closed after recorded external closure evidence and official closure date.',
+            'proposed' => 'Draft CAR Part 1. It is confidential and unavailable to the auditee until authorized issuance is recorded.',
+            'closed' => 'Legacy closed state. Consult the recorded history; it does not establish the V64 external closure evidence chain.',
             default => 'Unrecognized legacy state. Assigned auditor must inspect the history and reopen with an explanatory reason; no closure is inferred.',
         };
     }

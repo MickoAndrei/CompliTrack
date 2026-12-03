@@ -4,7 +4,10 @@ param(
     [switch]$SkipLogout,
     [switch]$SkipFrontendBuild,
     [switch]$SkipDependencyInstall,
-    [switch]$DatabaseSwitchRestart
+    [switch]$DatabaseSwitchRestart,
+    [switch]$RebuildFrontend,
+    [switch]$DisableNgrok,
+    [string]$NgrokDomain = 'undercook-ecosystem-detract.ngrok-free.dev'
 )
 $ErrorActionPreference = "Stop"
 
@@ -322,7 +325,9 @@ if (-not $schedulerRunning) {
     $schedulerProcess.Id | Set-Content -LiteralPath $schedulerPidFile
 }
 
-if (-not $SkipFrontendBuild) {
+if ($RebuildFrontend -and $SkipFrontendBuild) { throw "Choose either -RebuildFrontend or -SkipFrontendBuild." }
+$frontendManifest = Join-Path $repoRoot "public\build\manifest.json"
+if (-not $SkipFrontendBuild -and ($RebuildFrontend -or -not (Test-Path -LiteralPath $frontendManifest))) {
     Write-Host "Building frontend..."
     $buildArgs = "/d /s /c `"`"$npmCommand`" run build > `"$logDir\frontend-build.log`" 2>&1`""
     & $env:ComSpec $buildArgs | Out-Null
@@ -350,6 +355,11 @@ if ($DatabaseSwitchRestart) {
     $npmArgs = "/d /s /c `"`"$npmCommand`" --prefix `"$repoRoot`" run dev`""
     $p = Start-Process -FilePath $env:ComSpec -ArgumentList $npmArgs -WorkingDirectory $repoRoot -WindowStyle Hidden -RedirectStandardOutput "$logDir\vite.log" -RedirectStandardError "$logDir\vite.err.log" -PassThru
     $p.Id | Set-Content $vitePidFile
+}
+
+if (-not $DatabaseSwitchRestart -and -not $DisableNgrok) {
+    Write-Host "Starting ngrok tunnel..."
+    & (Join-Path $repoRoot 'start-complitrack-ngrok.ps1') -Domain $NgrokDomain -SkipFrontendBuild -EnableOpcache:(-not $DisableOpcache)
 }
 
 Write-Host ""

@@ -228,7 +228,7 @@ class AuditPlanApprovalMongoTest extends TestCase
         $this->action($this->approver, 'save', $this->header)->assertForbidden();
         $this->action($this->atl, 'approve')->assertForbidden();
         $this->actingAs($this->super)->getJson('/api/v1/audit-plans')->assertForbidden();
-        $this->actingAs($this->super)->get('/super-admin/roles')->assertOk()->assertSee('Workflow Permissions')->assertSee('CAR Verification');
+        $this->actingAs($this->super)->get('/super-admin/roles')->assertOk()->assertSee('Role overview')->assertDontSee('Workflow Permissions');
     }
 
     public function test_scope_and_identity_validation_and_pending_edits_cannot_bypass_approval(): void
@@ -261,7 +261,7 @@ class AuditPlanApprovalMongoTest extends TestCase
     public function test_plan_permission_and_workflow_views_render_without_changing_existing_roles_or_records(): void
     {
         $this->submit(); $this->permission(3, true)->assertOk();
-        $roles = $this->actingAs($this->super)->get('/super-admin/roles')->assertOk()->assertSee('Role overview')->assertSee('Workflow Permissions');
+        $roles = $this->actingAs($this->super)->get('/super-admin/roles')->assertOk()->assertSee('Role overview')->assertDontSee('Workflow Permissions');
         $roleData = $this->getJson('/api/v1/roles')->assertOk();
         $plans = $this->actingAs($this->atl)->get('/audit-plans')->assertOk()->assertSee('Prepare Audit Plan');
         $preparerData = $this->getJson('/api/v1/audit-plans')->assertOk()->assertJsonPath('canPrepare', true)->assertJsonPath('canApprove', false);

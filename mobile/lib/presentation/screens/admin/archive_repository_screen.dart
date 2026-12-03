@@ -138,11 +138,10 @@ class _ArchiveRepositoryScreenState extends State<ArchiveRepositoryScreen> {
             const SizedBox(height: 4),
             Text('Uploaded by: ${doc.uploadedBy}'),
             const SizedBox(height: 4),
-            Text('File size: ${_formatSize(doc.fileSize)}'),
+            Text('File size: ${doc.fileSize > 0 ? _formatSize(doc.fileSize) : 'Not recorded'}'),
             const SizedBox(height: 12),
-            const Text(
-              'USTP QMS verified official document record.',
-              style: TextStyle(color: Color(0xFF64748B), fontSize: 13),
+            Text('${doc.classLabel} | ${doc.revisionLabel}',
+              style: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
             ),
           ],
         ),
@@ -567,7 +566,7 @@ class _ArchiveCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      document.isVerified ? 'Verified' : 'Unverified',
+                      document.isVerified ? 'Checksum verified' : 'Checksum not verified',
                       style: TextStyle(
                         fontFamily: 'Inter',
                         fontSize: 11,
@@ -622,7 +621,7 @@ class _ArchiveCard extends StatelessWidget {
                   _ActionButton(
                     icon: Icons.download_rounded,
                     label: isBusy ? 'Wait…' : 'Download',
-                    onPressed: isBusy ? null : onDownload,
+                    onPressed: isBusy || !document.canDownload ? null : onDownload,
                   ),
                   if (!document.isVerified) ...[
                     const SizedBox(width: 8),
@@ -630,26 +629,10 @@ class _ArchiveCard extends StatelessWidget {
                     _ActionButton(
                       icon: Icons.security_rounded,
                       label: 'Verify',
-                      onPressed: isBusy ? null : onVerify,
+                      onPressed: isBusy || !document.canDownload ? null : onVerify,
                     ),
                   ],
                 ],
-              ),
-              // Delete / Trash Icon Button
-              IconButton(
-                constraints: const BoxConstraints(),
-                padding: EdgeInsets.zero,
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                        content: Text('Admin/Super Admin archive items are read-only.')),
-                  );
-                },
-                icon: const Icon(
-                  Icons.delete_outline_rounded,
-                  color: Color(0xFFEF4444),
-                  size: 20,
-                ),
               ),
             ],
           ),
