@@ -9,7 +9,7 @@ class PositionScope
     public function label(User $user): string
     {
         if ($user->archiveResponsibility === 'cluster_administrator' && $user->archiveCluster) {
-            return config('qms.clusters')[$user->archiveCluster] ?? 'Cluster assignment unavailable';
+            return app(IqaClusterRegistry::class)->label($user->archiveCluster);
         }
         $collegePosition = in_array($user->archiveResponsibility, ['college_dean', 'college_secretary', 'cluster_administrator'], true);
         $explicitUnits = $user->archiveUnitIds ?? [];

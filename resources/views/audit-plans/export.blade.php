@@ -53,7 +53,7 @@
     <dl>
         <dt>IQA No.</dt><dd>{{ $header['iqaNumber'] ?? 'Not recorded' }}</dd>
         <dt>Audit type</dt><dd>{{ match ($header['auditType'] ?? null) { 'regular_full' => 'Regular / Full', 'special' => 'Special', default => 'Not recorded' } }}</dd>
-        <dt>Audit cycle</dt><dd>{{ $header['cycle'] ?? 'Not recorded' }}</dd>
+        <dt>Audit title</dt><dd>{{ $header['cycle'] ?? 'Not recorded' }}</dd>
         <dt>Objectives</dt><dd>{{ $header['objectives'] ?? 'Not recorded' }}</dd>
         <dt>Campus</dt><dd>{{ $campusName ?: ($header['campusId'] ?? 'Not recorded') }}</dd>
         <dt>Scope</dt><dd>{{ $header['scope'] ?? 'Not recorded' }}</dd>
@@ -61,7 +61,7 @@
         <dt>Schedule</dt><dd>{{ $header['scheduleStart'] ?? 'Not recorded' }} to {{ $header['scheduleEnd'] ?? 'Not recorded' }}</dd>
         <dt>Covered units</dt><dd>{{ $nameList($header['unitIds'] ?? [], $unitNames) ?: 'None recorded' }}</dd>
         <dt>College / registered group</dt><dd>{{ $nameList($header['organizationGroupIds'] ?? [], $groupNames) ?: 'Not applicable or not recorded' }}</dd>
-        <dt>Applicable processes</dt><dd>{{ implode("\n", $header['applicableProcesses'] ?? []) ?: 'Not recorded' }}</dd>
+        @if (!empty($header['applicableProcesses']))<dt>Previously recorded processes</dt><dd>{{ implode("\n", $header['applicableProcesses']) }}</dd>@endif
         <dt>Proposed ATL reviewers</dt><dd>{{ $nameList($header['reviewerIds'] ?? [], $reviewerNames) ?: 'None recorded' }}</dd>
         <dt>Independence procedure</dt><dd>{{ $header['procedureReference'] ?? 'Not recorded' }}</dd>
     </dl>
@@ -71,28 +71,52 @@
         <p><strong>{{ $personNames->get($member['auditorId'], $member['auditorId']) }}</strong><br>{{ $member['independenceNotes'] ?? '' }}</p>
     @empty<p>Team membership not recorded separately in this version.</p>@endforelse
     <h2>Daily schedule — PHT (UTC+08:00)</h2>
-    @foreach(collect($header['scheduleEntries'] ?? [])->groupBy('date')->sortKeys() as $day => $entries)
-        <h3>{{ $day }}</h3>
-        @php($secretary = collect($header['dailySecretaries'] ?? [])->firstWhere('date', $day))
-        <p>Assigned Audit Secretary: {{ $secretary ? $personNames->get($secretary['userId'], $secretary['userId']) : 'Not assigned' }}</p>
-        <table><thead><tr><th>Time / Type</th><th>Process / Area</th><th>Auditor / Auditee</th><th>Exact references</th></tr></thead><tbody>
-        @foreach($entries->sortBy('startTime') as $entry)
-            <tr><td>{{ $entry['startTime'] }}{{ !empty($entry['endTime']) ? '–'.$entry['endTime'] : ' (end not specified)' }}<br>{{ ucwords(str_replace('_', ' ', $entry['type'])) }}<br><small>{{ $entry['id'] }}</small></td><td>{{ $entry['processArea'] ?? '' }}</td><td>
-                @if($entry['type'] === 'audit_session')
-                    @foreach(array_merge([['unitId' => $entry['unitId'], 'auditorIds' => $entry['auditorIds'] ?? []]], $entry['additionalUnitMappings'] ?? []) as $mapping)
-                        {{ $unitNames->get($mapping['unitId'], $mapping['unitId']) }}: {{ $nameList($mapping['auditorIds'], $personNames) }}<br>
-                    @endforeach
-                @elseif($entry['type'] === 'meeting')
-                    {{ collect($entry['participantGroups'] ?? [])->map(fn ($group) => ['all_auditors' => 'All selected auditors', 'audit_team' => 'Audit team', 'top_management' => 'Top management', 'process_owners' => 'Process owners'][$group] ?? $group)->join(', ') }}<br>{{ $entry['participantNotes'] ?? '' }}<br><small>Planned audience only; no access or institutional authority granted.</small>
+    @php
+        $entriesByDay = collect($header['scheduleEntries'] ?? [])->groupBy('date');
+        $days = $entriesByDay->keys()->merge(collect($header['dailySecretaries'] ?? [])->pluck('date'))->filter()->unique()->sort()->values();
+        $legacySecretaries = collect($header['dailySecretaries'] ?? [])->pluck('userId')->filter()->unique()->values();
+        $secretaryId = array_key_exists('secretaryId', $header) ? $header['secretaryId'] : ($legacySecretaries->count() === 1 ? $legacySecretaries->first() : null);
+        $start = $header['scheduleStart'] ?? '';
+        $end = $header['scheduleEnd'] ?? '';
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $start) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $end) && $end >= $start) {
+            try { $days = collect(\Carbon\CarbonPeriod::create($start, $end))->map(fn ($date) => $date->toDateString()); } catch (\Exception $exception) { /* Display recorded days for legacy dates. */ }
+        }
+        $referencesById = collect($references)->keyBy('revisionId');
+        $referenceLabel = function ($id) use ($referencesById) {
+            $reference = $referencesById->get($id);
+            return $reference ? trim(($reference['reference'] ?? $reference['title'] ?? $id).(!empty($reference['revisionNumber']) ? ' · R'.$reference['revisionNumber'] : '')) : $id;
+        };
+    @endphp
+    @if($secretaryId)
+        <p><strong>Secretary:</strong> {{ $personNames->get($secretaryId, $secretaryId) }}</p>
+    @endif
+    @foreach($days as $day)
+        @php
+            $entries = collect($entriesByDay->get($day, []));
+            if (!$entries->contains(fn ($entry) => ($entry['type'] ?? '') === 'break' && ($entry['startTime'] ?? '') === '12:00')) {
+                $entries->push(['id' => 'lunch-'.$day, 'type' => 'break', 'startTime' => '12:00', 'automaticLunch' => true]);
+            }
+            $entries = $entries->sortBy(fn ($entry) => ($entry['startTime'] ?? '').(!empty($entry['automaticLunch']) ? '1' : '0'));
+            try { $date = \Carbon\CarbonImmutable::parse($day); $dayNumber = $start ? (int) \Carbon\CarbonImmutable::parse($start)->diffInDays($date) + 1 : $loop->iteration; $dayLabel = 'Day '.$dayNumber.': '.$date->format('F j, Y l'); }
+            catch (\Exception $exception) { $dayLabel = 'Day '.$loop->iteration.': '.$day; }
+        @endphp
+        <table><thead><tr><th colspan="4">{{ $dayLabel }}</th></tr><tr><th>Time</th><th>Process / Area</th><th>Auditor</th><th>Auditee</th></tr></thead><tbody>
+        @foreach($entries as $entry)
+            <tr><td>{{ !empty($entry['automaticLunch']) ? '12:00 NOON' : (($entry['startTime'] ?? '').(!empty($entry['endTime']) ? '–'.$entry['endTime'] : ' (end not specified)')) }}</td>
+                @if(($entry['type'] ?? '') === 'audit_session')
+                    @php($mappings = array_merge([['unitId' => $entry['unitId'] ?? '', 'auditorIds' => $entry['auditorIds'] ?? []]], $entry['additionalUnitMappings'] ?? []))
+                    <td>@if(!empty($entry['controlledRevisionIds'])){{ collect($entry['controlledRevisionIds'])->map($referenceLabel)->join(', ') }}<br>@endif
+                        @if(!empty($entry['referenceStandards'])){{ $entry['referenceStandards'] }}<br>@endif
+                        @if(!empty($entry['standardRevisionIds'])){{ collect($entry['standardRevisionIds'])->map($referenceLabel)->join(', ') }}<br>@endif
+                        {{ $entry['processArea'] ?? '' }}</td>
+                    <td>{{ $nameList(collect($mappings)->flatMap(fn ($mapping) => $mapping['auditorIds'] ?? [])->unique()->values()->all(), $personNames) }}</td>
+                    <td>{{ $nameList(collect($mappings)->pluck('unitId')->all(), $unitNames) }}</td>
+                @else
+                    <td colspan="3" style="text-align:center">{{ !empty($entry['automaticLunch']) ? 'Lunch Break' : (($entry['meetingTitle'] ?? null) ?: ($entry['participantNotes'] ?? null) ?: ($entry['processArea'] ?? null) ?: (($entry['type'] ?? '') === 'break' ? (($entry['startTime'] ?? '') === '12:00' ? 'Lunch Break' : 'Break') : 'Meeting')) }}</td>
                 @endif
-                </td><td>DPM/SCP: {{ implode(', ', $entry['controlledRevisionIds'] ?? []) ?: 'None selected' }}<br>Standards: {{ implode(', ', $entry['standardRevisionIds'] ?? []) ?: 'None selected' }}</td></tr>
+            </tr>
         @endforeach
         </tbody></table>
-    @endforeach
-    @foreach($header['dailySecretaries'] ?? [] as $secretary)
-        @if(!collect($header['scheduleEntries'] ?? [])->contains('date', $secretary['date']))
-            <p>{{ $secretary['date'] }} — Audit Secretary: {{ $personNames->get($secretary['userId'], $secretary['userId']) }}; no entries recorded.</p>
-        @endif
     @endforeach
 
     <h2>Exact controlled-reference revisions</h2>

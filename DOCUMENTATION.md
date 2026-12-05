@@ -1,5 +1,7 @@
 # CompliTrack Technical Architecture & Developer Documentation
 
+> Current workflow note (2026-12-05): sections below include historical design and implementation descriptions. For the current cluster registry and its deferred governance controls, see [organization governance deferral](docs/ORGANIZATION_GOVERNANCE_DEFERRAL.md). For the current audit-plan preparation, unverified external evidence, and blocked publication workflow, see [audit plan authorization](docs/AUDIT_PLAN_AUTHORIZATION.md). The [file structure](FILE_STRUCTURE.md) identifies the current implementation entry points.
+
 **System Version:** 1.0.0-rc  
 **Target Environment:** USTP Claveria — College of Engineering and Technology (CET)  
 **Primary Standards:** ISO 9001:2015 (Clauses 9.2 & 10.2) · ARTA 3/7/20-Day Rule  

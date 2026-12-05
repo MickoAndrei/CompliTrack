@@ -2,6 +2,30 @@
 
 All notable changes to CompliTrack are documented here.
 
+## [Unreleased] - 2026-12-05
+
+### Added
+
+- Added an IQA cluster registry, cluster membership history, cluster-based campus coverage, and supporting account, scope, and eligibility controls. Institutional governance enforcement is deferred by default; see `docs/ORGANIZATION_GOVERNANCE_DEFERRAL.md`.
+- Added multi-campus audit-plan preparation, a plan-specific audit team and secretary, and a daily schedule with audit sessions, meetings, automatic lunch, and printable tables. Schedule selectors offer hourly times from 8:00 AM to 4:00 PM and preserve existing saved times.
+- Added reusable filter popovers, compact table controls, contextual row menus, and responsive coverage for organization, user, activity-log, and audit-plan screens.
+
+### Changed
+
+- Refined the organization hierarchy and account affiliation controls, including campus and college selection, campus-level cluster relationships, and department / office units.
+- Improved audit-plan editing with numbered objectives and scope items, covered-unit selection, IQA number and title, single-auditor session selection from the current plan team, and clearer date and status display.
+- Updated the Super Admin dashboard and user management, including compact KPI cards, sticky table controls, and account setup feedback.
+- Removed the standalone audit-assignment management page; plan scheduling and existing assigned-audit workflows remain separate from authorization and publication.
+
+### Fixed
+
+- Prevented long audit-plan statuses from overlapping row actions and avoided repeating the secretary on every daily schedule.
+- Improved handling of account setup delivery, archive storage failures, organization changes, and assignment coverage while preserving existing records.
+
+### Current limitation
+
+- Submitted schema-2 audit plans can record external authorization evidence, but evidence verification and publication remain unavailable until an institutional verification procedure is established. Recording evidence does not activate assignments.
+
 ## [Unreleased] - 2026-11-26
 
 ### Fixed

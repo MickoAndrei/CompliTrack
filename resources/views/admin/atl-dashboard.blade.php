@@ -87,7 +87,7 @@
 
         <div class="atl-chart-stack">
         <section class="atl-card" aria-labelledby="atl-status-title" :aria-busy="loading">
-            <div class="atl-section-heading"><h2 id="atl-status-title">Audit Status</h2><a class="atl-secondary" href="/audits">Assignments</a></div>
+            <div class="atl-section-heading"><h2 id="atl-status-title">Audit Status</h2><a class="atl-secondary" href="/audit-plans">Audit Plans</a></div>
             <p class="atl-muted">All audit assignments within your scope</p>
             <div class="atl-loading-slot atl-chart-slot">
             <div class="atl-loading-placeholder atl-chart-placeholder" x-show="loading" aria-hidden="true">
@@ -146,6 +146,6 @@
         </section>
     </div>
     <section class="atl-card atl-assignment-link" aria-labelledby="atl-progress-title">
-        <div class="atl-section-heading"><div><h2 id="atl-progress-title">Audit Assignment Progress</h2><p class="atl-muted">View checklist completion, individual assignments and returned submissions in the audit workspace.</p></div><a class="attention-button" href="/audits">Manage assignments</a></div>
+        <div class="atl-section-heading"><div><h2 id="atl-progress-title">Audit Assignment Progress</h2><p class="atl-muted">View checklist completion, individual assignments and returned submissions in the audit workspace.</p></div><a class="attention-button" href="/audit-plans">View plan assignments</a></div>
     </section>
 </section>

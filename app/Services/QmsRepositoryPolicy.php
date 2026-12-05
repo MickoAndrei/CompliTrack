@@ -60,24 +60,30 @@ class QmsRepositoryPolicy
 
     public function assigned(User $actor, Audit $audit): bool
     {
-        return $this->auditorUnitAllowed($actor, (string) $audit->departmentId)
+        return $this->auditorEligibleForUnit($actor, (string) $audit->departmentId)
             && (string) $audit->auditorId === (string) $actor->getKey()
             && !in_array((string) $audit->status, ['cancelled', 'revoked'], true);
+    }
+
+    /** Eligibility does not grant access; an audit assignment is required for that. */
+    public function auditorEligibleForUnit(User $actor, string $unitId): bool
+    {
+        return (bool) $actor->isActive && (int) $actor->roleId === 2 && $unitId !== '';
     }
 
     /** Auditor-side authority only; independent auditee grants are evaluated separately. */
     public function auditorUnitAllowed(User $actor, string $unitId): bool
     {
-        return (bool) $actor->isActive && (int) $actor->roleId === 2 && $unitId !== ''
-            && $unitId !== (string) $actor->departmentId
-            && in_array($unitId, array_map('strval', $actor->assignedDepartmentIds ?? []), true)
-            && !in_array($unitId, array_map('strval', $actor->conflictDepartmentIds ?? []), true);
+        return $this->auditorEligibleForUnit($actor, $unitId)
+            && in_array($unitId, $this->auditorUnitIds($actor), true);
     }
 
     public function auditorUnitIds(User $actor): array
     {
-        return array_values(array_filter(array_unique(array_map('strval', $actor->assignedDepartmentIds ?? [])),
-            fn ($id) => $this->auditorUnitAllowed($actor, $id)));
+        if (!$actor->isActive || (int) $actor->roleId !== 2 || !$actor->getKey()) { return []; }
+        $ids = Audit::whereIn('auditorId', app(OrganizationScope::class)->values([$actor->getKey()]))
+            ->whereNotIn('status', ['cancelled', 'revoked'])->pluck('departmentId')->map('strval')->unique()->all();
+        return array_values(array_filter($ids, fn ($id) => $this->auditorEligibleForUnit($actor, $id)));
     }
 
     /** Legacy accessUserIds are intentionally absent: their authority and capacity are unknown. */
@@ -162,7 +168,7 @@ class QmsRepositoryPolicy
             }
         }
         if ($actor->isActive && in_array((int) $actor->roleId, [1, 2, 3], true)) {
-            $visibleColleges = app(OrganizationScope::class)->units()->whereIn('_id', app(OrganizationScope::class)->values(array_merge(app(OrganizationScope::class)->membershipIds($actor), app(OrganizationScope::class)->administrativeIds($actor), $actor->assignedDepartmentIds ?? [])))->pluck('collegeId')->map('strval')->all();
+            $visibleColleges = app(OrganizationScope::class)->units()->whereIn('_id', app(OrganizationScope::class)->values(array_merge(app(OrganizationScope::class)->membershipIds($actor), app(OrganizationScope::class)->administrativeIds($actor), $this->auditorUnitIds($actor))))->pluck('collegeId')->map('strval')->all();
             foreach ($all->filter(fn ($folder) => $folder->cycleRoot && in_array((string) $folder->collegeId, $visibleColleges, true)) as $root) {
                 if (!$folders->contains(fn ($folder) => (string) $folder->getKey() === (string) $root->getKey())) { $folders->push($root); }
             }

@@ -110,7 +110,9 @@ class RoleScopeService
 
     public function assignedDepartmentIds(User $actor, bool $includeHomeDepartment = false): array
     {
-        $ids = $actor->assignedDepartmentIds ?? [];
+        $ids = (int) $actor->roleId === 2
+            ? app(QmsRepositoryPolicy::class)->auditorUnitIds($actor)
+            : ($actor->assignedDepartmentIds ?? []);
         if ($includeHomeDepartment && $actor->departmentId) {
             $ids[] = $actor->departmentId;
         }

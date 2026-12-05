@@ -24,7 +24,13 @@ CompliTrack's architecture supports configurable university-wide use at USTP. In
 **CompliTrack** is a centralized, secure, and auditable compliance management system designed for configurable university-wide use at USTP, with initial implementation and pilot evaluation limited to the College of Engineering and Technology (CET), USTP Claveria. It replaces manual, paper-based tracking with an authoritative digital source of truth for regulatory evidence, audit findings, and corrective actions. The system streamlines institutional accountability and ensures verifiable compliance with key regulatory standards, including the **ARTA 3/7/20-day rule** and **ISO 9001:2015 Clauses 9.2 & 10.2**.
 
 > [!NOTE]
-> **Current Status:** The project is currently in the scaffold stage. Foundational directory structures, database models, route definitions, role middleware, and role seeders are implemented. Controllers, services, Blade views, the `realtime/` notification service, and the `mobile/` application are active placeholders undergoing implementation. Features described in this document represent the architectural design target; refer to the [Development Roadmap](#development-roadmap) for current implementation progress.
+> **Current status:** The Laravel application, web interfaces, realtime service, and mobile client contain implemented features and remain under development. The implementation and evaluation are limited to the stated CET pilot. Some sections below describe design targets or historical behavior; consult the current workflow notes and `QMS-AUDIT-PROGRESS.md` for boundaries and verification.
+
+### Current audit planning and organization registry
+
+- Super Admin maintains registered campuses, colleges or administrative offices, departments or office units, and campus cluster relationships. Cluster governance enforcement is deferred by default; see [organization governance deferral](docs/ORGANIZATION_GOVERNANCE_DEFERRAL.md).
+- An authorized ATL can prepare a plan for eligible campuses, select covered units and a plan-specific audit team, and build daily schedules. Draft and submitted schedules do not activate assignments.
+- Schema-2 plans can be submitted and have returned external authorization evidence recorded against the submitted snapshot. Evidence is unverified; institutional verification and plan publication remain unavailable. See [audit plan authorization](docs/AUDIT_PLAN_AUTHORIZATION.md).
 
 ### Core Functions & Workflow
 
@@ -113,7 +119,7 @@ CompliTrack stores application data and framework sessions, cache, and queued jo
 - [Super Admin Dashboard](docs/SUPER_ADMIN_DASHBOARD.md) — Super Admin dashboard metrics, organizational responsibility controls, and verification results.
 - [User Management Implementation](docs/USER_MANAGEMENT_IMPLEMENTATION.md) — Account management, organizational validation, preservation rules, and test results.
 - [Performance Optimization](docs/PERFORMANCE_OPTIMIZATION.md) & [Performance Phase 2](docs/PERFORMANCE_PHASE_2.md) — Measured Users API, frontend, static asset and OPcache improvements, styling fixes, and regression benchmarks.
-- [Audit Plan Authorization](docs/AUDIT_PLAN_AUTHORIZATION.md) - Explicit approval permission, Roles & Permissions controls, plan workflow and verification.
+- [Audit Plan Authorization](docs/AUDIT_PLAN_AUTHORIZATION.md) - Current external-evidence and publication limits, plus historical approval behavior.
 - [Audit Team Leader (ATL) Workspace](docs/ATL_WORKSPACE_IMPLEMENTATION.md) — Admin account/ATL workspace, scoped dashboard, submitted-audit review modal, and authorization boundaries.
 - [Password Reset Email Configuration](docs/PASSWORD_RESET_EMAIL.md) — Dedicated PHPMailer SMTP transport, Microsoft 365 OAuth setup, and `php artisan mail:check`.
 - [Directory File Structure](FILE_STRUCTURE.md) — Complete repository file and folder layout.
@@ -368,7 +374,7 @@ Access control is strictly enforced based on the integer `roleId` field:
 > [!IMPORTANT]
 > User authorization checks in `RoleMiddleware` evaluate the integer `roleId` directly—permissions are never inferred from usernames, emails, or user codes.
 
-Audit-plan approval additionally requires the explicit `audit_plans.approve` permission configured through Super Admin Roles & Permissions. It is never inferred from role ID or the Super Admin wildcard. See [Audit Plan Authorization](docs/AUDIT_PLAN_AUTHORIZATION.md).
+Historical audit-plan approval and return decisions require the explicit `audit_plans.approve` permission configured through Super Admin Roles & Permissions; the Super Admin wildcard alone is insufficient. This permission does not enable schema-2 authorization or publication. See [Audit Plan Authorization](docs/AUDIT_PLAN_AUTHORIZATION.md).
 
 
 ---

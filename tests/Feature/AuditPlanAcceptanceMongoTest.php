@@ -137,10 +137,10 @@ class AuditPlanAcceptanceMongoTest extends TestCase
         $this->actingAs($this->atl)->get('/audit-plans')->assertOk()->assertSee('Prepare Audit Plan');
         $this->getJson('/api/v1/audit-plans')->assertOk()
             ->assertJsonPath('canPrepare', true)
-            ->assertJsonPath('archives.0.id', $planId)
+            ->assertJsonMissingPath('archives')
             ->assertJsonPath('references.0.revisionId', $referenceRevisionId)
-            ->assertJsonPath('auditors.0.id', $auditorId)
-            ->assertJsonPath('units.0.id', $unitId);
+            ->assertJsonCount(0, 'auditors')
+            ->assertJsonCount(0, 'units'); // Historical pilot records remain accessible; new discovery needs verified registry context.
 
         $header = [
             'cycle' => 'Synthetic Cycle V61', 'objectives' => 'Verify the persisted audit-plan preparation workflow.',
@@ -265,6 +265,8 @@ class AuditPlanAcceptanceMongoTest extends TestCase
         $this->actingAs($this->atl);
         file_put_contents($directory.'/page.html', $this->get('/audit-plans')->assertOk()->getContent());
         file_put_contents($directory.'/context.json', json_encode($this->getJson('/api/v1/audit-plans')->assertOk()->json(), JSON_THROW_ON_ERROR));
+        file_put_contents($directory.'/assignments.json', json_encode($this->getJson('/api/v1/audit-plans/'.$this->planDocument->getKey().'/assignments')
+            ->assertOk()->assertJsonPath('summary.total', 2)->json(), JSON_THROW_ON_ERROR));
     }
 
     public function test_v67_joint_mappings_meeting_audiences_and_point_break_preserve_scope_and_identity(): void
@@ -479,7 +481,9 @@ class AuditPlanAcceptanceMongoTest extends TestCase
             'assignedDepartmentIds' => [$this->unit->getKey()], 'conflictDepartmentIds' => [],
         ]);
         $this->actingAs($otherAuditor)->get('/audits/'.$auditId)->assertNotFound();
-        $this->actingAs($this->atl)->get('/audits/'.$auditId)->assertOk();
+        $this->actingAs($this->atl)->get('/audits/'.$auditId)->assertRedirect('/audit-plans?'.http_build_query([
+            'plan'=>(string)$this->planDocument->getKey(),'tab'=>'assignments','assignment'=>$auditId,
+        ]));
         $superAdmin = User::create(['fullName' => 'Synthetic Technical Admin', 'roleId' => 0, 'isActive' => true]);
         $this->actingAs($superAdmin)->get('/audits/'.$auditId)->assertForbidden();
 
@@ -713,6 +717,177 @@ class AuditPlanAcceptanceMongoTest extends TestCase
         $this->assertCount(2, $car->verificationHistory);
         $this->assertCount(1, $car->atlReviewHistory);
         $this->assertGreaterThanOrEqual(5, Notification::count());
+    }
+
+    public function test_v72_searchable_selector_ids_restore_and_invalid_choices_never_persist_or_activate(): void
+    {
+        $this->actingAs($this->atl);
+        $unit = (string) $this->unit->getKey(); $auditor = (string) $this->auditor->getKey();
+        $reference = (string) $this->referenceDocument->getKey(); $plan = (string) $this->planDocument->getKey();
+        $day = now(config('system.timezone', 'Asia/Manila'))->addDays(2)->toDateString();
+        $this->getJson('/api/v1/audit-plans')->assertOk()
+            ->assertJsonPath('references.0.revisionId', $reference)
+            ->assertJsonPath('references.0.documentId', (string) $this->referenceDocument->versionGroupId)
+            ->assertJsonPath('references.0.revisionKind', 'official')->assertJsonPath('references.0.revisionState', 'active');
+        $header = [
+            'preparationSchema' => 2, 'iqaNumber' => 'SYN-SELECTORS-V72', 'auditType' => 'regular_full', 'cycle' => 'Synthetic V72 selector roundtrip',
+            'campusId' => (string) $this->unit->campusId, 'organizationGroupIds' => [(string) $this->unit->collegeId],
+            'unitIds' => [$unit], 'reviewerIds' => [(string) $this->atl->getKey()],
+            'objectiveItems' => ['Verify exact registered selections'], 'scopeItems' => ['Synthetic controlled scope'],
+            'criteria' => 'Synthetic registered reference criteria', 'applicableProcesses' => ['Descriptive process text remains descriptive'],
+            'scheduleStart' => $day, 'scheduleEnd' => $day, 'procedureReference' => 'SYN-INDEPENDENCE-V72',
+            'referenceRevisionIds' => [$reference],
+            'teamMembers' => [['auditorId' => $auditor, 'independenceNotes' => 'Independent eligible selected auditor.']],
+            'dailySecretaries' => [['date' => $day, 'userId' => $auditor]],
+            'scheduleEntries' => [['id' => 'stable_selector_session_v72', 'date' => $day, 'startTime' => '08:00', 'endTime' => '09:00',
+                'type' => 'audit_session', 'processArea' => 'Descriptive process text remains descriptive', 'unitId' => $unit,
+                'auditorIds' => [$auditor], 'controlledRevisionIds' => [$reference], 'standardRevisionIds' => [$reference], 'additionalUnitMappings' => []]],
+        ];
+        $this->postJson('/api/v1/audit-plans/'.$plan, $header + ['action' => 'save', 'version' => 0, 'remarks' => 'Synthetic V72 initial draft.'])->assertOk();
+        $stored = $this->planDocument->fresh()->auditPlan['header'];
+        $this->getJson('/api/v1/audit-plans')->assertOk()
+            ->assertJsonPath('plans.0.plan.header.organizationGroupIds.0', (string) $this->unit->collegeId)
+            ->assertJsonPath('plans.0.plan.header.unitIds.0', $unit)->assertJsonPath('plans.0.plan.header.referenceRevisionIds.0', $reference)
+            ->assertJsonPath('plans.0.plan.header.teamMembers.0.auditorId', $auditor)
+            ->assertJsonPath('plans.0.plan.header.dailySecretaries.0.userId', $auditor)
+            ->assertJsonPath('plans.0.plan.header.scheduleEntries.0.id', 'stable_selector_session_v72')
+            ->assertJsonPath('plans.0.plan.header.scheduleEntries.0.controlledRevisionIds.0', $reference)
+            ->assertJsonPath('plans.0.plan.header.scheduleEntries.0.standardRevisionIds.0', $reference);
+        $cases = [];
+        $invalid = $header; $invalid['unitIds'] = ['Manually typed department']; $cases[] = $invalid;
+        $invalid = $header; $invalid['organizationGroupIds'] = [(string) new ObjectId()]; $cases[] = $invalid;
+        $invalid = $header; $invalid['referenceRevisionIds'] = [(string) $this->referenceDocument->versionGroupId]; $cases[] = $invalid;
+        $invalid = $header; $invalid['teamMembers'][0]['auditorId'] = (string) new ObjectId(); $cases[] = $invalid;
+        $invalid = $header; $invalid['dailySecretaries'][0]['userId'] = (string) $this->auditee->getKey(); $cases[] = $invalid;
+        $invalid = $header; $invalid['unitIds'] = [$unit, $unit]; $cases[] = $invalid;
+        $invalid = $header; $invalid['referenceRevisionIds'] = [$reference, $reference]; $cases[] = $invalid;
+        $invalid = $header; $invalid['scheduleEntries'][0]['auditorIds'] = [$auditor, $auditor]; $cases[] = $invalid;
+        $invalid = $header; $invalid['scheduleEntries'][0]['controlledRevisionIds'] = [(string) new ObjectId()]; $cases[] = $invalid;
+        $invalid = $header; $invalid['scheduleEntries'][0]['additionalUnitMappings'] = [['unitId' => $unit, 'auditorIds' => [$auditor]]]; $cases[] = $invalid;
+        foreach ($cases as $index => $invalid) {
+            $this->postJson('/api/v1/audit-plans/'.$plan, $invalid + ['action' => 'save', 'version' => 1, 'remarks' => 'Reject invalid selector case '.$index])->assertStatus(422);
+            $this->assertSame(1, $this->planDocument->fresh()->auditPlan['version']);
+            $this->assertSame($stored, $this->planDocument->fresh()->auditPlan['header']);
+            $this->assertSame(0, Audit::count());
+        }
+        $this->auditor->forceFill(['conflictDepartmentIds' => [$this->unit->getKey()]])->save();
+        $this->postJson('/api/v1/audit-plans/'.$plan, $header + ['action' => 'save', 'version' => 1, 'remarks' => 'Revalidate recorded conflict.'])->assertStatus(422);
+        $this->auditor->forceFill(['conflictDepartmentIds' => []])->save();
+        $this->referenceDocument->forceFill(['revisionState' => 'superseded'])->save();
+        $this->postJson('/api/v1/audit-plans/'.$plan, $header + ['action' => 'save', 'version' => 1, 'remarks' => 'Reject stale exact reference.'])->assertStatus(422);
+        $this->referenceDocument->forceFill(['revisionState' => 'active'])->save();
+        $this->postJson('/api/v1/audit-plans/'.$plan, $header + ['action' => 'save', 'version' => 1, 'remarks' => 'Reopen valid exact selections.'])->assertOk();
+        $this->assertSame('stable_selector_session_v72', $this->planDocument->fresh()->auditPlan['header']['scheduleEntries'][0]['id']);
+        $this->assertSame('draft', $this->planDocument->fresh()->auditPlan['status']);
+        $this->assertSame(0, Audit::count());
+    }
+
+    public function test_v71_navigation_redirects_and_drafts_have_no_active_assignments(): void
+    {
+        $this->submitSyntheticPlan();
+        $id = (string) $this->planDocument->getKey();
+        $this->actingAs($this->atl)->get('/audits?_tab=0123456789abcdef0123456789abcdef')->assertRedirect('/audit-plans?_tab=0123456789abcdef0123456789abcdef');
+        $this->get('/audit-plans')->assertOk()->assertSee('Audit Schedule')->assertSee('Historical assignments without a plan')
+            ->assertDontSee('New Audit Assignment')->assertDontSee('>Audit Assignments<', false);
+        $this->getJson('/api/v1/audit-plans/'.$id.'/assignments')->assertOk()
+            ->assertJsonCount(0, 'data')->assertJsonPath('summary.total', 0)->assertJsonPath('meta.total', 0);
+        $this->postJson('/audits', ['planId' => $id])->assertStatus(405);
+        $this->assertSame(0, Audit::count());
+        $this->actingAs($this->auditor)->get('/audits')->assertOk()->assertSee('No Assigned Audits Yet');
+        $this->getJson('/api/v1/audit-plans/'.$id.'/assignments')->assertForbidden();
+        $this->actingAs($this->auditee)->getJson('/api/v1/audit-plans/historical-assignments')->assertForbidden();
+        $super = User::create(['roleId' => 0, 'isActive' => true]);
+        $this->actingAs($super)->getJson('/api/v1/audit-plans/'.$id.'/assignments')->assertForbidden();
+    }
+
+    public function test_v71_persisted_register_filters_scope_and_protected_amendments(): void
+    {
+        $audit = $this->publishSyntheticAssignment();
+        $id = (string) $this->planDocument->getKey(); $url = '/api/v1/audit-plans/'.$id.'/assignments';
+        $before = $audit->fresh()->getAttributes();
+        $outside = $audit->replicate(['publicationAssignmentKey','assignmentKey']);
+        $outside->forceFill(['departmentId'=>$this->otherAuditee->departmentId,'departmentName'=>'OUTSIDE-SCOPE-UNIT'])->save();
+        $this->actingAs($this->atl)->getJson($url)->assertOk()->assertJsonPath('summary.total', 1)
+            ->assertJsonPath('data.0.id', (string) $audit->getKey())->assertJsonPath('data.0.auditor', $this->auditor->fullName)
+            ->assertJsonPath('data.0.process', 'Synthetic publication process')->assertJsonPath('data.0.canReassign', false)
+            ->assertJsonPath('data.0.planSnapshotHash', $audit->planSnapshotHash)->assertHeader('Cache-Control', 'no-store, private');
+        $this->getJson($url.'?search=&status=&departmentId=&auditorId=&perPage=')->assertOk()->assertJsonPath('meta.total',1)->assertJsonPath('meta.perPage',10);
+        $this->get('/audits/'.$audit->getKey().'?_tab=0123456789abcdef0123456789abcdef')->assertRedirect('/audit-plans?'.http_build_query([
+            'plan'=>$id, 'tab'=>'assignments', 'assignment'=>(string)$audit->getKey(), '_tab'=>'0123456789abcdef0123456789abcdef',
+        ]));
+        foreach (['Synthetic Eligible Auditor', 'publication process', 'publication scope'] as $search) {
+            $this->getJson($url.'?'.http_build_query(['search'=>$search]))->assertOk()->assertJsonPath('meta.total', 1);
+        }
+        foreach (['search'=>'No match', 'status'=>'accepted', 'auditorId'=>(string)new ObjectId(), 'departmentId'=>(string)new ObjectId()] as $key=>$value) {
+            $this->getJson($url.'?'.http_build_query([$key=>$value]))->assertOk()->assertJsonPath('meta.total', 0)->assertJsonPath('summary.total', 1);
+        }
+        foreach (['draft','submitted','accepted','returned'] as $status) {
+            $audit->forceFill(['status'=>$status, 'history'=>[['action'=>'submit','actor'=>(string)$this->auditor->getKey(),
+                'at'=>now()->toIso8601String(),'previousItems'=>[['question'=>'PRIVATE-CHECKLIST-PAYLOAD']]]]])->save();
+            $response = $this->getJson($url)->assertOk()->assertJsonPath('data.0.readOnly', true)->assertJsonPath('data.0.canReassign', false);
+            $this->assertStringNotContainsString('PRIVATE-CHECKLIST-PAYLOAD', $response->getContent());
+            $this->assertStringNotContainsString('OUTSIDE-SCOPE-UNIT', $response->getContent());
+            $this->postJson('/audits/'.$audit->getKey().'/assignment', ['version'=>$audit->version,'auditorId'=>(string)$this->auditee->getKey(),'changeReason'=>'Forged delegated authority'])->assertNotFound();
+            $this->assertSame((string)$this->auditor->getKey(), (string)$audit->fresh()->auditorId);
+            $this->assertSame($before['planSnapshotHash'], $audit->fresh()->planSnapshotHash);
+        }
+        $foreign = User::create(['roleId'=>1,'isActive'=>true,'departmentId'=>$this->unit->getKey(),
+            'administrativeScopes'=>[['level'=>'unit','organizationId'=>(string)$this->unit->getKey()]]]);
+        $this->actingAs($foreign)->getJson($url)->assertOk()->assertJsonPath('summary.total', 0)->assertJsonCount(0,'filters.auditors');
+        $this->actingAs($this->atl)->postJson('/api/v1/audit-plans/'.$id, [
+            'action'=>'revise','version'=>$this->planDocument->fresh()->auditPlan['version'],
+            'remarks'=>'Material amendment requires a revised plan and external authorization.',
+        ])->assertOk()->assertJsonPath('status','draft');
+        $this->getJson($url)->assertOk()->assertJsonPath('summary.total',1)->assertJsonPath('data.0.planSnapshotHash',$audit->planSnapshotHash);
+        $this->assertSame(2,Audit::count(), 'Revision does not create or replace persisted assignments.');
+        $this->assertEquals($before['planAuthorizationSnapshot'],$audit->fresh()->getAttributes()['planAuthorizationSnapshot']);
+        $this->atl->update(['administrativeScopes'=>[],'isActive'=>false]);
+        $this->actingAs($this->atl)->getJson($url)->assertUnauthorized();
+    }
+
+    public function test_v71_unlinked_history_is_scoped_read_only_and_never_fabricates_relationships(): void
+    {
+        $audit = $this->publishSyntheticAssignment();
+        $legacy = $audit->replicate(['publicationAssignmentKey','assignmentKey']);
+        $legacy->forceFill(['planId'=>null,'auditCode'=>'SYN-LEGACY-V71','status'=>'accepted'])->save();
+        $other = $legacy->replicate(); $other->forceFill(['reviewerId'=>new ObjectId(),'auditorId'=>new ObjectId(),'auditCode'=>'FOREIGN-HISTORY'])->save();
+        $this->actingAs($this->atl)->getJson('/api/v1/audit-plans/historical-assignments')->assertOk()
+            ->assertJsonPath('summary.total',1)->assertJsonPath('data.0.code','SYN-LEGACY-V71')
+            ->assertJsonPath('data.0.planId',null)->assertJsonPath('data.0.readOnly',true)->assertJsonPath('data.0.canReassign',false);
+        $this->get('/audits/'.$legacy->getKey())->assertRedirect('/audit-plans?'.http_build_query(['history'=>'1','assignment'=>(string)$legacy->getKey()]));
+        $this->actingAs($this->auditor)->get('/audits')->assertOk()->assertSee('SYN-LEGACY-V71')->assertDontSee('FOREIGN-HISTORY');
+        $this->get('/audits/'.$legacy->getKey())->assertOk();
+        $this->assertNull($legacy->fresh()->planId);
+        $this->assertSame(3,Audit::count());
+    }
+
+    public function test_v74_published_assignments_keep_exact_membership_and_designation_snapshots(): void
+    {
+        $cluster = \App\Models\IqaCluster::create(['code'=>'SYN-PUB-74','name'=>'Synthetic Publication Cluster','isActive'=>true]);
+        $membership = \App\Models\IqaClusterMembership::create(['subjectLevel'=>'campus','subjectId'=>(string)$this->unit->campusId,
+            'clusterId'=>(string)$cluster->getKey(),'clusterName'=>$cluster->name,'sourceReference'=>'Synthetic publication fixture',
+            'effectiveDate'=>now()->subDay()->toDateString(),'verificationStatus'=>'verified','verifiedBy'=>(string)$this->atl->getKey(),'verifiedAt'=>now()->toIso8601String()]);
+        foreach ([$this->atl,$this->auditor] as $person) {
+            $designation = \App\Models\DesignationReference::create(['personId'=>(string)$person->getKey(),'responsibility'=>(int)$person->roleId===1?'atl':'auditor',
+                'clusterId'=>(string)$cluster->getKey(),'referenceNumber'=>'SYN-PUB-DES-74','documentId'=>(string)new ObjectId(),'revisionId'=>(string)new ObjectId(),
+                'effectiveDate'=>now()->subDay()->toDateString(),'expirationDate'=>now()->addMonth()->toDateString(),'verificationStatus'=>'verified',
+                'authorizedScopes'=>[['level'=>'unit','organizationId'=>(string)$this->unit->getKey()]]]);
+            $designation->forceFill(['verifiedBy'=>(string)$this->atl->getKey(),'verifiedAt'=>now()->toIso8601String()])->save();
+        }
+        $audit = $this->publishSyntheticAssignment();
+        $before = $audit->fresh()->getAttributes()['planAuthorizationSnapshot'];
+        $unit = (string)$this->unit->getKey();
+        $this->assertSame((string)$membership->getKey(),$before['iqaContext']['unitMemberships'][$unit]['id']);
+        $this->assertCount(2,$before['iqaContext']['designations']);
+        $planBefore = $this->planDocument->fresh()->auditPlan;
+        \App\Models\IqaClusterMembership::create(['subjectLevel'=>'campus','subjectId'=>(string)$this->unit->campusId,
+            'clusterId'=>null,'clusterName'=>null,'sourceReference'=>'Synthetic later unresolved metadata','effectiveDate'=>now()->toDateString(),'verificationStatus'=>'unverified']);
+        $this->actingAs($this->auditor)->get('/audits/'.$audit->getKey())->assertOk();
+        $this->assertEquals($before,$audit->fresh()->getAttributes()['planAuthorizationSnapshot']);
+        $this->assertEquals($planBefore,$this->planDocument->fresh()->auditPlan);
+        $this->actingAs($this->atl)->postJson('/api/v1/audit-plans/'.$this->planDocument->getKey(),[
+            'action'=>'save','version'=>$planBefore['version'],'remarks'=>'Forbidden direct signed-plan mutation.'])->assertForbidden();
+        $this->assertSame(1,Audit::count());
     }
 
     private function publishSyntheticAssignment(): Audit

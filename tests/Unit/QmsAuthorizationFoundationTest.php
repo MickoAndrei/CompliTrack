@@ -9,18 +9,18 @@ use PHPUnit\Framework\TestCase;
 
 class QmsAuthorizationFoundationTest extends TestCase
 {
-    public function test_assignment_rechecks_account_scope_conflict_and_revocation(): void
+    public function test_assignment_requires_an_active_auditor_and_is_revoked_with_the_audit(): void
     {
         $home = new ObjectId(); $other = new ObjectId(); $conflict = new ObjectId();
         $actor = new User(); $actor->_id = new ObjectId(); $actor->roleId = 2; $actor->isActive = true;
-        $actor->departmentId = $home; $actor->assignedDepartmentIds = [$home, $other, $conflict];
+        $actor->departmentId = $home; $actor->assignedDepartmentIds = [];
         $actor->conflictDepartmentIds = [$conflict];
         $audit = new Audit(); $audit->auditorId = $actor->getKey(); $audit->departmentId = $other;
         $policy = new QmsRepositoryPolicy();
         self::assertTrue($policy->assigned($actor, $audit));
-        self::assertSame([(string) $other], $policy->auditorUnitIds($actor));
-        $audit->departmentId = $home; self::assertFalse($policy->assigned($actor, $audit));
-        $audit->departmentId = $conflict; self::assertFalse($policy->assigned($actor, $audit));
+        self::assertTrue($policy->auditorEligibleForUnit($actor, (string) $other));
+        $audit->departmentId = $home; self::assertTrue($policy->assigned($actor, $audit));
+        $audit->departmentId = $conflict; self::assertTrue($policy->assigned($actor, $audit));
         $audit->departmentId = $other; $audit->status = 'cancelled'; self::assertFalse($policy->assigned($actor, $audit));
         $audit->status = 'revoked'; self::assertFalse($policy->assigned($actor, $audit));
         $audit->status = 'in_progress'; $audit->auditorId = new ObjectId(); self::assertFalse($policy->assigned($actor, $audit));
@@ -35,7 +35,7 @@ class QmsAuthorizationFoundationTest extends TestCase
         $actor->departmentId = $home; $actor->assignedDepartmentIds = [$home];
         $actor->archiveResponsibility = 'department_head'; $actor->archiveUnitIds = [$home];
         $policy = new QmsRepositoryPolicy();
-        self::assertFalse($policy->auditorUnitAllowed($actor, (string) $home));
+        self::assertTrue($policy->auditorEligibleForUnit($actor, (string) $home));
         self::assertTrue($policy->departmentMember($actor, (string) $home));
     }
 

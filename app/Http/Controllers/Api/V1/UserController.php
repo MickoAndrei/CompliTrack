@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Exceptions\AccountSetupDeliveryException;
 use App\Models\Department;
 use App\Models\User;
 use App\Models\Audit;
 use App\Models\College;
 use App\Services\UserOrganization;
 use App\Services\UserManagementPresenter;
+use App\Services\UserCreationAttempt;
 use App\Services\AuditLogService;
 use App\Services\CounterService;
 use App\Services\PasswordResetService;
@@ -16,6 +18,7 @@ use App\Services\RoleScopeService;
 use App\Support\MongoId;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use MongoDB\BSON\ObjectId;
 
@@ -124,7 +127,7 @@ class UserController extends Controller
             return response()->json(['code' => 'EMAIL_INVALID_FORMAT', 'message' => 'Please enter a valid email address.'], 422);
         }
         if (User::where('email', 'regex', '/^'.preg_quote($email, '/').'$/i')->exists()) {
-            return response()->json(['code' => 'EMAIL_ALREADY_REGISTERED', 'message' => 'An account with this email address already exists in CompliTrack. Please use a different email address or manage the existing account.'], 409);
+            return $this->duplicateEmailResponse();
         }
 
         return response()->json(['code' => 'EMAIL_EXISTENCE_UNCONFIRMED', 'message' => 'Email is available for registration.']);
@@ -132,7 +135,10 @@ class UserController extends Controller
 
     public function store(Request $request)
     {
+        if (!config('organization.institutionalGovernanceEnabled')) { $request->replace($request->except(['designationEffectiveDate', 'designationExpirationDate'])); }
         $request->merge(['email' => strtolower(trim((string) $request->input('email', '')))]);
+        $attempt = new UserCreationAttempt($request);
+        if ($committed = $attempt->committedUser()) return $this->creationResponse($committed, true);
         $emailCheck = $this->checkEmail($request);
         if ($emailCheck->getStatusCode() !== 200) return $emailCheck;
         $data = $request->validate([
@@ -153,7 +159,7 @@ class UserController extends Controller
 
         $email = strtolower(trim($data['email']));
         if (User::where('email', 'regex', '/^'.preg_quote($email, '/').'$/i')->exists()) {
-            return response()->json(['code' => 'EMAIL_ALREADY_REGISTERED', 'message' => 'An account with this email address already exists in CompliTrack. Please use a different email address or manage the existing account.', 'errors' => ['email' => ['An account with this email address already exists in CompliTrack. Please use a different email address or manage the existing account.']]], 409);
+            return $this->duplicateEmailResponse();
         }
 
         $actor = $request->user();
@@ -176,44 +182,80 @@ class UserController extends Controller
         }
 
         $prefix = [0 => 'SA', 1 => 'ADM', 2 => 'AUD', 3 => 'ATE'][$roleId];
+        $mailSubmitted = false;
+        $preparedResponse = null;
         try {
-        $user = User::create([
-            'userCode' => $this->counters->next($prefix),
-            'fullName' => trim($data['fullName']),
-            'email' => $email,
-            'password' => Str::random(48), // The User model hashes using the configured password policy.
-            'roleId' => $roleId,
-            'roleSlug' => [0 => 'super_admin', 1 => 'admin', 2 => 'auditor', 3 => 'auditee'][$roleId],
-            'departmentId' => $departmentId,
-            'assignedDepartmentIds' => array_map(
-                static fn (string $id) => MongoId::parse($id, 'assignedDepartmentIds'),
-                $data['assignedDepartmentIds'] ?? ($roleId === 2 && $departmentId ? [(string) $departmentId] : []),
-            ),
-            'officeName' => $data['officeName'] ?? null,
-            'designationEffectiveDate' => $data['designationEffectiveDate'] ?? null,
-            'designationExpirationDate' => $data['designationExpirationDate'] ?? null,
-            'isActive' => true,
-            ...$organization,
-        ]);
+            return DB::connection('mongodb')->transaction(function () use ($request, $prefix, $data, $email, $roleId, $departmentId, $organization, $attempt, &$mailSubmitted, &$preparedResponse) {
+                $user = new User();
+                $user->forceFill([
+                    ...$attempt->attributes(),
+                    'userCode' => $this->counters->next($prefix),
+                    'fullName' => trim($data['fullName']),
+                    'email' => $email,
+                    'password' => Str::random(48), // The User model hashes using the configured password policy.
+                    'roleId' => $roleId,
+                    'roleSlug' => [0 => 'super_admin', 1 => 'admin', 2 => 'auditor', 3 => 'auditee'][$roleId],
+                    'departmentId' => $departmentId,
+                    'assignedDepartmentIds' => array_map(
+                        static fn (string $id) => MongoId::parse($id, 'assignedDepartmentIds'),
+                        $data['assignedDepartmentIds'] ?? [],
+                    ),
+                    'officeName' => $data['officeName'] ?? null,
+                    'designationEffectiveDate' => $data['designationEffectiveDate'] ?? null,
+                    'designationExpirationDate' => $data['designationExpirationDate'] ?? null,
+                    'isActive' => true,
+                    ...$organization,
+                ])->save();
 
-        } catch (\MongoDB\Driver\Exception\BulkWriteException $exception) {
-            if ($exception->getCode() !== 11000 || ! User::where('email', 'regex', '/^'.preg_quote($email, '/').'$/i')->exists()) throw $exception;
-            return response()->json(['code' => 'EMAIL_ALREADY_REGISTERED', 'message' => 'An account with this email address already exists in CompliTrack. Please use a different email address or manage the existing account.'], 409);
-        }
+                $this->auditLogs->record($request, 'Created user', 'user', $user->getKey());
+                // Prepare the response before submitting mail so presentation errors also abort creation.
+                $preparedResponse = $this->creationResponse($user);
+                $this->passwordResets->send($user, null, true);
+                $mailSubmitted = true;
 
-        $this->auditLogs->record($request, 'Created user', 'user', $user->getKey());
-        $setupEmailSent = true;
-        try {
-            $this->passwordResets->send($user, null, true);
+                return $preparedResponse;
+            });
+        } catch (AccountSetupDeliveryException $exception) {
+            \Log::warning('Account creation rolled back because setup email submission failed.', ['exception_type' => get_class($exception->getPrevious())]);
+            return response()->json(['code' => 'INVITATION_DELIVERY_FAILED',
+                'message' => 'The setup email could not be sent. The account was not created. Please try again.'], 503);
         } catch (\Throwable $exception) {
-            $setupEmailSent = false;
-            \Log::warning('Account setup email could not be submitted.', ['exception_type' => get_class($exception)]);
+            $outcomeUnknown = $mailSubmitted || ($exception instanceof \MongoDB\Driver\Exception\RuntimeException
+                && ($exception->hasErrorLabel('TransientTransactionError') || in_array($exception->getCode(), [112, 244, 251], true)));
+            // An error after commit must not be presented as failed creation. Read the same write's identity.
+            try {
+                if ($committed = $attempt->committedUser()) return $preparedResponse ?? $this->creationResponse($committed, true);
+                // A competing transaction may surface as WriteConflict rather than duplicate-key.
+                if ($existing = User::where('email', 'regex', '/^'.preg_quote($email, '/').'$/i')->first()) {
+                    if ((string) $existing->getKey() === (string) $attempt->id) return $this->creationResponse($attempt->committedUser(), true);
+                    return $this->duplicateEmailResponse();
+                }
+            } catch (\Throwable $recoveryException) {
+                $outcomeUnknown = true; // The outcome could not be read; never claim rollback was confirmed.
+            }
+            report($exception);
+            return response()->json($outcomeUnknown ? [
+                'code' => 'CREATION_OUTCOME_UNKNOWN',
+                'message' => 'Account creation could not be confirmed. Retry the same submission to check its result before starting another account.',
+            ] : [
+                'code' => 'USER_CREATION_FAILED',
+                'message' => 'The account was not created. Please try again.',
+            ], 503);
         }
+    }
 
-        return response()->json(['data' => $this->serialize($user), 'setupEmailSent' => $setupEmailSent,
-            'code' => $setupEmailSent ? 'SETUP_EMAIL_SUBMITTED' : 'INVITATION_DELIVERY_FAILED',
-            'message' => $setupEmailSent ? 'User created. The account setup email was submitted for delivery.'
-                : 'The account was created, but the setup email could not be sent. Use Reset password on this account to send a new link.'], 201);
+    private function duplicateEmailResponse()
+    {
+        $message = 'An account with this email address already exists in CompliTrack. Please use a different email address or manage the existing account.';
+        return response()->json(['code' => 'EMAIL_ALREADY_REGISTERED', 'message' => $message, 'errors' => ['email' => [$message]]], 409);
+    }
+
+    private function creationResponse(User $user, bool $replayed = false)
+    {
+        return response()->json(['data' => $this->serialize($user), 'setupEmailSent' => true,
+            'code' => $replayed ? 'USER_CREATION_CONFIRMED' : 'SETUP_EMAIL_SUBMITTED',
+            'message' => $replayed ? 'The original user creation succeeded. No additional account or setup email was created.'
+                : 'User created. The account setup email was submitted for delivery.'], 201);
     }
 
     public function show(Request $request, string $id)
@@ -228,6 +270,7 @@ class UserController extends Controller
 
     public function update(Request $request, string $id)
     {
+        if (!config('organization.institutionalGovernanceEnabled')) { $request->replace($request->except(['designationEffectiveDate', 'designationExpirationDate'])); }
         if (array_key_exists('isActive', $request->all())) {
             throw ValidationException::withMessages(['isActive' => 'Use the dedicated account activation or deactivation action.']);
         }
@@ -252,9 +295,10 @@ class UserController extends Controller
 
         unset($data['designationReference'], $data['issuingAuthority']); // Preserve legacy unverified references.
 
+        if (!config('organization.institutionalGovernanceEnabled')) { unset($data['designationEffectiveDate'], $data['designationExpirationDate']); }
         $effective = array_key_exists('designationEffectiveDate', $data) ? $data['designationEffectiveDate'] : $user->designationEffectiveDate;
         $expires = array_key_exists('designationExpirationDate', $data) ? $data['designationExpirationDate'] : $user->designationExpirationDate;
-        if ($effective && $expires && $expires < $effective) {
+        if (config('organization.institutionalGovernanceEnabled') && $effective && $expires && $expires < $effective) {
             throw ValidationException::withMessages(['designationExpirationDate' => 'Expiration must be on or after the effective date.']);
         }
 
@@ -270,7 +314,7 @@ class UserController extends Controller
         if (isset($data['email'])) {
             $email = strtolower(trim($data['email']));
             if (User::where('email', 'regex', '/^'.preg_quote($email, '/').'$/i')->where('_id', '!=', $user->getKey())->exists()) {
-                throw ValidationException::withMessages(['email' => 'An account with this email address already exists. Use the existing account or enter a different email address.']);
+                return $this->duplicateEmailResponse();
             }
             if ($email !== strtolower(trim((string) $user->email))) {
                 $user->email_verified_at = null;
@@ -298,7 +342,8 @@ class UserController extends Controller
         sort($oldAssignments); sort($newAssignments);
         // Unverified legacy ownership blocks new assignments, not unrelated account maintenance.
         if ($roleId !== (int) $user->roleId || (string) $departmentId !== (string) $user->departmentId || $oldAssignments !== $newAssignments) {
-            $this->validateDepartmentAssignment($request->user(), $roleId, $departmentId, $assignedIds, $collegeRole, $data['archiveCollegeIds'] ?? $user->archiveCollegeIds ?? [],
+            $validationAssignments = $roleId === 2 && !array_key_exists('assignedDepartmentIds', $data) ? [] : $assignedIds;
+            $this->validateDepartmentAssignment($request->user(), $roleId, $departmentId, $validationAssignments, $collegeRole, $data['archiveCollegeIds'] ?? $user->archiveCollegeIds ?? [],
                 (int) $request->user()->roleId === 0 && $roleId === 2 && (int) $user->roleId === 2 ? $oldAssignments : []);
         }
         if ($collegeRole && $departmentId && $roleId !== 2 && ($data['archiveResponsibility'] ?? $user->archiveResponsibility) !== 'cluster_administrator') {
@@ -317,8 +362,14 @@ class UserController extends Controller
             $data['assignedDepartmentIds'] = array_map(static fn ($value) => MongoId::parse((string) $value, 'assignedDepartmentIds'), $assignedIds);
         } else { unset($data['assignedDepartmentIds']); }
         $permissionsChanged = isset($data['roleId']) || array_key_exists('departmentId', $data) || isset($data['assignedDepartmentIds'])
-            || array_key_exists('archiveResponsibility', $data) || array_key_exists('archiveUnitIds', $data) || array_key_exists('administrativeScopes', $data);
-        $user->fill($data)->save();
+            || array_key_exists('archiveResponsibility', $data) || array_key_exists('archiveUnitIds', $data) || array_key_exists('archiveCluster', $data) || array_key_exists('administrativeScopes', $data);
+        try {
+            $user->fill($data)->save();
+        } catch (\MongoDB\Driver\Exception\BulkWriteException $exception) {
+            if ($exception->getCode() !== 11000 || !isset($data['email'])
+                || !User::where('email', 'regex', '/^'.preg_quote($data['email'], '/').'$/i')->where('_id', '!=', $user->getKey())->exists()) throw $exception;
+            return $this->duplicateEmailResponse();
+        }
 
         $this->auditLogs->record($request, $permissionsChanged ? 'Updated user permissions' : 'Updated user', 'user', $user->getKey());
 
@@ -415,7 +466,7 @@ class UserController extends Controller
             // Audit eligibility is separate from employment/organizational membership.
             // Super Admin may authorize an independent auditor to audit a verified office.
             $auditorOfficeTarget = $roleId === 2 && (int) $actor->roleId === 0 && $department
-                && $department->ownershipVerified
+                && (!config('organization.institutionalGovernanceEnabled') || $department->ownershipVerified)
                 && $id !== (string) $departmentId && in_array($id, array_map('strval', $assignedDepartmentIds), true);
             if (! $department || ! $department->isActive || $department->unitType === 'legacy_unclassified'
                 || !app(\App\Services\OrganizationScope::class)->units()->where('_id', $objectId)->exists()
@@ -468,7 +519,7 @@ class UserController extends Controller
         $department = $user->departmentId ? $related['departments']->get((string) $user->departmentId) : null;
         $data['departmentName'] = $department?->departmentName;
         $data['departmentId'] = $user->departmentId ? (string) $user->departmentId : null;
-        $data['clusterName'] = config('qms.clusters')[$user->archiveCluster ?? ''] ?? null;
+        $data['clusterName'] = $user->archiveCluster ? app(\App\Services\IqaClusterRegistry::class)->label($user->archiveCluster) : null;
         foreach (['assignedDepartmentIds', 'archiveUnitIds', 'archiveCollegeIds'] as $key) { $data[$key] = array_map('strval', $user->$key ?? []); }
         $access = app(\App\Services\QmsArchiveAccess::class);
         $unitIds = array_fill_keys(array_map('strval', $access->ids($user->archiveUnitIds ?? [])), true);
@@ -486,7 +537,7 @@ class UserController extends Controller
     private function organizationRules(): array
     {
         return ['administrativeScopes' => 'sometimes|array|max:100',
-            'archiveCluster' => 'sometimes|nullable|string|in:'.implode(',', array_keys(config('qms.clusters'))),
+            'archiveCluster' => 'sometimes|nullable|string|max:100',
             'archiveResponsibility' => 'sometimes|nullable|string|in:'.implode(',', config('qms.responsibilities')),
             'archiveUnitIds' => 'sometimes|array|max:50', 'archiveUnitIds.*' => 'string|regex:/^[a-f0-9]{24}$/i|distinct',
             'archiveCollegeIds' => 'sometimes|array|max:20', 'archiveCollegeIds.*' => 'string|regex:/^[a-f0-9]{24}$/i|distinct'];

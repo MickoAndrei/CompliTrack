@@ -3,13 +3,11 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
-use App\Models\PasswordResetToken;
 use App\Models\User;
 use App\Services\AuditLogService;
 use App\Services\PasswordResetService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
 
 class AuthController extends Controller
 {
@@ -76,34 +74,9 @@ class AuthController extends Controller
             'password' => ['required', 'string', 'min:12', 'confirmed'],
         ], ['token.size' => 'This reset link is invalid. Request a new password reset link.']);
 
-        $email = strtolower(trim($validated['email']));
-
-        $reset = PasswordResetToken::where('email', $email)
-            ->where('token', hash('sha256', $validated['token']))
-            ->where('createdAt', '>=', now()->subMinutes(10))
-            ->first();
-
-        if (! $reset) {
+        if (!$this->passwordResets->redeem($request, strtolower(trim($validated['email'])), $validated['token'], $validated['password'], 'Reset password via web')) {
             return back()->withErrors(['token' => 'This reset link is invalid or has expired. Request a new one.'])->withInput();
         }
-
-        $user = User::where('email', $email)->where('isActive', true)->first();
-        if (! $user) {
-            $reset->delete();
-            return back()->withErrors(['token' => 'This reset link is invalid or has expired. Request a new one.'])->withInput();
-        }
-
-        if ($reset->purpose === 'account_setup' && (string) $reset->userId === (string) $user->getKey()) {
-            $user->email_verified_at = now();
-        }
-        $user->password = Hash::make($validated['password'], ['rounds' => 12]);
-        $user->passwordChangeRequired = false;
-        $user->passwordChangedAt = now()->utc();
-        $user->save();
-
-        $reset->delete();
-        $this->passwordResets->complete($reset->token);
-        $this->auditLogs->record($request, 'Reset password via web', 'user', $user->getKey());
 
         return redirect()->route('login')->with('status', 'Password set! Login now.');
     }

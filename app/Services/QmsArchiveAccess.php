@@ -27,13 +27,13 @@ class QmsArchiveAccess
     public function organizationalUnits(User $actor, bool $verifiedOnly = false)
     {
         $query = app(OrganizationScope::class)->units();
-        if ($verifiedOnly) { $query->where('ownershipVerified', true); }
+        if ($verifiedOnly && config('organization.institutionalGovernanceEnabled')) { $query->where('ownershipVerified', true); }
         if (!$actor->isActive) { return $query->whereRaw(['_id' => null]); }
         if ($actor->archiveResponsibility === 'cluster_administrator') { return app(QmsFolderAccess::class)->units($actor); }
         if ((int) $actor->roleId === 1) { return $query->whereIn('_id', app(OrganizationScope::class)->values(array_merge(app(OrganizationScope::class)->administrativeIds($actor), app(OrganizationScope::class)->membershipIds($actor)))); }
         if ((int) $actor->roleId === 0) { return $query; }
         if ((int) $actor->roleId === 2) {
-            return $query->whereIn('_id', $this->ids(array_merge($actor->assignedDepartmentIds ?? [], app(OrganizationScope::class)->membershipIds($actor))));
+            return $query->whereIn('_id', $this->ids(array_merge(app(QmsRepositoryPolicy::class)->auditorUnitIds($actor), app(OrganizationScope::class)->membershipIds($actor))));
         }
         if (in_array($actor->archiveResponsibility, ['college_dean', 'college_secretary', 'cluster_administrator'], true)) {
             $colleges = \App\Models\College::whereIn('_id', $this->ids($actor->archiveCollegeIds ?? []))->where('isActive', true)->get(['_id'])->map(fn ($college) => $college->getKey())->all();

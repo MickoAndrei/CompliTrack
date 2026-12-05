@@ -1,5 +1,23 @@
 # Audit Plan authorization
 
+## Current behavior (2026-12-05)
+
+The original implementation report below describes the historical schema-1 internal approval path. It does **not** describe the current schema-2 publication workflow. In particular, enabling `audit_plans.approve` does not authorize or publish a new schema-2 plan.
+
+An ATL with preparation access can create a plan, choose eligible campuses and covered units, select a team for that plan, prepare sessions, and submit the saved snapshot for external authorization. The team and schedule are specific to the plan; draft or submitted sessions do not activate auditor assignments. The UI also supports a plan secretary, meetings, an automatic lunch row, and a readable saved-version export.
+
+For a submitted schema-2 plan, a preparer can record a separate accessible archive revision as authorization evidence, together with the reference, registered issuer and date. The service records the evidence revision and checksum against the exact submitted plan version and snapshot hash. Evidence candidates require a reference, checksum and verified ownership. The entry is **unverified**; recording an issuer or file does not establish institutional authority.
+
+The current controller does not expose publication (`canPublish` is false), and the workflow rejects internal approval for schema-2 plans and plans with proposed assignments. Institutional verification and publication remain unavailable until an authorized procedure is established. A return for correction may be available to a user with the relevant permission. Existing legacy decisions and historical assignment snapshots remain preserved; do not treat the historical workflow below as instructions for authorizing a new plan.
+
+Relevant implementation: `app/Http/Controllers/Api/V1/AuditPlanController.php`, `app/Services/AuditPlanAuthorization.php`, `AuditPlanWorkflow.php`, `AuditPlanPublisher.php`, and `resources/views/audit-plans/`.
+
+### Verification checkpoint
+
+On 2026-12-05, the focused JavaScript run passed 42 of 45 checks; three `iqa-cluster-selectors.test.cjs` checks failed after the recent auditor-selection changes. A combined PHP unit run passed seven tests but failed three `QmsAuthorizationFoundationTest` cases on a missing `config` container binding; those three cases passed when run separately. These results do not establish browser or database-backed acceptance.
+
+## Historical implementation report
+
 Implemented November 13, 2026, after reading README.md and inspecting the roles, user-management safeguards, archive permissions/versioning, audit assignments/reviews, notification/logging conventions, and MongoDB initialization/schema. Existing worktree changes were preserved.
 
 ## Previous behavior

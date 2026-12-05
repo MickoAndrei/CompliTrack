@@ -26,14 +26,16 @@
                 @empty<tr><td colspan="8" class="review-empty">No accepted result versions are available in your authorized scope.</td></tr>@endforelse
             </tbody></table></div>
         </details>
-        <form method="GET" action="/audits" class="review-filters" aria-label="Filter review queue" data-review-filters>
+        <form method="GET" action="/audits" class="review-filters ct-filter-toolbar" aria-label="Filter review queue" data-review-filters>
             <input type="hidden" name="view" value="reviews">
-            <label class="review-search">Search<input name="search" value="{{ request('search') }}" placeholder="Audit reference, title or department" maxlength="160"></label>
+            <label class="review-search ct-filter-search"><span class="sr-only">Search</span><input name="search" value="{{ request('search') }}" placeholder="Audit reference, title or department" maxlength="160"></label>
+            <x-filter-popover>
             <label>Audit plan<select name="planId"><option value="">All plans</option>@foreach($plans as $plan)<option value="{{ $plan['id'] }}" @selected(request('planId') === $plan['id'])>{{ $plan['name'] }}</option>@endforeach</select></label>
             <label>Auditor<select name="auditorId"><option value="">All auditors</option>@foreach($people as $id => $person)<option value="{{ $id }}" @selected(request('auditorId') === $id)>{{ $person->fullName }}</option>@endforeach</select></label>
             <label>Department / office<select name="departmentId"><option value="">All units</option>@foreach($departments as $id => $name)<option value="{{ $id }}" @selected(request('departmentId') === $id)>{{ $name }}</option>@endforeach</select></label>
             <label>Status<select name="status">@foreach(['submitted' => \App\Support\AuditStatus::label('submitted'), 'returned' => \App\Support\AuditStatus::label('returned'), 'accepted' => \App\Support\AuditStatus::label('accepted')] as $state => $label)<option value="{{ $state }}" @selected($status === $state)>{{ $label }}</option>@endforeach</select></label>
             <a href="/audits?view=reviews" class="atl-secondary" data-review-reset>Reset Filter</a>
+            </x-filter-popover>
         </form>
         <p data-review-filter-error role="alert" hidden class="atl-error review-sort"></p>
         <div data-review-results aria-live="polite" aria-busy="false" tabindex="-1">

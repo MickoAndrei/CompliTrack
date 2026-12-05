@@ -1,0 +1,115 @@
+// Real rendered controls with intercepted HTTP. Physical mobile keyboard acceptance is separate.
+const assert = require('node:assert/strict');
+const fs = require('node:fs'), path = require('node:path');
+module.exports = async function verifyDetails({evaluate,wait,send,delay,width,output}) {
+    await evaluate(`window.detailsOriginal={draft:JSON.stringify(vm.draft),editing:JSON.stringify(vm.editing),selected:vm.selected,attachment:vm.attachment};vm.goStep(1);`);
+    for (const mode of ['light','dark','system']) {
+        await evaluate(`document.querySelector('[data-appearance="${mode}"]').click();vm.draft.scheduleStart='';vm.draft.scheduleEnd='';document.getElementById('plan-start-text').value='MM/DD/YYYY';document.getElementById('plan-end-text').value='MM/DD/YYYY';`);
+        await delay(40);
+        await evaluate(`window.dateInput=document.getElementById('plan-start-text');dateInput.scrollIntoView({block:'center'});dateInput.focus();dateInput.setSelectionRange(0,10);`);
+        for (const digit of '02292028') await send('Input.insertText',{text:digit});
+        assert.equal(await evaluate('dateInput.value'),'02/29/2028',`${width}/${mode} typing fills mask`);
+        assert.equal(await evaluate('vm.draft.scheduleStart'),'2028-02-29');
+        assert.equal(await evaluate(`document.querySelector('input[aria-label="Choose start date"]').value`),'2028-02-29');
+        await evaluate(`window.endInput=document.getElementById('plan-end-text');endInput.focus();endInput.setSelectionRange(0,10);`);
+        for (const digit of '03012028') await send('Input.insertText',{text:digit});
+        assert.equal(await evaluate('endInput.value'),'03/01/2028',`${width}/${mode} end date accepts typed digits`);
+        assert.equal(await evaluate('vm.draft.scheduleEnd'),'2028-03-01');
+        await evaluate('dateInput.focus()');
+        await evaluate('dateInput.setSelectionRange(9,10)');await send('Input.insertText',{text:'7'});
+        assert.equal(await evaluate('vm.draft.scheduleStart'),'');assert.equal(await evaluate('dateInput.validity.valid'),false);
+        await evaluate('dateInput.setSelectionRange(9,10)');await send('Input.insertText',{text:'8'});
+        await evaluate('dateInput.setSelectionRange(3,3)');await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Backspace',code:'Backspace',windowsVirtualKeyCode:8});
+        assert.equal(await evaluate('dateInput.value'),'0M/29/2028');
+        await send('Input.insertText',{text:'2'});
+        await evaluate(`var transfer=new DataTransfer();transfer.setData('text/plain','03/01/2028');dateInput.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}));`);
+        assert.equal(await evaluate('vm.draft.scheduleStart'),'2028-03-01');
+        await evaluate(`var calendar=document.querySelector('input[aria-label="Choose end date"]');calendar.value='2028-03-02';calendar.dispatchEvent(new Event('change',{bubbles:true}));`);
+        assert.equal(await evaluate('document.getElementById("plan-end-text").value'),'03/02/2028');
+        assert.equal(await evaluate('dateInput.inputMode'),'numeric');
+        assert.equal(await evaluate('[...document.querySelectorAll(".plan-date-guide")].every(e=>e.textContent==="MM/DD/YYYY" && e.getBoundingClientRect().height>0)'),true);
+        const measured=await evaluate('window.measurePlanContrast(".plan-dates")');
+        assert.deepEqual(measured.textFailures,[],`${width}/${mode} date hints and values contrast`);
+        assert.deepEqual(measured.borderFailures,[],`${width}/${mode} date controls contrast`);
+        assert.equal(await evaluate('document.querySelector(".plan-prepare-body").scrollWidth>document.querySelector(".plan-prepare-body").clientWidth'),false);
+        assert.ok(await evaluate(`(()=>{const body=document.querySelector('.plan-prepare-body').getBoundingClientRect(),footer=document.querySelector('.plan-prepare-footer').getBoundingClientRect();return body.bottom<=footer.top+1})()`),`${width}/${mode} editor footer never overlaps scrollable form controls`);
+        const shot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});fs.writeFileSync(path.join(output,`dates-${mode}-${width}.png`),Buffer.from(shot.result.data,'base64'));
+        fs.writeFileSync(path.join(output,`dates-contrast-${mode}-${width}.json`),JSON.stringify(measured,null,2));
+        await evaluate(`document.querySelectorAll('.page-notification-close').forEach(button=>button.click());
+            window.coverageBefore={campusId:vm.draft.campusId,unitIds:vm.draft.unitIds};
+            window.postBefore=window.axios.post;window.prematureWrites=0;window.axios.post=async()=>{prematureWrites++;throw Error('Unexpected upload without coverage');};
+            vm.draft.campusId='';vm.draft.unitIds=[];vm.uploadAttempt=null;
+            vm.data.attachmentPolicy={extensions:['pdf'],maxKilobytes:20480};
+            vm.selectAttachment(new File(['%PDF-1.4 fixture'],'plan.pdf',{type:'application/pdf'}));`);
+        await wait(`!!document.querySelector('.page-notification.is-error')`);
+        assert.equal(await evaluate('prematureWrites'),0,'Missing coverage must not issue a draft or upload request');
+        assert.equal(await evaluate('vm.uploadFile.name'),'plan.pdf','Correction retains the selected file');
+        assert.equal(await evaluate(`document.querySelectorAll('.page-notification').length`),1,'One shared popup per failed action');
+        assert.match(await evaluate(`document.querySelector('.page-notification > span').textContent`),/Select a campus and at least one covered unit/);
+        assert.equal(await evaluate(`document.querySelector('.plan-attachment [x-text="uploadError"]')`),null,'No inline upload error remains');
+        assert.equal(await evaluate(`document.querySelector('.page-notification').closest('dialog')===vm.$refs.editor`),true,'Popup remains above the active editor');
+        assert.ok(await evaluate(`(()=>{const r=document.querySelector('.page-notification').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight})()`),'Notification fits viewport');
+        const notificationShot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+        fs.writeFileSync(path.join(output,`notification-${mode}-${width}.png`),Buffer.from(notificationShot.result.data,'base64'));
+        await evaluate(`document.querySelector('.page-notification-close').click();vm.error='Synthetic plan validation message';`);
+        await wait(`document.querySelector('.page-notification > span')?.textContent==='Synthetic plan validation message'`);
+        assert.equal(await evaluate(`[...document.querySelectorAll('.plan-form-error')].some(node=>node.getClientRects().length>0)`),false,'General validation uses only the popup');
+        assert.equal(await evaluate(`document.querySelectorAll('.page-notification').length`),1,'Duplicate notice sources do not duplicate popups');
+        await evaluate(`document.querySelectorAll('.page-notification-close').forEach(button=>button.click());vm.error='';
+            vm.draft.campusId=coverageBefore.campusId;vm.draft.unitIds=coverageBefore.unitIds;
+            vm.uploadFile=null;vm.uploadError='';window.axios.post=postBefore;`);
+    }
+    await evaluate(`vm.edit({...vm.data.plans[0],canEdit:true,inlinePreparation:true,plan:{...vm.data.plans[0].plan,status:'draft'}});
+        vm.data.attachmentPolicy={extensions:['pdf'],maxKilobytes:20480};window.savedPost=window.axios.post;window.savedDelete=window.axios.delete;
+        window.uploadCalls=[];window.fakeAttachment=null;window.failUpload=true;window.version=vm.editing.plan.version;
+        window.axios.post=async(url,payload,options)=>{
+            if(url.endsWith('/attachment')) {
+                uploadCalls.push({requestId:payload.get('requestId'),version:payload.get('version')});options.onUploadProgress({loaded:50,total:100});await new Promise(r=>setTimeout(r,80));
+                window.fakeAttachment ||= {documentId:'synthetic-canonical',revisionId:'synthetic-exact-revision',revisionNumber:1,filename:payload.get('file').name,verificationStatus:'unverified',previewUrl:'/authorized-synthetic-preview'};
+                if(window.failUpload){window.failUpload=false;throw Error('Synthetic lost upload response');}
+                return {data:{id:vm.selected,version:++window.version,inlinePreparation:true,attachment:fakeAttachment}};
+            }
+            return {data:{id:vm.selected,version:++window.version,inlinePreparation:true,attachment:fakeAttachment}};
+        };
+        window.axios.delete=async()=>({data:{id:vm.selected,version:++window.version,attachment:null}});
+        const drop=new DataTransfer();drop.items.add(new File(['%PDF-1.4 fixture'],'synthetic-plan.pdf',{type:'application/pdf'}));
+        document.querySelector('.plan-attachment').dispatchEvent(new DragEvent('drop',{dataTransfer:drop,bubbles:true,cancelable:true}));`);
+    await wait('!!vm.uploadError && !vm.uploading');
+    await wait(`document.querySelector('.page-notification.is-error > span')?.textContent==='Synthetic lost upload response'`);
+    assert.equal(await evaluate('vm.attachment'),null,'Failed response is not presented as an uploaded file');
+    await evaluate(`[...document.querySelectorAll('.plan-attachment button')].find(e=>e.textContent==='Retry upload').click()`);
+    await wait('!!vm.attachment && !vm.uploading');
+    assert.equal(await evaluate('uploadCalls.length'),2);assert.equal(await evaluate('uploadCalls[0].requestId===uploadCalls[1].requestId'),true);
+    assert.equal(await evaluate('uploadCalls[0].version===uploadCalls[1].version'),true);
+    assert.equal(await evaluate('document.querySelector(".plan-uploaded-file strong").textContent'),'synthetic-plan.pdf');
+    await evaluate(`document.querySelector('.plan-attachment').scrollIntoView({block:'center'})`);await delay(40);
+    const shot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});fs.writeFileSync(path.join(output,`upload-${width}.png`),Buffer.from(shot.result.data,'base64'));
+    assert.equal(await evaluate('document.querySelector(".plan-prepare-body").scrollWidth>document.querySelector(".plan-prepare-body").clientWidth'),false);
+    await evaluate(`[...document.querySelectorAll('.plan-attachment button')].find(e=>e.textContent==='Remove').click()`);await wait('!vm.attachment && !vm.uploading');
+    await evaluate(`window.axios.post=savedPost;window.axios.delete=savedDelete;vm.draft=JSON.parse(detailsOriginal.draft);vm.editing=JSON.parse(detailsOriginal.editing);vm.selected=detailsOriginal.selected;vm.attachment=detailsOriginal.attachment;vm.dateErrors={scheduleStart:'',scheduleEnd:''};vm.dateText={scheduleStart:vm.displayDate(vm.draft.scheduleStart),scheduleEnd:vm.displayDate(vm.draft.scheduleEnd)};`);
+    if(width===320) {
+        await evaluate(`window.campusChoicesBefore=vm.data.campuses;window.campusMessageBefore=vm.data.campusDiscoveryMessage;
+            vm.data.campuses=[];vm.data.campusDiscoveryMessage='Synthetic campus configuration message.';
+            document.querySelector('[data-plan-field="campusIds"]').focus();`);
+        await wait(`document.querySelector('[data-plan-field="campusIds"]').getAttribute('aria-expanded')==='true'`);
+        assert.equal(await evaluate(`[...document.querySelectorAll('.plan-two-columns p')].filter(node=>node.getClientRects().length && node.textContent==='Synthetic campus configuration message.').length`),1,'Empty campus explanation is visible');
+        await evaluate(`vm.data.campuses=campusChoicesBefore;vm.data.campusDiscoveryMessage=campusMessageBefore;document.getElementById('plan-start-text').focus();`);
+        await evaluate(`document.querySelectorAll('.page-notification-close').forEach(button=>button.click());vm.selectionChanges=['Synthetic covered-unit dependency updated.'];`);
+        await wait(`document.querySelector('.page-notification.is-warning > span')?.textContent.includes('Synthetic covered-unit dependency updated.')`);
+        assert.equal(await evaluate(`document.querySelector('.plan-prepare-editor .plan-selection-changes').getClientRects().length`),0);
+        await evaluate(`[...document.querySelectorAll('.page-notification-actions button')].find(button=>button.textContent==='Dismiss update notice').click();`);
+        assert.equal(await evaluate('vm.selectionChanges.length'),0,'Popup preserves the dependency notice action');
+        await evaluate(`vm.openSchedule();vm.scheduleNotice='Synthetic schedule mapping changed.';`);
+        await wait(`document.querySelector('.page-notification.is-info > span')?.textContent==='Synthetic schedule mapping changed.'`);
+        assert.equal(await evaluate(`document.querySelector('.page-notification').closest('dialog')===vm.$refs.scheduleEntry`),true);
+        assert.equal(await evaluate(`document.querySelector('[x-text="scheduleNotice"]').getClientRects().length`),0);
+        await evaluate(`document.querySelectorAll('.page-notification-close').forEach(button=>button.click());vm.scheduleNotice='';vm.$refs.scheduleEntry.close();vm.dirty=false;vm.closeEditor();vm.openDetails(vm.data.plans[0]);vm.detailTab='assignments';`);
+        await wait('!vm.assignmentsLoading');
+        await evaluate(`vm.assignmentsError='Synthetic assignment load failure.';`);
+        await wait(`document.querySelector('.page-notification.is-error > span')?.textContent==='Synthetic assignment load failure.'`);
+        assert.equal(await evaluate(`[...document.querySelectorAll('[x-text="assignmentsError"]')].some(node=>node.getClientRects().length>0)`),false);
+        assert.ok(await evaluate(`[...document.querySelectorAll('#plan-panel-assignments button')].some(button=>button.textContent==='Retry loading assignments' && button.getClientRects().length>0)`),'Retry remains available after popup dismissal');
+        await evaluate(`document.querySelectorAll('.page-notification-close').forEach(button=>button.click());vm.assignmentsError='';vm.$refs.details.close();`);
+    }
+    console.log(`V76 dates, calendar synchronization, upload failure/retry/removal and responsive hints passed at ${width}px in all three themes.`);
+};

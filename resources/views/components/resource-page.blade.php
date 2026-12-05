@@ -58,9 +58,9 @@
     @php($toolbarClass = match ($visualRole) { 0, 2 => 'table-filter-bar', 1 => 'toolbar', 3 => 'toolbar-row', default => 'toolbar' })
     @php($controlClass = match ($visualRole) { 0, 2 => 'filter-left-controls', 1 => 'toolbar-left', 3 => '', default => 'toolbar-left' })
     <div class="{{ $toolbarClass }} {{ $adminDirectory ? 'um-filters' : '' }}">
-        <div class="{{ $roleId === 0 && $endpoint === 'departments' ? 'department-filters' : $controlClass }}">
+        <div class="{{ $roleId === 0 && $endpoint === 'departments' ? 'department-filters' : $controlClass }} {{ $directoryPage ? 'ct-filter-toolbar' : '' }}">
             @if($roleId === 0 && $endpoint === 'departments')
-            <label class="department-search"><span>Search department</span><input type="search" x-model="search" @input.debounce.350ms="load(1)" placeholder="Department name or code" aria-label="Search department"></label>
+            <label class="department-search ct-filter-search"><span>Search department</span><input type="search" x-model="search" @input.debounce.350ms="load(1)" placeholder="Department name or code" aria-label="Search department"></label>
             @else
             <label class="{{ match ($visualRole) { 0, 2 => 'search-input-wrapper', 1 => 'search-box', 3 => 'search-input-box', default => 'search-box' } }}">
                 <i data-lucide="search" aria-hidden="true"></i>
@@ -68,6 +68,7 @@
                 <input type="search" x-model="search" @input.debounce.350ms="load(1)" placeholder="Search {{ $searchLabel }}" aria-label="Search {{ $searchLabel }}" class="{{ in_array($roleId, [0, 2], true) ? 'input-search-field' : '' }}">
             </label>
             @endif
+            @if($directoryPage)<x-filter-popover>@endif
             @if($roleId === 1 && $endpoint === 'users')
             <label class="directory-sort"><span>Sort by</span><select x-model="sortBy" @change="load(1)" aria-label="Sort users by"><option value="fullName:asc">Name: A to Z</option><option value="fullName:desc">Name: Z to A</option><option value="createdAt:desc">Newest first</option><option value="createdAt:asc">Oldest first</option></select></label>
             @endif
@@ -80,6 +81,7 @@
             <label class="department-sort flex items-center gap-2 text-xs"><span class="whitespace-nowrap">Sort by</span><select x-model="sortBy" @change="load(1)" aria-label="Sort departments by" class="std-select min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"><option value="departmentName:asc">Department: A to Z</option><option value="departmentName:desc">Department: Z to A</option><option value="departmentCode:asc">Code: A to Z</option><option value="departmentCode:desc">Code: Z to A</option><option value="campusName:asc">Campus: A to Z</option><option value="campusName:desc">Campus: Z to A</option><option value="collegeName:asc">College: A to Z</option><option value="collegeName:desc">College: Z to A</option></select></label>
             @endif
             @endif
+            @if($directoryPage)</x-filter-popover>@endif
             @if($roleId === 1 && $endpoint === 'notifications')
             <label class="admin-unread-filter"><input type="checkbox" x-model="unreadOnly" @change="load(1)">Unread only</label>
             <label class="admin-type-filter"><span class="sr-only">Notification type</span><select x-model="typeFilter" @change="load(1)" aria-label="Notification type"><option value="">All notification types</option>@foreach(['audit_assigned'=>'Audit assignments','audit_submitted'=>'Submitted audits','audit_returned'=>'Returned audits','audit_accepted'=>'Accepted audits','corrective_action_created'=>'Corrective action prepared','corrective_evidence_submitted'=>'Corrective evidence submitted','car_verification_failed'=>'CAR verification failed','car_closure_recommended'=>'CAR closure recommended','car_atl_endorsed'=>'ATL concurrence recorded','car_returned'=>'CAR returned','status_changed'=>'Legacy CAR updates','admin_broadcast'=>'Announcements'] as $value=>$label)<option value="{{ $value }}">{{ $label }}</option>@endforeach</select></label>

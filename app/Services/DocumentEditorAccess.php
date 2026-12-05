@@ -23,7 +23,7 @@ class DocumentEditorAccess
             if ((int) $actor->roleId === 1) {
                 $units = app(OrganizationScope::class)->units()->whereIn('_id', app(OrganizationScope::class)->values(app(OrganizationScope::class)->administrativeIds($actor)));
             } elseif (in_array($actor->archiveResponsibility, ['department_head'], true)) {
-                $units = Department::where('isActive', true)->where('ownershipVerified', true)->whereIn('_id', app(QmsArchiveAccess::class)->ids(($actor->archiveUnitIds ?? []) ?: [$actor->departmentId]));
+                $units = app(OrganizationScope::class)->units()->whereIn('_id', app(QmsArchiveAccess::class)->ids(($actor->archiveUnitIds ?? []) ?: [$actor->departmentId]));
             } elseif ((int) $actor->roleId === 1 && !in_array($actor->archiveResponsibility, ['college_dean', 'college_secretary', 'cluster_administrator'], true)) {
                 $audits = app(QmsAuditArchive::class)->assignments($actor);
                 if ($editing) { $audits->whereNotIn('status', ['accepted', 'archived', 'cancelled']); }

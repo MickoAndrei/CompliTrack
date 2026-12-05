@@ -13,8 +13,8 @@ class AuditPlanExport
         if ($plan instanceof \Traversable) { $plan = iterator_to_array($plan); }
         if (!is_array($plan)) { $plan = []; }
         $identity = app(QmsDocumentIdentity::class);
-        $allowed = array_flip(['preparationSchema', 'iqaNumber', 'auditType', 'cycle', 'objectives', 'objectiveItems', 'campusId',
-            'organizationGroupIds', 'unitIds', 'reviewerIds', 'teamMembers', 'teamMemberIds', 'dailySecretaries',
+        $allowed = array_flip(['preparationSchema', 'iqaNumber', 'auditType', 'cycle', 'objectives', 'objectiveItems', 'campusId', 'campusIds',
+            'organizationGroupIds', 'selectAllUnits', 'unitIds', 'reviewerIds', 'teamMembers', 'teamMemberIds', 'secretaryId', 'dailySecretaries',
             'scheduleEntries', 'assignments', 'referenceRevisionIds', 'referenceRevisions', 'scope', 'scopeItems',
             'criteria', 'applicableProcesses', 'scheduleStart', 'scheduleEnd', 'procedureReference']);
         $header = $plan['header'] ?? [];
@@ -38,6 +38,9 @@ class AuditPlanExport
             ],
             'header' => array_intersect_key(is_array($header) ? $header : [], $allowed),
         ];
+        if (array_key_exists('supportingAttachment', $header)) {
+            $snapshot['header']['supportingAttachment'] = $header['supportingAttachment'];
+        }
         $snapshot['snapshotHash'] = 'sha256:'.hash('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
         return $snapshot;
     }

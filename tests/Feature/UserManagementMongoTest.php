@@ -19,9 +19,13 @@ class UserManagementMongoTest extends TestCase
     {
         parent::setUp(); $this->withoutVite(); Notification::fake();
         if (getenv('RUN_MONGODB_AUDIT_TESTS') !== '1') $this->markTestSkipped('Uses a randomly named isolated MongoDB database.');
+        if (!str_contains((string) config('database.connections.mongodb.dsn'), '127.0.0.1:27018')) {
+            throw new \RuntimeException('User tests require the isolated loopback MongoDB on port 27018.');
+        }
         $this->testDatabase = 'complitrack_users_test_'.bin2hex(random_bytes(6));
         config(['database.connections.mongodb.database' => $this->testDatabase]); DB::purge('mongodb');
         $this->assertSame($this->testDatabase, DB::connection('mongodb')->getMongoDB()->getDatabaseName());
+        DB::connection('mongodb')->getMongoDB()->users->createIndex(['email' => 1], ['unique' => true, 'name' => 'users_email_unique']);
         $this->super = $this->account(0);
         $this->college = College::create(['collegeName' => 'College of Engineering and Technology', 'collegeCode' => 'CET', 'campusName' => 'Claveria', 'isActive' => true, 'pilotEnabled' => true]);
         $this->units = collect(config('qms.departments'))->map(fn ($name, $code) => Department::create(['departmentName' => $name,
@@ -78,23 +82,202 @@ class UserManagementMongoTest extends TestCase
         $this->account(3, ['email' => 'Existing.Account@example.test']);
         $count = User::count();
         $this->postJson('/api/v1/users', $this->payload(['email' => 'existing.account@example.test']))
-            ->assertUnprocessable()->assertJsonValidationErrors('email')
-            ->assertJsonPath('message', 'An account with this email address already exists. Use the existing account or enter a different email address.');
+            ->assertStatus(409)->assertJsonPath('code', 'EMAIL_ALREADY_REGISTERED')->assertJsonValidationErrors('email');
         $this->assertSame($count, User::count());
         Notification::assertNothingSent();
     }
 
-    public function test_account_creation_reports_email_failure_without_inviting_duplicate_creation(): void
+    public function test_setup_email_failure_rolls_back_the_user_token_log_and_counter_and_allows_retry(): void
     {
-        $this->mock(\App\Services\PasswordResetService::class, function ($mock) {
-            $mock->shouldReceive('send')->once()->andThrow(new \Symfony\Component\Mailer\Exception\TransportException('SMTP unavailable'));
-        });
         $payload = $this->payload();
-        $this->postJson('/api/v1/users', $payload)->assertCreated()
-            ->assertJsonPath('setupEmailSent', false)
-            ->assertJsonPath('message', 'The account was created, but the setup email could not be sent. Use Reset password on this account to send a new link.');
+        $counter = DB::connection('mongodb')->getMongoDB()->selectCollection('counters');
+        $counter->insertOne(['_id' => 'ATE', 'seq' => 7]);
+        $existingToken = PasswordResetToken::create(['email' => $payload['email'], 'token' => 'previous-token', 'purpose' => 'password_reset']);
+        $count = User::count();
+        $logs = \App\Models\AuditLog::count();
+        Notification::shouldReceive('send')->once()->andThrow(new \Symfony\Component\Mailer\Exception\TransportException('SMTP unavailable'));
+
+        $this->postJson('/api/v1/users', $payload)->assertStatus(503)
+            ->assertJsonPath('code', 'INVITATION_DELIVERY_FAILED')
+            ->assertJsonPath('message', 'The setup email could not be sent. The account was not created. Please try again.')
+            ->assertJsonMissingPath('data');
+        $this->assertSame($count, User::count());
+        $this->assertSame(0, User::where('email', $payload['email'])->count());
+        $this->assertSame('previous-token', $existingToken->fresh()->token);
+        $this->assertSame(1, PasswordResetToken::where('email', $payload['email'])->count());
+        $this->assertSame($logs, \App\Models\AuditLog::count());
+        $this->assertSame(7, $counter->findOne(['_id' => 'ATE'])->seq);
+
+        Notification::fake();
+        $this->postJson('/api/v1/users', $payload)->assertCreated()->assertJsonPath('setupEmailSent', true)
+            ->assertJsonPath('data.userCode', 'ATE-0008');
         $this->assertSame(1, User::where('email', $payload['email'])->count());
-        $this->postJson('/api/v1/users', $payload)->assertUnprocessable()->assertJsonValidationErrors('email');
+        $this->assertSame(8, $counter->findOne(['_id' => 'ATE'])->seq);
+        $this->assertSame($logs + 1, \App\Models\AuditLog::count());
+        $this->assertNotSame('previous-token', $existingToken->fresh()->token);
+        Notification::assertSentOnDemand(PasswordResetLink::class);
+    }
+
+    public function test_audit_failure_rolls_back_user_creation_before_sending_setup_email(): void
+    {
+        $count = User::count();
+        $logs = \App\Models\AuditLog::count();
+        $this->mock(\App\Services\AuditLogService::class, function ($mock) {
+            $mock->shouldReceive('record')->once()->andReturnUsing(function (...$arguments) {
+                (new \App\Services\AuditLogService())->record(...$arguments);
+                throw new \RuntimeException('Synthetic logging failure after insertion');
+            });
+        });
+        $this->postJson('/api/v1/users', $this->payload())->assertStatus(503)->assertJsonPath('code', 'USER_CREATION_FAILED');
+        $this->assertSame($count, User::count());
+        $this->assertSame($logs, \App\Models\AuditLog::count());
+        $this->assertSame(0, PasswordResetToken::count());
+        $this->assertSame(0, DB::connection('mongodb')->getMongoDB()->selectCollection('counters')->countDocuments());
+        Notification::assertNothingSent();
+    }
+
+    public function test_creation_recovers_an_error_after_commit_and_replays_without_another_user_or_email(): void
+    {
+        $payload = $this->payload(); $key = (string) \Illuminate\Support\Str::uuid();
+        DB::connection('mongodb')->getEventDispatcher()->listen(\Illuminate\Database\Events\TransactionCommitted::class,
+            function () { throw new \RuntimeException('Synthetic lost commit acknowledgement'); });
+        $first = $this->withHeader('Idempotency-Key', $key)->postJson('/api/v1/users', $payload)->assertCreated();
+        $id = $first->json('data._id');
+        $this->postJson('/api/v1/users', $payload)->assertCreated()->assertJsonPath('data._id', $id)
+            ->assertJsonPath('code', 'USER_CREATION_CONFIRMED')->assertJsonMissingPath('data.creationPayloadHash');
+        $this->postJson('/api/v1/users', array_replace($payload, ['fullName' => 'Changed retry']))->assertStatus(409)
+            ->assertJsonPath('code', 'CREATION_REQUEST_MISMATCH');
+        $this->assertSame(1, User::where('email', $payload['email'])->count());
+        $this->assertSame(1, PasswordResetToken::where('email', $payload['email'])->count());
+        $this->assertSame(1, \App\Models\AuditLog::count());
+        $this->assertSame(1, DB::connection('mongodb')->getMongoDB()->counters->findOne(['_id' => 'ATE'])->seq);
+        Notification::assertSentOnDemandTimes(PasswordResetLink::class, 1);
+        $this->actingAs($this->account(0))->postJson('/api/v1/users', $payload)->assertStatus(409)
+            ->assertJsonPath('code', 'EMAIL_ALREADY_REGISTERED')->assertJsonMissingPath('data');
+    }
+
+    public function test_retry_while_the_original_transaction_is_pending_remains_unconfirmed_until_commit(): void
+    {
+        $payload = $this->payload(); $key = (string) \Illuminate\Support\Str::uuid();
+        $request = \Illuminate\Http\Request::create('/api/v1/users', 'POST', $payload);
+        $request->headers->set('Idempotency-Key', $key); $request->setUserResolver(fn () => $this->super);
+        $attempt = new \App\Services\UserCreationAttempt($request);
+        $connection = DB::connection('mongodb'); $database = $connection->getMongoDB();
+        $database->counters->insertOne(['_id' => 'ATE', 'seq' => 0]);
+        $original = $connection->getClient()->startSession(); $original->startTransaction();
+        try {
+            $database->counters->updateOne(['_id' => 'ATE'], ['$inc' => ['seq' => 1]], ['session' => $original]);
+            $database->users->insertOne(array_merge($payload, $attempt->attributes(), [
+                'userCode' => 'ATE-0001', 'password' => Hash::make('Synthetic-original-password!'), 'isActive' => true,
+                'departmentId' => $this->units[0]->getKey(), 'archiveUnitIds' => [$this->units[0]->getKey()],
+            ]), ['session' => $original]);
+            $this->withHeader('Idempotency-Key', $key)->postJson('/api/v1/users', $payload)->assertStatus(503)
+                ->assertJsonPath('code', 'CREATION_OUTCOME_UNKNOWN')->assertJsonMissingPath('data');
+            $this->assertSame(0, User::where('email', $payload['email'])->count());
+            $original->commitTransaction();
+        } finally {
+            if ($original->isInTransaction()) $original->abortTransaction();
+            $original->endSession();
+        }
+        $this->postJson('/api/v1/users', $payload)->assertCreated()->assertJsonPath('data._id', (string) $attempt->id)
+            ->assertJsonPath('code', 'USER_CREATION_CONFIRMED');
+        $this->assertSame(1, User::where('email', $payload['email'])->count());
+        $this->assertSame(1, $database->counters->findOne(['_id' => 'ATE'])->seq);
+        $this->assertSame(0, \App\Models\AuditLog::count());
+        Notification::assertNothingSent(); // The retry never submits another invitation.
+    }
+
+    public function test_commit_failure_aborts_creation_and_same_request_can_be_retried(): void
+    {
+        $payload = $this->payload(); $once = true;
+        DB::connection('mongodb')->getEventDispatcher()->listen(\Illuminate\Database\Events\TransactionCommitting::class,
+            function () use (&$once) { if ($once) { $once = false; throw new \RuntimeException('Synthetic failure immediately before commit'); } });
+        $this->withHeader('Idempotency-Key', (string) \Illuminate\Support\Str::uuid())->postJson('/api/v1/users', $payload)
+            ->assertStatus(503)->assertJsonPath('code', 'CREATION_OUTCOME_UNKNOWN')->assertJsonMissingPath('data');
+        $this->assertSame(0, User::where('email', $payload['email'])->count());
+        $this->assertSame(0, PasswordResetToken::count());
+        $this->assertSame(0, \App\Models\AuditLog::count());
+        $this->assertSame(0, DB::connection('mongodb')->getMongoDB()->counters->countDocuments());
+        $this->postJson('/api/v1/users', $payload)->assertCreated()->assertJsonPath('data.userCode', 'ATE-0001');
+        $this->assertSame(1, User::where('email', $payload['email'])->count());
+        // Mail is external: the first accepted message cannot be recalled when commit aborts.
+        Notification::assertSentOnDemandTimes(PasswordResetLink::class, 2);
+    }
+
+    public function test_token_storage_failure_is_not_misreported_as_email_delivery_failure(): void
+    {
+        PasswordResetToken::saving(function () { throw new \RuntimeException('Synthetic token storage failure'); });
+        $this->postJson('/api/v1/users', $this->payload())->assertStatus(503)->assertJsonPath('code', 'USER_CREATION_FAILED');
+        $this->assertSame(0, User::where('email', $this->payload()['email'])->count());
+        $this->assertSame(0, PasswordResetToken::count());
+        $this->assertSame(0, \App\Models\AuditLog::count());
+        $this->assertSame(0, DB::connection('mongodb')->getMongoDB()->counters->countDocuments());
+        Notification::assertNothingSent();
+    }
+
+    public function test_duplicate_email_edit_race_returns_conflict_without_changing_the_account(): void
+    {
+        $target = $this->account(3); $before = $this->snapshot($target); $email = 'race-edit@example.test';
+        User::updating(function ($user) use ($target, $email) {
+            if ((string) $user->getKey() === (string) $target->getKey()) DB::connection('mongodb')->getMongoDB()->users->insertOne([
+                'email' => $email, 'fullName' => 'Competing account', 'roleId' => 3, 'isActive' => true,
+            ]);
+        });
+        $this->patchJson('/api/v1/users/'.$target->getKey(), ['email' => $email])->assertStatus(409)
+            ->assertJsonPath('code', 'EMAIL_ALREADY_REGISTERED')->assertJsonValidationErrors('email');
+        $this->assertSame($before, $this->snapshot($target->fresh()));
+        $this->assertSame(0, \App\Models\AuditLog::count());
+    }
+
+    public function test_duplicate_email_responses_are_consistent_in_preflight_create_edit_and_index_race(): void
+    {
+        $email = 'existing@example.test'; $this->account(3, ['email' => $email]);
+        $target = $this->account(3); $count = User::count();
+        $expected = $this->postJson('/api/v1/users/check-email', ['email' => strtoupper($email)])->assertStatus(409)->json();
+        $this->assertSame($expected, $this->postJson('/api/v1/users', $this->payload(['email' => $email]))->assertStatus(409)->json());
+        $this->assertSame($expected, $this->patchJson('/api/v1/users/'.$target->getKey(), ['email' => $email])->assertStatus(409)->json());
+        $this->assertSame($count, User::count());
+        $payload = $this->payload();
+        // Interleave a competing committed insert after the availability check, using the declared production unique index.
+        User::creating(function ($user) use ($payload) {
+            if ($user->email === $payload['email']) DB::connection('mongodb')->getMongoDB()->users->insertOne([
+                'email' => $payload['email'], 'fullName' => 'Concurrent account', 'isActive' => true, 'roleId' => 3,
+            ]);
+        });
+        $race = $this->postJson('/api/v1/users', $payload)->assertStatus(409)->assertJsonPath('code', 'EMAIL_ALREADY_REGISTERED')->json();
+        $this->assertSame($expected, $race);
+        $this->assertSame(1, User::where('email', $payload['email'])->count());
+        $this->assertSame(0, PasswordResetToken::count());
+        $this->assertSame(0, \App\Models\AuditLog::count());
+        $this->assertSame(0, DB::connection('mongodb')->getMongoDB()->counters->countDocuments());
+        Notification::assertNothingSent();
+    }
+
+    public function test_reset_is_atomic_and_web_and_api_share_hash_and_verification_policy(): void
+    {
+        $user = $this->account(); $original = $user->password; $token = str_repeat('a', 64);
+        PasswordResetToken::create(['email' => $user->email, 'token' => hash('sha256', $token),
+            'purpose' => 'account_setup', 'userId' => (string) $user->getKey(), 'createdAt' => now()->utc()]);
+        $payload = ['email' => $user->email, 'token' => $token, 'password' => 'Replacement-password!123', 'password_confirmation' => 'Replacement-password!123'];
+        $this->mock(\App\Services\AuditLogService::class, function ($mock) {
+            $mock->shouldReceive('record')->once()->andReturnUsing(function (...$args) {
+                (new \App\Services\AuditLogService())->record(...$args); throw new \RuntimeException('Synthetic reset audit failure');
+            });
+        });
+        $this->postJson('/api/v1/auth/reset-password', $payload)->assertStatus(500);
+        $this->assertSame($original, $user->fresh()->password);
+        $this->assertNull($user->fresh()->email_verified_at);
+        $this->assertSame(1, PasswordResetToken::count()); $this->assertSame(0, \App\Models\AuditLog::count());
+        $this->app->instance(\App\Services\AuditLogService::class, new \App\Services\AuditLogService());
+        $this->post('/reset-password', $payload)->assertRedirect('/login');
+        $this->assertTrue(Hash::check($payload['password'], $user->fresh()->password));
+        $this->assertTrue(Hash::verifyConfiguration($user->fresh()->password));
+        $this->assertNotNull($user->fresh()->email_verified_at);
+        $this->assertSame(0, PasswordResetToken::count());
+        $this->postJson('/api/v1/auth/reset-password', $payload)->assertUnprocessable();
+        PasswordResetToken::create(['email' => $user->email, 'token' => hash('sha256', $token),
+            'purpose' => 'account_setup', 'userId' => (string) new ObjectId(), 'createdAt' => now()->utc()]);
+        $this->postJson('/api/v1/auth/reset-password', $payload)->assertUnprocessable();
     }
 
     public function test_position_indicator_uses_the_assigned_unit_or_college_instead_of_a_different_home_department(): void
@@ -116,37 +299,56 @@ class UserManagementMongoTest extends TestCase
         $this->assertSame('Department / office not assigned', app(\App\Services\PositionScope::class)->label($unassigned));
     }
 
+    public function test_new_atl_cluster_assignment_immediately_populates_audit_plan_coverage(): void
+    {
+        $cluster = \App\Models\IqaCluster::create(['code' => 'SYN-NEW-ATL', 'name' => 'Synthetic account cluster', 'isActive' => true]);
+        $campus = \App\Models\Campus::create(['campusName' => 'Synthetic account campus', 'isActive' => true]);
+        $this->college->update(['campusId' => $campus->getKey()]);
+        \App\Models\IqaClusterMembership::create(['subjectLevel' => 'campus', 'subjectId' => (string) $campus->getKey(),
+            'clusterId' => (string) $cluster->getKey(), 'clusterName' => $cluster->name,
+            'effectiveDate' => now()->subDay()->toDateString(), 'verificationStatus' => 'unverified']);
+        $id = $this->postJson('/api/v1/users', $this->payload(['roleId' => 1, 'departmentId' => null, 'officeName' => '',
+            'archiveResponsibility' => 'cluster_administrator', 'archiveUnitIds' => [], 'archiveCollegeIds' => [],
+            'archiveCluster' => (string) $cluster->getKey(), 'administrativeScopes' => []]))->assertCreated()->json('data._id');
+        $this->actingAs(User::findOrFail($id))->getJson('/api/v1/audit-plans')->assertOk()
+            ->assertJsonPath('canPrepare', true)->assertJsonCount(1, 'campuses')->assertJsonCount($this->units->count(), 'units');
+        $this->assertSame(0, \App\Models\DesignationReference::count());
+    }
+
     public function test_cluster_administrators_can_be_created_and_edited_with_cluster_choices(): void
     {
+        $clusterA = (string) \App\Models\IqaCluster::create(['code'=>'SYN-A','name'=>'Synthetic Registered Alpha','isActive'=>true])->getKey();
+        $clusterB = (string) \App\Models\IqaCluster::create(['code'=>'SYN-B','name'=>'Synthetic Registered Beta','isActive'=>true])->getKey();
         $this->getJson('/api/v1/users/options')->assertOk()
-            ->assertJsonPath('options.clusters.0.name', 'Cluster A (Claveria Group)')
-            ->assertJsonPath('options.clusters.1.name', 'Cluster B (Cagayan de Oro/Main Group)');
+            ->assertJsonPath('options.clusters.0.name', 'Synthetic Registered Alpha')
+            ->assertJsonPath('options.clusters.1.name', 'Synthetic Registered Beta');
         $payload = $this->payload(['departmentId' => null, 'officeName' => '',
             'archiveResponsibility' => 'cluster_administrator', 'archiveUnitIds' => [],
-            'archiveCollegeIds' => [], 'archiveCluster' => 'cluster_a']);
+            'archiveCollegeIds' => [], 'archiveCluster' => $clusterA]);
         $id = $this->postJson('/api/v1/users', $payload)->assertCreated()
-            ->assertJsonPath('data.archiveCluster', 'cluster_a')
-            ->assertJsonPath('data.clusterName', 'Cluster A (Claveria Group)')->json('data._id');
-        $this->patchJson('/api/v1/users/'.$id, ['archiveCluster' => 'cluster_b'])->assertOk()
-            ->assertJsonPath('data.clusterName', 'Cluster B (Cagayan de Oro/Main Group)');
-        $this->getJson('/api/v1/users/'.$id)->assertOk()->assertJsonPath('data.archiveCluster', 'cluster_b');
-        $this->assertSame('Cluster B (Cagayan de Oro/Main Group)', app(\App\Services\PositionScope::class)->label(User::findOrFail($id)));
+            ->assertJsonPath('data.archiveCluster', $clusterA)
+            ->assertJsonPath('data.clusterName', 'Synthetic Registered Alpha')->json('data._id');
+        $this->patchJson('/api/v1/users/'.$id, ['archiveCluster' => $clusterB])->assertOk()
+            ->assertJsonPath('data.clusterName', 'Synthetic Registered Beta');
+        $this->getJson('/api/v1/users/'.$id)->assertOk()->assertJsonPath('data.archiveCluster', $clusterB);
+        $this->assertSame('Synthetic Registered Beta', app(\App\Services\PositionScope::class)->label(User::findOrFail($id)));
         $this->patchJson('/api/v1/users/'.$id, ['archiveCluster' => 'unknown'])->assertUnprocessable()->assertJsonValidationErrors('archiveCluster');
         $this->patchJson('/api/v1/users/'.$id, ['archiveCluster' => null])->assertUnprocessable()->assertJsonValidationErrors('archiveCluster');
         $this->patchJson('/api/v1/users/'.$id, ['archiveCollegeIds' => [(string) $this->college->getKey()]])->assertUnprocessable();
         $this->patchJson('/api/v1/users/'.$id, ['archiveResponsibility' => 'college_dean', 'archiveCluster' => null,
             'archiveCollegeIds' => [(string) $this->college->getKey()]])->assertOk()->assertJsonPath('data.archiveCluster', null);
-        $this->patchJson('/api/v1/users/'.$id, ['archiveCluster' => 'cluster_a'])->assertUnprocessable();
+        $this->patchJson('/api/v1/users/'.$id, ['archiveCluster' => $clusterA])->assertUnprocessable();
         $legacy = $this->account(3, ['archiveResponsibility' => 'cluster_administrator',
             'departmentId' => $this->units[0]->getKey(), 'archiveCollegeIds' => [$this->college->getKey()]]);
-        $this->patchJson('/api/v1/users/'.$legacy->getKey(), ['archiveCluster' => 'cluster_a', 'archiveCollegeIds' => []])->assertOk()
+        $this->patchJson('/api/v1/users/'.$legacy->getKey(), ['archiveCluster' => $clusterA, 'archiveCollegeIds' => []])->assertOk()
             ->assertJsonPath('data.departmentId', (string) $this->units[0]->getKey())
-            ->assertJsonPath('data.clusterName', 'Cluster A (Claveria Group)');
-        $this->actingAs($this->account(1))->patchJson('/api/v1/users/'.$id, ['archiveCluster' => 'cluster_a'])->assertForbidden();
+            ->assertJsonPath('data.clusterName', 'Synthetic Registered Alpha');
+        $this->actingAs($this->account(1))->patchJson('/api/v1/users/'.$id, ['archiveCluster' => $clusterA])->assertForbidden();
     }
 
     public function test_auditor_positions_can_be_created_and_changed_without_rewriting_audit_assignments(): void
     {
+        $clusterB = (string) \App\Models\IqaCluster::create(['code'=>'SYN-B','name'=>'Synthetic Registered Beta','isActive'=>true])->getKey();
         $home = (string) $this->units[0]->getKey();
         $positionUnit = (string) $this->units[1]->getKey();
         $id = $this->postJson('/api/v1/users', $this->payload(['roleId' => 2,
@@ -160,13 +362,13 @@ class UserManagementMongoTest extends TestCase
             $payload = ['archiveResponsibility' => $position,
                 'archiveUnitIds' => $collegePosition || $cluster ? [] : [$positionUnit],
                 'archiveCollegeIds' => $collegePosition ? [(string) $this->college->getKey()] : [],
-                'archiveCluster' => $cluster ? 'cluster_b' : null];
+                'archiveCluster' => $cluster ? $clusterB : null];
             $this->patchJson('/api/v1/users/'.$id, $payload)->assertOk()
                 ->assertJsonPath('data.roleId', 2)->assertJsonPath('data.archiveResponsibility', $position)
                 ->assertJsonPath('data.departmentId', $home)->assertJsonPath('data.assignedDepartmentIds', [$home]);
             $actor = User::findOrFail($id);
             // The automatic-access redesign preserves Chair responsibility separately from audit assignments.
-            // This fixture has no college in cluster_b; assigning that position yields no cluster units.
+            // A recorded cluster alone grants no organizational or audit access.
             $expected = $position === 'department_head' ? [$home, $positionUnit] : ($cluster ? [] : [$home]);
             $this->assertEqualsCanonicalizing($expected, app(\App\Services\QmsArchiveAccess::class)->organizationalUnits($actor)->get()
                 ->map(fn ($unit) => (string) $unit->getKey())->all());
@@ -224,7 +426,9 @@ class UserManagementMongoTest extends TestCase
         $auditor = $this->account(2, ['departmentId' => $this->units[0]->getKey()]);
         $this->patchJson('/api/v1/users/'.$auditor->getKey(), ['assignedDepartmentIds' => [$id]])->assertOk();
         $this->assertTrue(app(\App\Services\AuditAssignment::class)->eligible($auditor->fresh(), Department::findOrFail($id)));
-        $this->getJson('/api/v1/system/dashboard')->assertOk()->assertJsonPath('data.stats.cetDepartments', 6);
+        $this->getJson('/api/v1/departments?includeSummary=1')->assertOk()->assertJsonCount(6, 'data')
+            ->assertJsonPath('meta.total', 6)->assertJsonPath('summary.total', 6);
+        $this->getJson('/api/v1/system/dashboard')->assertOk()->assertJsonMissingPath('data.stats.cetDepartments');
         $this->postJson('/api/v1/departments', $payload)->assertUnprocessable();
         $this->postJson('/api/v1/departments', array_merge($payload, ['departmentCode' => 'CET-OTHER']))->assertUnprocessable();
         $this->postJson('/api/v1/organizations', ['level' => 'unit', 'parentId' => (string) $this->college->getKey(),
@@ -244,7 +448,7 @@ class UserManagementMongoTest extends TestCase
         return \MongoDB\BSON\Document::fromPHP($document)->toCanonicalExtendedJSON();
     }
 
-    public function test_super_admin_can_authorize_independent_auditors_for_verified_cet_offices_without_changing_home_units(): void
+    public function test_super_admin_can_assign_independent_auditors_to_registered_offices_without_changing_home_units(): void
     {
         $office = Department::create(['departmentName' => 'Office of the Dean', 'departmentCode' => 'CET-DEAN', 'collegeName' => 'CET',
             'collegeId' => $this->college->getKey(), 'unitType' => 'college_office', 'ownershipVerified' => true, 'isActive' => true]);
@@ -261,7 +465,9 @@ class UserManagementMongoTest extends TestCase
         $outside = Department::create(['departmentName' => 'Outside Office', 'collegeName' => 'OTHER', 'unitType' => 'college_office', 'ownershipVerified' => true, 'isActive' => true]);
         $this->patchJson('/api/v1/users/'.$auditor->getKey(), ['assignedDepartmentIds' => [(string) $outside->getKey()]])->assertUnprocessable();
         $office->update(['ownershipVerified' => false]);
-        $this->patchJson('/api/v1/users/'.$auditor->getKey(), ['assignedDepartmentIds' => [(string) $office->getKey(), (string) $this->units[1]->getKey()]])->assertUnprocessable();
+        $this->patchJson('/api/v1/users/'.$auditor->getKey(), ['assignedDepartmentIds' => [(string) $office->getKey(), (string) $this->units[1]->getKey()]])->assertOk();
+        config(['organization.institutionalGovernanceEnabled' => true]);
+        $this->patchJson('/api/v1/users/'.$auditor->getKey(), ['assignedDepartmentIds' => [(string) $office->getKey()]])->assertUnprocessable();
         $this->assertSame((string) $this->units[0]->getKey(), (string) $auditor->fresh()->departmentId);
         $atl = $this->account(1, ['departmentId' => $this->units[0]->getKey()]);
         $this->actingAs($atl)->patchJson('/api/v1/users/'.$auditor->getKey(), ['assignedDepartmentIds' => []])->assertForbidden();
@@ -312,7 +518,7 @@ class UserManagementMongoTest extends TestCase
         $this->assertNotEmpty($created->password); $this->assertNotEmpty(PasswordResetToken::where('email', $created->email)->first());
         Notification::assertSentOnDemand(PasswordResetLink::class);
         $this->assertSame($before, $this->snapshot($this->super));
-        $this->postJson('/api/v1/users', $this->payload())->assertUnprocessable();
+        $this->postJson('/api/v1/users', $this->payload())->assertStatus(409)->assertJsonPath('code', 'EMAIL_ALREADY_REGISTERED');
     }
 
     public function test_college_responsibilities_are_college_scoped_and_reject_individual_departments(): void
@@ -349,7 +555,8 @@ class UserManagementMongoTest extends TestCase
             'archiveResponsibility' => 'department_secretary', 'archiveUnitIds' => [(string) $this->units[0]->getKey()],
         ])->assertUnprocessable();
         $this->assertSame($before, $this->snapshot($person));
-        $this->get('/super-admin/departments')->assertOk()->assertDontSee('Department Secretary');
+        $this->get('/super-admin/departments')->assertRedirect('/super-admin/organizations');
+        $this->get('/super-admin/organizations')->assertOk()->assertDontSee('Department Secretary');
     }
 
     public function test_removed_position_migration_preserves_identity_and_records_without_promoting_management_access(): void
@@ -531,16 +738,17 @@ class UserManagementMongoTest extends TestCase
 
     public function test_detail_scope_and_audit_list_never_grant_unassigned_audits_by_department_membership(): void
     {
-        $user = $this->account(2, ['departmentId' => $this->units[0]->getKey(), 'assignedDepartmentIds' => [$this->units[0]->getKey()]]);
+        $user = $this->account(2, ['departmentId' => $this->units[0]->getKey(), 'assignedDepartmentIds' => [$this->units[0]->getKey(), $this->units[1]->getKey()]]);
         $user->forceFill(['lastLoginAt' => now()->utc()])->save();
-        Audit::create(['auditCode' => 'ASSIGNED-ONLY', 'auditorId' => $user->getKey(), 'departmentId' => $this->units[0]->getKey(), 'status' => 'draft']);
-        Audit::create(['auditCode' => 'UNASSIGNED-SECRET', 'auditorId' => new ObjectId(), 'departmentId' => $this->units[0]->getKey(), 'status' => 'draft']);
-        $response = $this->getJson('/api/v1/users/'.$user->getKey())->assertOk()->assertJsonCount(1, 'data.scope.assignedAudits')
-            ->assertJsonPath('data.scope.assignedAudits.0.reference', 'ASSIGNED-ONLY')->assertJsonMissingPath('data.password');
+        Audit::create(['auditCode' => 'ASSIGNED-ONLY', 'auditorId' => $user->getKey(), 'departmentId' => $this->units[1]->getKey(), 'status' => 'draft']);
+        Audit::create(['auditCode' => 'UNASSIGNED-SECRET', 'auditorId' => new ObjectId(), 'departmentId' => $this->units[1]->getKey(), 'status' => 'draft']);
+        Audit::create(['auditCode' => 'HOME-CONFLICT', 'auditorId' => $user->getKey(), 'departmentId' => $this->units[0]->getKey(), 'status' => 'draft']);
+        $response = $this->getJson('/api/v1/users/'.$user->getKey())->assertOk()->assertJsonMissingPath('data.scope.assignedAudits')
+            ->assertDontSee('ASSIGNED-ONLY')->assertDontSee('UNASSIGNED-SECRET')->assertJsonMissingPath('data.password');
         $this->assertIsString($response->json('data.lastLoginAt'));
-        $this->actingAs($user)->get('/audits')->assertOk()->assertSee('ASSIGNED-ONLY')->assertDontSee('UNASSIGNED-SECRET');
+        $this->actingAs($user)->get('/audits')->assertOk()->assertSee('ASSIGNED-ONLY')->assertDontSee('UNASSIGNED-SECRET')->assertDontSee('HOME-CONFLICT');
         $this->actingAs($this->super)->patchJson('/api/v1/users/'.$user->getKey(), ['archiveResponsibility' => 'college_dean', 'archiveCollegeIds' => [(string) $this->college->getKey()]])->assertOk();
-        $this->actingAs($user->fresh())->get('/audits')->assertOk()->assertSee('ASSIGNED-ONLY')->assertDontSee('UNASSIGNED-SECRET');
+        $this->actingAs($user->fresh())->get('/audits')->assertOk()->assertSee('ASSIGNED-ONLY')->assertDontSee('UNASSIGNED-SECRET')->assertDontSee('HOME-CONFLICT');
     }
 
     public function test_reset_link_uses_existing_flow_and_does_not_change_password_until_used(): void
@@ -554,7 +762,6 @@ class UserManagementMongoTest extends TestCase
 
     public function test_password_changes_do_not_create_return_or_log_reset_credentials(): void
     {
-        Hash::driver('bcrypt')->setRounds(12);
         \Illuminate\Support\Facades\Log::spy();
         $count = PasswordResetToken::count();
         $this->patchJson('/api/v1/auth/password', ['currentPassword' => 'Existing-test-password!',
@@ -574,7 +781,6 @@ class UserManagementMongoTest extends TestCase
             return true;
         });
         $this->assertSame(hash('sha256', $query['token']), PasswordResetToken::where('email', $user->email)->first()->token);
-        Hash::driver('bcrypt')->setRounds(12); // Existing reset controller uses the production bcrypt cost.
         $payload = $query + ['password' => 'Replacement-password!123', 'password_confirmation' => 'Replacement-password!123'];
         $this->postJson('/api/v1/auth/reset-password', $payload)->assertOk();
         $this->assertTrue(Hash::check($payload['password'], $user->fresh()->password));

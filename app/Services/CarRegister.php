@@ -24,7 +24,7 @@ class CarRegister extends CorrectiveActionPresenter
         } elseif (in_array($actor->archiveResponsibility, ['college_dean', 'college_secretary'], true)) {
             $units->whereIn('collegeId', $scope->values($actor->archiveCollegeIds ?? []));
         } elseif ($actor->archiveResponsibility === 'cluster_administrator') {
-            $colleges = $scope->colleges()->where('clusterId', $actor->archiveCluster)->get(['_id'])->modelKeys();
+            $colleges = app(IqaClusterRegistry::class)->archiveCollegeIds($actor);
             $units->whereIn('collegeId', $scope->values($colleges));
         }
         $ids = app(QmsArchiveAccess::class)->ids($units->get(['_id'])->map(fn ($unit) => $unit->getKey())->all());

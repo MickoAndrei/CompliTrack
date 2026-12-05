@@ -1,5 +1,7 @@
 # University capability and CET pilot evaluation
 
+> Current development behavior (2026-12-05): institutional registry enforcement is **Deferred � Pending Institutional Validation**. See [Organization governance deferral](ORGANIZATION_GOVERNANCE_DEFERRAL.md) for the centralized flag, immediately usable cluster memberships, preserved security boundaries and reactivation requirements. The pilot/verification requirements below describe the preserved strict implementation.
+
 CompliTrack supports the hierarchy USTP → Campus → College / Administrative Office → Department / Organizational Unit. Initial implementation and evaluation remain limited to the College of Engineering and Technology, USTP Claveria. No university-wide deployment or validation is claimed. Future-scope automated tests use isolated synthetic records, not institutional pilot results.
 
 ## Architecture audit and compatibility decisions

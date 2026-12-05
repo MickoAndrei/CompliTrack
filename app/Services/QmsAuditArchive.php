@@ -39,7 +39,7 @@ class QmsAuditArchive
             $units = app(OrganizationScope::class)->units();
         } elseif (in_array($actor->archiveResponsibility, ['department_head'], true) && (int) $actor->roleId !== 2) {
             $unitIds = ($actor->archiveUnitIds ?? []) ?: [$actor->departmentId];
-            $units = Department::where('isActive', true)->where('ownershipVerified', true)->whereIn('_id', $access->ids($unitIds));
+            $units = app(OrganizationScope::class)->units()->whereIn('_id', $access->ids($unitIds));
         } else {
             $units = app(QmsFolderAccess::class)->units($actor);
         }

@@ -16,6 +16,11 @@ class SuperAdminDashboardMongoTest extends TestCase
         parent::setUp();
         $this->withoutVite();
         if (getenv('RUN_MONGODB_AUDIT_TESTS') !== '1') { $this->markTestSkipped('Requires an isolated MongoDB database.'); }
+        if (!str_contains((string) config('database.connections.mongodb.dsn'), '127.0.0.1:27018')) { throw new \RuntimeException('Dashboard tests require the isolated loopback MongoDB on port 27018.'); }
+        config(['system.path' => storage_path('framework/testing/dashboard-system-'.bin2hex(random_bytes(5)))]);
+        $compiled = storage_path('framework/testing/dashboard-views-'.bin2hex(random_bytes(5)));
+        \Illuminate\Support\Facades\File::ensureDirectoryExists($compiled);
+        config(['view.compiled' => $compiled]);
         $this->databaseName = 'complitrack_dashboard_test_'.bin2hex(random_bytes(5));
         config(['database.connections.mongodb.database' => $this->databaseName]);
         DB::purge('mongodb');
@@ -62,12 +67,18 @@ class SuperAdminDashboardMongoTest extends TestCase
             ArchiveDocument::create(['departmentId' => $unit->getKey(), 'collegeId' => $college->getKey(), 'recordType' => $type, 'fileSize' => $bytes, 'ownershipVerified' => $verified]);
         }
         $response = $this->actingAs($super)->getJson('/api/v1/system/dashboard')->assertOk()
-            ->assertJsonPath('data.stats.totalUsers', 2)->assertJsonPath('data.stats.cetDepartments', 5)
-            ->assertJsonMissingPath('data.stats.activeAudits')->assertJsonMissingPath('data.stats.openCars')
+            ->assertJsonPath('data.stats.totalUsers', 2)->assertJsonPath('data.stats.activeUsers', 1)
+            ->assertJsonPath('data.stats.pendingActivation', null)
+            ->assertJsonMissingPath('data.stats.cetDepartments')->assertJsonMissingPath('data.stats.activeAudits')
+            ->assertJsonMissingPath('data.stats.storageUsed')->assertJsonMissingPath('data.stats.storageCapacity')
+            ->assertJsonMissingPath('data.stats.storageRemaining')->assertJsonMissingPath('data.userTraffic')
+            ->assertJsonMissingPath('data.stats.openCars')
             ->assertJsonMissingPath('data.stats.archivedDocuments')->assertJsonMissingPath('data.stats.archiveStorageBytes')
             ->assertJsonMissingPath('data.recordSummary')->assertJsonMissingPath('data.departmentCompliance')
             ->assertJsonMissingPath('data.recentAuditActivity')->assertJsonMissingPath('data.correctiveAttention')
             ->assertJsonCount(6, 'data.userGrowth');
+        $this->assertSame(['stats', 'userGrowth', 'growthUnavailable', 'recentTechnicalActivity', 'generatedAt'], array_keys($response->json('data')));
+        $this->assertSame(['totalUsers', 'activeUsers', 'pendingActivation'], array_keys($response->json('data.stats')));
         $linked->update(['correctiveStatus' => 'closed']);
         $this->getJson('/api/v1/system/dashboard')->assertOk()->assertJsonMissingPath('data.stats.openCars');
 
@@ -76,6 +87,7 @@ class SuperAdminDashboardMongoTest extends TestCase
     public function test_management_routes_remain_super_admin_only_and_do_not_grant_audit_editing(): void
     {
         $this->getJson('/api/v1/system/dashboard')->assertUnauthorized();
+        $this->getJson('/api/v1/system/dashboard/health')->assertUnauthorized();
         foreach ([1, 2, 3] as $role) {
             $this->actingAs($this->actor($role));
             foreach (['/api/v1/system/dashboard', '/api/v1/system/dashboard/health', '/api/v1/dashboard/health', '/api/v1/documents/organization', '/super-admin/dashboard', '/super-admin/departments'] as $url) {
@@ -84,7 +96,8 @@ class SuperAdminDashboardMongoTest extends TestCase
             $this->patchJson('/api/v1/documents/organization/'.new ObjectId(), ['responsibility' => 'college_dean', 'unitIds' => [], 'collegeIds' => []])->assertForbidden();
         }
         $this->actingAs($this->actor());
-        foreach (['dashboard', 'users', 'roles', 'departments', 'documents', 'logs', 'settings'] as $page) { $this->get('/super-admin/'.$page)->assertOk(); }
+        foreach (['dashboard', 'users', 'roles', 'organizations', 'documents', 'logs', 'settings'] as $page) { $this->get('/super-admin/'.$page)->assertOk(); }
+        $this->get('/super-admin/departments')->assertRedirect('/super-admin/organizations');
         $this->get('/audits')->assertForbidden();
         $this->postJson('/api/v1/compliance-checks', ['departmentId' => (string) new ObjectId(), 'auditeeId' => (string) new ObjectId(),
             'referenceStandard' => 'ISO9001-9.2', 'result' => 'compliant'])->assertForbidden();
@@ -154,22 +167,131 @@ class SuperAdminDashboardMongoTest extends TestCase
         $this->getJson($query.'&status=invalid')->assertUnprocessable();
     }
 
-    public function test_health_checks_use_realtime_response_and_do_not_fabricate_availability(): void
+    public function test_account_exclusions_dates_and_technical_activity_are_enforced(): void
+    {
+        $super = $this->actor();
+        foreach ([['isTest' => true], ['isTestAccount' => true], ['isArchived' => true], ['archivedAt' => now()], ['deletedAt' => now()], ['status' => 'archived']] as $flags) {
+            $user = $this->actor(); $user->forceFill($flags)->save();
+        }
+        foreach ([['isActive' => false], ['status' => 'pending_activation'], ['status' => 'suspended']] as $flags) {
+            $this->actor()->forceFill($flags)->save();
+        }
+        // Enabled personnel with no audit assignment are active, never pending activation.
+        $this->actor(2);
+        foreach ([['system', 'Signed in', 'authentication'], ['audit', 'Signed in', 'authentication'],
+            ['system', 'Confidential audit reference', 'audit'], ['system', 'Unknown legacy action', 'user'],
+            ['document', 'Created document', 'archive_document']] as [$domain, $action, $type]) {
+            \App\Models\AuditLog::create(['domain' => $domain, 'action' => $action, 'entityType' => $type, 'userName' => 'PRIVATE', 'ipAddress' => 'SECRET']);
+        }
+        $response = $this->actingAs($super)->getJson('/api/v1/system/dashboard')->assertOk()
+            ->assertJsonPath('data.stats.totalUsers', 5)->assertJsonPath('data.stats.activeUsers', 2)
+            ->assertJsonPath('data.stats.pendingActivation', null)->assertJsonCount(1, 'data.recentTechnicalActivity')
+            ->assertJsonPath('data.recentTechnicalActivity.0.label', 'Signed in');
+        $this->assertSame(['label', 'at'], array_keys($response->json('data.recentTechnicalActivity.0')));
+        $this->assertStringNotContainsString('PRIVATE', $response->getContent());
+        $this->actor()->forceFill(['createdAt' => null])->save();
+        $this->getJson('/api/v1/system/dashboard')->assertOk()->assertJsonCount(0, 'data.userGrowth')
+            ->assertJsonPath('data.growthUnavailable', 'Account creation dates are incomplete.');
+    }
+
+    public function test_synthetic_request_has_only_account_aggregation_and_bounded_technical_query(): void
+    {
+        $super = $this->actor();
+        $database = DB::connection('mongodb')->getMongoDB();
+        $users = [];
+        for ($i = 0; $i < 1000; $i++) {
+            $users[] = ['fullName' => 'Synthetic '.$i, 'roleId' => 3, 'isActive' => $i % 2 === 0,
+                'createdAt' => new \MongoDB\BSON\UTCDateTime(now()->subMonths($i % 12))];
+        }
+        $database->selectCollection('users')->insertMany($users);
+        $logs = [];
+        for ($i = 0; $i < 200; $i++) {
+            $logs[] = ['domain' => $i % 2 === 0 ? 'system' : 'audit', 'action' => 'Signed in',
+                'entityType' => 'authentication', 'createdAt' => new \MongoDB\BSON\UTCDateTime(now())];
+        }
+        $database->selectCollection('audit_logs')->insertMany($logs);
+        $this->actingAs($super);
+        // Warm framework routing once; measurements below still execute full HTTP dispatch.
+        $this->getJson('/api/v1/system/dashboard')->assertOk();
+        $counter = new \Tests\Support\MongoCommandCounter();
+        $samples = [];
+        \MongoDB\Driver\Monitoring\addSubscriber($counter);
+        try {
+            for ($i = 0; $i < 5; $i++) {
+                $start = hrtime(true);
+                $response = $this->getJson('/api/v1/system/dashboard')->assertOk()
+                    ->assertJsonPath('data.stats.totalUsers', 1001)->assertJsonPath('data.stats.activeUsers', 501)
+                    ->assertJsonCount(6, 'data.recentTechnicalActivity');
+                $samples[] = round((hrtime(true) - $start) / 1e6, 3);
+            }
+        } finally { \MongoDB\Driver\Monitoring\removeSubscriber($counter); }
+        $this->assertSame(['aggregate:users' => 5, 'find:audit_logs' => 5], $counter->counts);
+        sort($samples);
+        $report = ['syntheticAccounts' => 1001, 'syntheticEvents' => 200, 'requests' => 5,
+            'requestMilliseconds' => $samples, 'medianMilliseconds' => $samples[2], 'commands' => $counter->counts,
+            'responseBytes' => strlen($response->getContent()), 'response' => $response->json('data')];
+        \Illuminate\Support\Facades\File::ensureDirectoryExists(storage_path('framework/testing/super-admin-browser'));
+        file_put_contents(storage_path('framework/testing/super-admin-browser/performance.json'), json_encode($report, JSON_PRETTY_PRINT));
+    }
+
+    public function test_missing_database_and_statistics_never_claim_success(): void
+    {
+        $manager = DB::getFacadeRoot();
+        $connection = \Mockery::mock();
+        $connection->shouldReceive('getMongoDB')->once()->andThrow(new \RuntimeException('Unavailable'));
+        $fake = \Mockery::mock();
+        $fake->shouldReceive('purge')->with('dashboard_health')->twice();
+        $fake->shouldReceive('connection')->with('dashboard_health')->once()->andReturn($connection);
+        DB::swap($fake);
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::preventStrayRequests();
+        Http::fake(['*' => Http::failedConnection()]);
+        try {
+            $health = app(\App\Services\SuperAdminDashboardHealth::class)->measure();
+            $this->assertSame('Unavailable', $health['components'][1]['status']);
+            $this->assertNull($health['database']['allocatedBytes']);
+            $this->assertSame('Degraded', $health['overall']);
+        } finally { DB::swap($manager); }
+    }
+
+    public function test_health_checks_use_measured_states_and_unknown_capacity_and_recovery(): void
     {
         $this->actingAs($this->actor());
+        config(['services.complitrack.realtime_health_url' => 'https://realtime.example.test/health',
+            'documents.internal_url' => 'https://editor.example.test', 'services.complitrack.mobile_health_url' => null]);
         Http::preventStrayRequests();
-        Http::fakeSequence()->push(['status' => 'ok', 'database' => 'ok'])
-            ->push(['status' => 'unavailable', 'database' => 'unavailable'], 503)->push('<html>Wrong service</html>')
-            ->push(['status' => 'ok', 'database' => 'ok', 'pushConfigured' => true]);
-        $this->getJson('/api/v1/system/dashboard/health')->assertOk()->assertJsonPath('data.laravel', 'ok')
-            ->assertJsonPath('data.mongodb', 'ok')->assertJsonPath('data.realtime', 'ok')
-            ->assertJsonCount(4, 'data.components')->assertJsonPath('data.components.1.name', 'Node.js Service')
-            ->assertJsonPath('data.components.3.name', 'FCM Push Service')->assertJsonPath('data.components.3.status', 'Not Configured');
-        $this->getJson('/api/v1/system/dashboard/health')->assertOk()->assertJsonPath('data.realtime', 'unavailable')
-            ->assertJsonPath('data.components.1.status', 'Unavailable')->assertJsonPath('data.components.3.status', 'Unknown');
-        $this->getJson('/api/v1/system/dashboard/health')->assertOk()->assertJsonPath('data.realtime', 'unavailable');
-        config(['services.complitrack.realtime_health_url' => 'https://realtime.example.test/service-health']);
-        $this->getJson('/api/v1/dashboard/health')->assertOk()->assertJsonPath('data.components.3.status', 'Configured');
-        Http::assertSent(fn ($request) => $request->url() === 'https://realtime.example.test/service-health');
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::preventStrayRequests();
+        Http::fake(['https://realtime.example.test/*' => Http::response(['status' => 'ok', 'database' => 'ok']),
+            'https://editor.example.test/*' => Http::response('true')]);
+        $this->getJson('/api/v1/system/dashboard/health')->assertOk()->assertJsonCount(6, 'data.components')
+            ->assertJsonPath('data.components.0.status', 'Operational')->assertJsonPath('data.components.1.status', 'Operational')
+            ->assertJsonPath('data.components.2.status', 'Operational')->assertJsonPath('data.components.4.status', 'Operational')
+            ->assertJsonPath('data.components.5.status', 'Not monitored')->assertJsonPath('data.overall', 'Unknown')
+            ->assertJsonPath('data.database.capacityBytes', null)->assertJsonPath('data.database.availableBytes', null)
+            ->assertJsonPath('data.database.lastSuccessfulBackup', null)->assertJsonPath('data.database.lastSuccessfulRestorationTest', null);
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::preventStrayRequests();
+        Http::fake(['*' => Http::response(['status' => 'unavailable'], 503)]);
+        $this->getJson('/api/v1/dashboard/health')->assertOk()->assertJsonPath('data.components.2.status', 'Unavailable')
+            ->assertJsonPath('data.components.4.status', 'Unavailable')->assertJsonPath('data.overall', 'Degraded');
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::preventStrayRequests();
+        Http::fake(['*' => Http::response('<html>Wrong service</html>')]);
+        $this->getJson('/api/v1/system/dashboard/health')->assertOk()->assertJsonPath('data.components.2.status', 'Unknown');
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::preventStrayRequests();
+        Http::fake(['*' => Http::failedConnection()]);
+        $this->getJson('/api/v1/system/dashboard/health')->assertOk()->assertJsonPath('data.components.2.status', 'Unavailable');
+        config(['documents.internal_url' => null, 'filesystems.disks.local.driver' => 's3']);
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::preventStrayRequests();
+        Http::fake(['*' => Http::response(['status' => 'ok', 'database' => 'unavailable'])]);
+        $this->getJson('/api/v1/system/dashboard/health')->assertOk()->assertJsonPath('data.components.2.status', 'Degraded')
+            ->assertJsonPath('data.components.3.status', 'Not monitored')->assertJsonPath('data.components.4.status', 'Not monitored');
+        config(['filesystems.disks.local.driver' => 'local', 'filesystems.disks.local.root' => storage_path('framework/testing/nonexistent-'.bin2hex(random_bytes(5))),
+            'services.complitrack.mobile_health_url' => 'https://mobile.example.test/health']);
+        $this->getJson('/api/v1/system/dashboard/health')->assertOk()->assertJsonPath('data.components.3.status', 'Unavailable')
+            ->assertJsonPath('data.components.5.status', 'Operational');
     }
 }

@@ -1,0 +1,29 @@
+body.system-activity-logs-page #main-content{padding-top:12px}
+.activity-log-page.attention-page{min-width:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}
+.activity-log-page.attention-page>.attention-stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 14px}
+.activity-log-page .attention-stats>.metric-stat-card{min-height:0;padding:14px 16px;border:1px solid #d9e2ee;border-radius:10px}
+.activity-log-page .activity-register{min-width:0;padding:16px 20px;border:1px solid #e2e8f0;border-radius:12px;background:#fff}
+.activity-log-page .activity-register .attention-log-filters{margin:12px 0 14px}
+html[data-theme="dark"] .activity-log-page .activity-register{background:var(--appearance-surface);border-color:var(--appearance-border)}
+@media(max-width:640px){.activity-log-page.attention-page>.attention-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.activity-log-page .attention-stats>.metric-stat-card{padding:12px}.activity-log-page .attention-stats>.metric-stat-card:last-child{grid-column:1/-1}.activity-log-page .activity-register{padding:16px}}
+
+@media(min-width:641px){
+    body.system-activity-logs-page .main-wrapper{height:100dvh;overflow:hidden}
+    body.system-activity-logs-page #main-content{min-height:0;padding-top:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+    body.system-activity-logs-page #main-content:has(.activity-log-dialog[open]){overflow-y:hidden}
+    body.system-activity-logs-page .activity-log-page>.attention-stats{margin-top:12px}
+    .activity-log-page .activity-sticky-controls{position:sticky;top:0;z-index:12;display:flow-root;padding:12px 0;background:#fff}
+    .activity-log-page .activity-sticky-controls .attention-log-filters{margin:12px 0 0}
+    .activity-log-page .attention-table-wrap{overflow:visible}
+    .activity-log-page .attention-log-table{table-layout:fixed;border-collapse:separate;border-spacing:0}
+    .activity-log-page .attention-log-table th{position:sticky;top:var(--activity-controls-height,112px);z-index:11;background:#fff;white-space:normal;overflow-wrap:anywhere;box-shadow:0 1px 0 #d9e2ee}
+    .activity-log-page .attention-log-table td{min-width:0;overflow-wrap:anywhere}
+    .activity-log-page .attention-log-table :is(th,td):nth-child(1){width:19%}
+    .activity-log-page .attention-log-table :is(th,td):nth-child(2){width:16%}
+    .activity-log-page .attention-log-table :is(th,td):nth-child(3){width:15%}
+    .activity-log-page .attention-log-table :is(th,td):nth-child(4){width:12%}
+    .activity-log-page .attention-log-table :is(th,td):nth-child(5){width:10%}
+    .activity-log-page .attention-log-table :is(th,td):nth-child(6){width:18%}
+    .activity-log-page .attention-log-table :is(th,td):nth-child(7){width:10%}
+    html[data-theme="dark"] .activity-log-page .activity-sticky-controls,html[data-theme="dark"] .activity-log-page .attention-log-table th{background:var(--appearance-surface)}
+}

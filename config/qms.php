@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'planAttachment' => ['extensions' => ['pdf', 'docx', 'xlsx', 'pptx', 'png', 'jpg', 'jpeg'], 'maxKilobytes' => 20480],
     'currentAuditCycle' => 'Internal Quality Audit August 2026',
     'campus' => 'USTP Claveria Campus',
     'campuses' => ['Alubijid', 'Balubal', 'Cagayan de Oro', 'Claveria', 'Jasaan', 'Oroquieta', 'Panaon', 'Villanueva'],
@@ -40,8 +41,6 @@ return [
         'CET-HM' => 'Hospitality Management',
         'CET-IT' => 'Information Technology',
     ],
-    'clusters' => ['cluster_a' => 'Cluster A (Claveria Group)', 'cluster_b' => 'Cluster B (Cagayan de Oro/Main Group)'],
-    'clusterCampuses' => ['cluster_a' => ['Claveria', 'USTP Claveria Campus'], 'cluster_b' => ['Cagayan de Oro', 'USTP Cagayan de Oro Campus']],
     'responsibilities' => ['department_head', 'college_dean', 'college_secretary', 'cluster_administrator', 'faculty_staff'],
     'categories' => [
         ['code' => '1.0', 'name' => 'Academic & Instruction Processes', 'scope' => 'academic_department', 'children' => ['Curriculum & Program Specifications', 'Syllabi & Table of Specifications', 'Instructional Materials', 'Student Assessment & Grades']],

@@ -5,7 +5,7 @@
             ['Dashboard', '/super-admin/dashboard', 'layout-dashboard'],
             ['Users', '/super-admin/users', 'users'],
             ['Roles', '/super-admin/roles', 'shield-check'],
-            ['Departments', '/super-admin/departments', 'building-2'],
+            ['Organization Registry', '/super-admin/organizations', 'building-2'],
             ['Documents', '/super-admin/documents', 'archive'],
             ['Notifications', '/super-admin/notifications', 'bell'],
             ['System Activity Logs', '/super-admin/logs', 'scroll-text'],
@@ -14,7 +14,6 @@
         ],
         1 => [
             ['Dashboard', '/admin/dashboard', 'layout-dashboard'],
-            ['Audit Assignments', '/audits', 'clipboard-list'],
             ['Audit Reviews', '/audits?view=reviews', 'clipboard-check'],
             ['Corrective Monitoring', '/admin/compliance-records?monitor=1', 'triangle-alert'],
             ['Departments', '/admin/departments', 'building-2'],
@@ -45,8 +44,8 @@
         array_splice($menus[$roleId], 1, 0, [['Audit Plans', '/audit-plans', 'clipboard-list']]);
     }
     $groups = [
-        'audit' => ['Audit Management', 'clipboard-list', ['Audit Plans', 'Audit Assignments', 'Audit Reviews', 'Corrective Monitoring', 'My Assigned Audits', 'My Audit Results', 'Evidence Requests', 'Corrective Actions']],
-        'administration' => ['Administration', 'building-2', ['Departments', 'Users', 'Roles', 'System Activity Logs', 'Settings']],
+        'audit' => ['Audit Management', 'clipboard-list', ['Audit Plans', 'Audit Reviews', 'Corrective Monitoring', 'My Assigned Audits', 'My Audit Results', 'Evidence Requests', 'Corrective Actions']],
+        'administration' => ['Administration', 'building-2', ['Organization Registry', 'Departments', 'Users', 'Roles', 'System Activity Logs', 'Settings']],
         'resources' => ['Resources', 'folder-open', ['Documents', 'Reports', 'Help & Standards']],
     ];
     $items = collect($menus[$roleId] ?? [])->map(function ($item) use ($roleId) {

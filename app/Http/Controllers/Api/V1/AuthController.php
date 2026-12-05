@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
-use App\Models\PasswordResetToken;
 use App\Models\User;
 use App\Services\PasswordResetService;
 use App\Services\ProfileImageService;
@@ -102,10 +101,7 @@ class AuthController extends Controller
             return response()->json(['message' => 'The current password is incorrect.'], 422);
         }
 
-        if ($reset->purpose === 'account_setup' && (string) $reset->userId === (string) $user->getKey()) {
-            $user->email_verified_at = now();
-        }
-        $user->password = Hash::make($validated['password'], ['rounds' => 12]);
+        $user->password = Hash::make($validated['password']);
         $user->passwordChangeRequired = false;
         $user->passwordChangedAt = now()->utc();
         $user->save();
@@ -205,32 +201,9 @@ class AuthController extends Controller
             'token' => ['required', 'string', 'size:64'],
             'password' => ['required', 'string', 'min:12', 'confirmed'],
         ]);
-        $email = strtolower(trim($validated['email']));
-        $reset = PasswordResetToken::where('email', $email)
-            ->where('token', hash('sha256', $validated['token']))
-            ->where('createdAt', '>=', now()->subMinutes(10))
-            ->first();
-
-        if (! $reset) {
+        if (!$passwordResets->redeem($request, strtolower(trim($validated['email'])), $validated['token'], $validated['password'], 'Reset account password')) {
             return response()->json(['message' => 'The password reset token is invalid or expired.'], 422);
         }
-
-        $user = User::where('email', $email)->where('isActive', true)->first();
-        if (! $user) {
-            $reset->delete();
-
-            return response()->json(['message' => 'The password reset token is invalid or expired.'], 422);
-        }
-
-        $user->password = Hash::make($validated['password'], ['rounds' => 12]);
-        $user->passwordChangeRequired = false;
-        $user->passwordChangedAt = now()->utc();
-        $user->save();
-        $reset->delete();
-
-        $passwordResets->complete($reset->token);
-
-        app(\App\Services\AuditLogService::class)->record($request, 'Reset account password', 'user', $user->getKey());
 
         return response()->json(['message' => 'Password reset successfully.']);
     }

@@ -3,7 +3,7 @@
 namespace App\Services;
 
 use App\Models\User;
-use Illuminate\Support\Carbon;
+use MongoDB\BSON\UTCDateTime;
 
 class SuperAdminDashboard
 {
@@ -12,31 +12,47 @@ class SuperAdminDashboard
     public function summary(User $actor): array
     {
         abort_unless((int) $actor->roleId === 0 && $actor->isActive, 403);
-        $departments = app(OrganizationScope::class)->units()->where('unitType', 'academic_department')
-            ->where('ownershipVerified', true)
-            ->count();
-        return [
-            'stats' => [
-                'totalUsers' => $this->scopes->users($actor)->count(),
-                'cetDepartments' => $departments,
-            ],
-            'userGrowth' => $this->userGrowth($actor),
-            'generatedAt' => now()->utc()->toIso8601String(),
-        ];
-    }
+        $now = now()->utc();
+        $start = $now->copy()->startOfMonth()->subMonths(5);
+        // Registered accounts include inactive identities; D-01 excludes test/archived identities.
+        $filter = ['isTest' => ['$ne' => true], 'isTestAccount' => ['$ne' => true],
+            'isArchived' => ['$ne' => true], 'archivedAt' => null, 'deletedAt' => null,
+            'status' => ['$nin' => ['archived', 'test']]];
+        $date = ['$convert' => ['input' => ['$ifNull' => ['$createdAt', '$created_at']],
+            'to' => 'date', 'onError' => null, 'onNull' => null]];
+        $counts = ['total' => ['$sum' => 1], 'active' => ['$sum' => ['$cond' => [
+            ['$and' => [['$eq' => ['$isActive', true]],
+                ['$not' => [['$in' => ['$status', ['pending', 'pending_activation', 'suspended', 'inactive']]]]]]], 1, 0]]],
+            'unknownDates' => ['$sum' => ['$cond' => [['$eq' => ['$date', null]], 1, 0]]]];
+        for ($i = 0; $i < 6; $i++) {
+            $end = new UTCDateTime($start->copy()->addMonths($i + 1));
+            $counts['month'.$i] = ['$sum' => ['$cond' => [['$and' => [
+                ['$ne' => ['$date', null]], ['$lt' => ['$date', $end]],
+                ['$lte' => ['$date', new UTCDateTime($now)]],
+            ]], 1, 0]]];
+        }
+        $rows = User::raw(fn ($collection) => $collection->aggregate([
+            ['$match' => $filter], ['$project' => ['isActive' => 1, 'status' => 1, 'date' => $date]],
+            ['$group' => ['_id' => null, ...$counts]],
+        ], ['maxTimeMS' => 5000])->toArray());
+        $row = $rows[0] ?? [];
+        $growth = [];
+        if (!(int) ($row['unknownDates'] ?? 0)) {
+            for ($i = 0; $i < 6; $i++) {
+                $growth[] = ['month' => $start->copy()->addMonths($i)->format('M Y'), 'count' => (int) ($row['month'.$i] ?? 0)];
+            }
+        }
+        $activity = $this->scopes->auditLogs($actor)
+            ->whereIn('entityType', ['authentication', 'security', 'user', 'department', 'college', 'campus', 'university'])
+            ->orderBy('createdAt', 'desc')->orderBy('_id', 'desc')->limit(6)->get(['action', 'createdAt']);
 
-    private function userGrowth(User $actor): array
-    {
-        $dates = $this->scopes->users($actor)->get(['createdAt', 'created_at'])->map(function ($user) {
-            try {
-                $value = $user->createdAt ?? $user->created_at;
-                return $value ? Carbon::parse($value)->utc() : null;
-            } catch (\Throwable) { return null; }
-        })->filter();
-        $start = now()->utc()->startOfMonth()->subMonths(5);
-        return collect(range(0, 5))->map(function ($offset) use ($dates, $start) {
-            $month = $start->copy()->addMonths($offset);
-            return ['month' => $month->format('M Y'), 'count' => $dates->filter(fn ($date) => $date->lt($month->copy()->addMonth()))->count()];
-        })->all();
+        return ['stats' => ['totalUsers' => (int) ($row['total'] ?? 0), 'activeUsers' => (int) ($row['active'] ?? 0),
+                'pendingActivation' => null],
+            'userGrowth' => $growth,
+            'growthUnavailable' => $growth === [] ? 'Account creation dates are incomplete.' : null,
+            // Only recognized labels; no identifiers, actor names, arbitrary details or payloads.
+            'recentTechnicalActivity' => $activity->map(fn ($event) => ['label' => $event->action,
+                'at' => $event->createdAt?->toIso8601String()])->values()->all(),
+            'generatedAt' => $now->toIso8601String()];
     }
 }

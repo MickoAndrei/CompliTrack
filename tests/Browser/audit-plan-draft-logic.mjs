@@ -4,6 +4,7 @@ const source=readFileSync('resources/js/audit-plans.js','utf8').replace(/^import
 let factory;const Alpine={data(name,fn){if(name==='auditPlans')factory=fn;}};
 let downloaded=false;const document={body:{dataset:{userId:'leader'},appendChild(){}},createElement(){return {click(){downloaded=true;},remove(){}};},addEventListener(event,fn){if(event==='alpine:init')fn();}};
 let saved,lastGet;const window={axios:{async post(url,data){saved={url,data};return {data:{version:1}};},async get(url,options){lastGet={url,options};if(url.endsWith('/export'))return {data:{snapshot:true}};return {data:{plans:[],archives:[],references:[],units:[],reviewers:[],auditors:[],campuses:[],earliestStartDate:'2026-12-03'}};}}};
+window.location={search:''};
 new Function('document','Alpine','window',source)(document,Alpine,window);
 const vm=factory(); const text=value=>({value,setCustomValidity(message){this.error=message;},reportValidity(){return !this.error;}});
 vm.data={units:[{id:'unit',name:'Unit',campusId:'campus'}],reviewers:[{id:'leader',name:'Leader'}],auditors:[],campuses:[],archives:[{id:'doc',eligible:true}],plans:[],earliestStartDate:'2026-12-03'};
@@ -16,7 +17,7 @@ vm.draft.scheduleStart='2026-12-03';vm.draft.scheduleEnd='2027-03-03';
 assert.equal(vm.scheduleDays.length,14);assert.equal(vm.dayPageCount,7);
 vm.dayPage=6;assert.equal(vm.scheduleDays.at(-1),'2027-03-03');
 vm.edit(row);assert.equal(vm.dayPage,0);
-vm.$refs.startText.value='12/02/2026';vm.setDate('scheduleStart',vm.$refs.startText);assert.match(vm.$refs.startText.error,/tomorrow/);
+vm.$refs.startText.value='12/02/2026';vm.validateDate('scheduleStart',vm.$refs.startText);assert.match(vm.$refs.startText.error,/tomorrow/);
 const OriginalURL=globalThis.URL;globalThis.URL={createObjectURL(){return 'blob:test';},revokeObjectURL(){}};
 await vm.exportPlan({id:'doc'});globalThis.URL=OriginalURL;
 assert.equal(lastGet.url,'/api/v1/audit-plans/doc/export');assert.equal(lastGet.options.responseType,'blob');assert.equal(downloaded,true);

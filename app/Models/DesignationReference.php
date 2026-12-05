@@ -15,6 +15,6 @@ class DesignationReference extends Model
     protected $fillable = [
         'referenceNumber', 'title', 'documentId', 'revisionId', 'issuerLevel', 'issuerId',
         'personId', 'responsibility', 'authorizedScopes', 'effectiveDate', 'expirationDate',
-        'verificationStatus', 'recordedBy',
+        'verificationStatus', 'recordedBy', 'clusterId', 'crossClusterIds', 'crossClusterReference',
     ];
 }

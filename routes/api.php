@@ -61,7 +61,14 @@ Route::prefix('v1')->group(function () {
         Route::middleware(['role:0', 'throttle:60,1'])->post('/users/check-email', [UserController::class, 'checkEmail']);
         Route::middleware('role:0')->get('/roles', [\App\Http\Controllers\Api\V1\RolePermissionController::class, 'index']);
         Route::middleware(['role:0', 'throttle:10,1'])->patch('/roles/{id}/permissions', [\App\Http\Controllers\Api\V1\RolePermissionController::class, 'update']);
+        Route::post('/audit-plans', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'create']);
+        Route::post('/audit-plans/{id}/attachment', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'uploadAttachment']);
+        Route::delete('/audit-plans/{id}/attachment', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'removeAttachment']);
+        Route::get('/audit-plans/{id}/attachment/preview', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'previewAttachment']);
         Route::get('/audit-plans', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'index']);
+        Route::get('/audit-plans/team-options', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'teamOptions']);
+        Route::get('/audit-plans/historical-assignments', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'historicalAssignments']);
+        Route::get('/audit-plans/{id}/assignments', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'assignments']);
         Route::get('/audit-plans/{id}/export', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'export']);
         Route::get('/audit-plans/{id}/export/print', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'printableExport']);
         Route::post('/audit-plans/{id}/authorization-evidence', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'attachEvidence']);

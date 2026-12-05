@@ -20,13 +20,18 @@ class AuditPlanPermissions
         if (!$actor->isActive) { return 'The account is inactive.'; }
         if ((int) $actor->roleId !== 1) { return 'The account is not an Admin / Audit Team Leader.'; }
         if ($administrativeUnitIds !== []) { return 'The configured scope resolves to active administrative units.'; }
+        if ($actor->archiveResponsibility === 'cluster_administrator') {
+            return app(IqaClusterRegistry::class)->cluster($actor->archiveCluster)?->isActive
+                ? 'The assigned cluster has no active eligible units. Review its campus memberships and organization status.'
+                : 'Select an active registered cluster for this ATL account.';
+        }
         if ($actor->administrativeScopes === null) {
             return 'Legacy scope does not resolve to an eligible unit. In Edit User, select only units covered by existing institutional authorization.';
         }
         if ($actor->administrativeScopes === []) {
             return 'No administrative units are configured. In Edit User, select only units covered by existing institutional authorization.';
         }
-        return 'The configured scope resolves to no active, verified units. Check unit and parent organization status and ownership.';
+        return 'The configured scope resolves to no active units. Check the unit and parent organization records.';
     }
 
     public function allows(User $actor, bool $fresh = true): bool

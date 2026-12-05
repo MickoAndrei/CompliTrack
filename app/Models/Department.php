@@ -15,7 +15,7 @@ class Department extends Model
     protected $fillable = [
         'departmentCode', 'departmentName', 'collegeName',
         'campusName', 'headUserId', 'isActive',
-        'collegeId', 'campusId', 'unitType', 'ownershipVerified', 'registryKey', 'universityKey',
+        'collegeId', 'campusId', 'unitType', 'ownershipVerified', 'registryKey', 'universityKey', 'iqaMembershipId',
     ];
 
     protected $casts = [

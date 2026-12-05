@@ -50,12 +50,11 @@ const server = http.createServer((req, res) => {
             await send('Page.navigate',{url:'http://127.0.0.1:9370/plans'});
             await wait('window.Alpine && document.querySelector(".plan-page") && !Alpine.$data(document.querySelector(".plan-page")).loading');
             await evaluate('window.planApp=Alpine.$data(document.querySelector(".plan-page"));planApp.edit()');await wait('document.querySelector("dialog").open');
-            assert.equal(await evaluate('planApp.documentChoices.length'),1,'Unclassified archives excluded by default');
-            assert.match(await evaluate('document.querySelector("dialog select").textContent'),/IQA-PLAN-01.*physical-original.*v2/);
-            await evaluate('planApp.showLegacy=true');assert.equal(await evaluate('planApp.documentChoices.length'),2);
-            await evaluate('planApp.draft.procedureReference="none";planApp.save()');assert.match(await evaluate('planApp.error'),/procedure/);
+            assert.equal(await evaluate('document.querySelectorAll(\'select[x-model="selected"]\').length'),0,'Obsolete working-document selector removed');
+            assert.match(await evaluate('document.querySelector(".plan-attachment").textContent'),/Please attach a certified true copy/);
+            assert.equal(await evaluate('document.querySelectorAll(".plan-date-guide").length'),2,'Persistent date format hints');
             assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'),true,`Plan dialog fits ${width}px`);
-            console.log(`PASS ${width}px: annual filters/CSV parameters, Manila history display, plan classification and procedure validation`);
+            console.log(`PASS ${width}px: annual filters/CSV parameters, Manila history display, inline supporting copy and persistent date format hints`);
         }
         assert.deepEqual(errors,[]);await send('Browser.close');
     } finally {clearTimeout(watchdog);ws?.close();browser.kill();server.close();}

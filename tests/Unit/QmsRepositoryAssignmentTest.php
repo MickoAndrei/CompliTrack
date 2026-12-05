@@ -9,7 +9,7 @@ use Tests\TestCase;
 
 class QmsRepositoryAssignmentTest extends TestCase
 {
-    public function test_home_unit_assignment_does_not_grant_auditor_folder_access(): void
+    public function test_explicit_audit_assignment_grants_access_including_home_unit(): void
     {
         $home = new ObjectId();
         $other = new ObjectId();
@@ -24,7 +24,7 @@ class QmsRepositoryAssignmentTest extends TestCase
         $audit->auditorId = $actor->getKey();
         $audit->departmentId = $home;
         $policy = new QmsRepositoryPolicy();
-        $this->assertFalse($policy->assigned($actor, $audit));
+        $this->assertTrue($policy->assigned($actor, $audit));
 
         $audit->departmentId = $other;
         $this->assertTrue($policy->assigned($actor, $audit));

@@ -36,8 +36,6 @@ Route::middleware(['auth', \App\Http\Middleware\SystemAccess::class])->group(fun
         Route::post('/audits/{id}/requests/{requestId}/review', [\App\Http\Controllers\Web\AuditeeController::class, 'review']);
         Route::post('/audits/{id}/requests/{requestId}/publish', [\App\Http\Controllers\Web\AuditeeController::class, 'publish']);
         Route::get('/audits', [\App\Http\Controllers\Web\AuditController::class, 'index']);
-        Route::post('/audits/{id}/assignment', [\App\Http\Controllers\Web\AuditController::class, 'amend']);
-        Route::post('/audits', [\App\Http\Controllers\Web\AuditController::class, 'store']);
         Route::get('/audits/{id}', [\App\Http\Controllers\Web\AuditController::class, 'show']);
         Route::post('/audits/{id}', [\App\Http\Controllers\Web\AuditController::class, 'update']);
         Route::post('/audits/{id}/deliberation', [\App\Http\Controllers\Web\AuditController::class, 'deliberate']);
@@ -60,7 +58,7 @@ Route::middleware(['auth', \App\Http\Middleware\SystemAccess::class])->group(fun
         Route::view('/dashboard', 'super-admin.dashboard');
         Route::view('/users', 'super-admin.users');
         Route::view('/roles', 'super-admin.roles');
-        Route::view('/departments', 'super-admin.departments');
+        Route::get('/departments', fn (\Illuminate\Http\Request $request) => redirect('/super-admin/organizations'.($request->query('_tab') ? '?'.http_build_query(['_tab' => $request->query('_tab')]) : '')));
         Route::view('/organizations', 'super-admin.organizations');
         Route::view('/documents', 'super-admin.archives');
         Route::view('/documents/storage-status', 'super-admin.storage-status');

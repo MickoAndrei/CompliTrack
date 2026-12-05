@@ -10,6 +10,7 @@ use Tests\TestCase;
 class AuditWorkflowMongoTest extends TestCase
 {
     use \Tests\Support\AuthorizesAuditPlan;
+    use \Tests\Support\UsesIsolatedMongo;
 
     private ?string $testDatabase = null;
     private ?string $testStorage = null;
@@ -35,13 +36,8 @@ class AuditWorkflowMongoTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        if (getenv('RUN_MONGODB_AUDIT_TESTS') !== '1') {
-            $this->markTestSkipped('Opt-in integration test uses a new isolated MongoDB database.');
-        }
-        $this->testDatabase = 'complitrack_audit_test_'.bin2hex(random_bytes(4));
-        config(['database.connections.mongodb.database' => $this->testDatabase]);
-        DB::purge('mongodb');
-        $this->assertSame($this->testDatabase, DB::connection('mongodb')->getMongoDB()->getDatabaseName());
+        $this->testDatabase = $this->connectToIsolatedMongo('complitrack_audit_test_');
+        $this->withoutVite();
         \App\Models\Role::create(['roleId' => 2, 'permissions' => ['cars.verify', 'cars.close']]);
         DB::connection('mongodb')->getMongoDB()->selectCollection('audits')->createIndex(['assignmentKey' => 1], ['unique' => true, 'sparse' => true]);
         DB::connection('mongodb')->getMongoDB()->selectCollection('notifications')->createIndex(['dedupeKey' => 1], ['unique' => true, 'sparse' => true]);
@@ -53,11 +49,7 @@ class AuditWorkflowMongoTest extends TestCase
     protected function tearDown(): void
     {
         if ($this->testDatabase !== null) {
-            $database = DB::connection('mongodb')->getMongoDB();
-            if ($database->getDatabaseName() === $this->testDatabase && str_starts_with($this->testDatabase, 'complitrack_audit_test_')) {
-                $database->drop();
-            }
-            DB::purge('mongodb');
+            $this->dropIsolatedMongo($this->testDatabase, 'complitrack_audit_test_');
         }
         if ($this->testStorage && is_dir($this->testStorage)) {
             $resolved = realpath($this->testStorage);
@@ -69,32 +61,20 @@ class AuditWorkflowMongoTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_authorized_assignment_appears_and_opens_without_exposing_other_audits(): void
+    public function test_historical_assignment_still_opens_only_for_its_independent_assigned_auditor(): void
     {
-        $department = Department::create(['ownershipVerified' => true, 'departmentName' => 'Test IT', 'collegeName' => 'CET', 'isActive' => true]);
-        $departmentId = new ObjectId((string) $department->getKey());
-        $admin = User::create(['fullName' => 'Test Admin', 'roleId' => 1, 'isActive' => true, 'departmentId' => $departmentId]);
-        $auditor = User::create(['fullName' => 'Test Auditor', 'roleId' => 2, 'isActive' => true, 'departmentId' => (string) $departmentId, 'assignedDepartmentIds' => [$departmentId]]);
-        $other = User::create(['fullName' => 'Other Auditor', 'roleId' => 2, 'isActive' => true, 'departmentId' => $departmentId, 'assignedDepartmentIds' => [$departmentId]]);
-
-        $planId = $this->authorizedPlan($admin, $auditor, $department, 'Test process', 'Test criterion');
-        $this->actingAs($admin)->post('/audits', ['planId' => $planId, 'independenceConfirmed' => '1', 'independenceNotes' => 'No own work or declared conflict', 'title' => 'Assignment regression test', 'scope' => 'Test process', 'criteria' => 'Test criterion',
-            'schedule' => '2020-01-01', 'departmentId' => (string) $departmentId, 'auditorId' => (string) $auditor->getKey()])->assertRedirect();
-        $audit = Audit::firstOrFail();
-        $this->assertInstanceOf(ObjectId::class, $audit->getRawOriginal('auditorId'));
-        $this->actingAs($admin)->get('/audits')->assertOk()->assertSee('Assignment regression test');
-        $this->actingAs($auditor)->get('/audits')->assertOk()->assertSee('Assignment regression test')->assertDontSee('No Assigned Audits Yet');
+        [$admin,$auditor,$audit]=$this->fixture();
+        $this->actingAs($admin)->get('/audits')->assertRedirect('/audit-plans');
+        $this->actingAs($auditor)->get('/audits')->assertOk()->assertSee('Workflow test');
         $this->get('/audits/'.$audit->getKey())->assertOk()->assertSee('Audit Workspace');
-        foreach (['ready', 'submitted', 'returned', 'accepted'] as $status) {
-            $audit->update(['status' => $status]);
-            $this->get('/audits')->assertOk()->assertSee('Assignment regression test');
+        foreach (['ready','submitted','returned','accepted'] as $state) {
+            $audit->update(['status'=>$state]); $this->get('/audits')->assertOk()->assertSee('Workflow test');
         }
-        $this->actingAs($other)->get('/audits')->assertOk()->assertDontSee('Assignment regression test');
-        $this->get('/audits/'.$audit->getKey())->assertNotFound();
-        $auditor->update(['assignedDepartmentIds' => []]);
+        $audit->update(['status'=>'revoked']);
         $this->actingAs($auditor)->get('/audits/'.$audit->getKey())->assertNotFound();
         $this->get('/audits/not-an-id')->assertRedirect()->assertSessionHasErrors();
     }
+
 
     private function fixture(): array
     {
@@ -106,8 +86,18 @@ class AuditWorkflowMongoTest extends TestCase
         $planId = $this->authorizedPlan($admin, $auditor, $department, 'Process', 'Requirement');
         $data = ['planId' => $planId, 'independenceConfirmed' => '1', 'independenceNotes' => 'No own work or declared conflict', 'title' => 'Workflow test', 'scope' => 'Process', 'criteria' => 'Requirement', 'schedule' => '2026-11-06',
             'departmentId' => (string) $id, 'auditorId' => (string) $auditor->getKey()];
-        $this->actingAs($admin)->post('/audits', $data)->assertRedirect()->assertSessionHasNoErrors();
-        $this->post('/audits', $data)->assertRedirect()->assertSessionHasErrors('title');
+        // Existing historical record, not a second application creation workflow.
+        $plan = \App\Models\ArchiveDocument::findOrFail($planId);
+        Audit::create($data + ['auditCode'=>'SYN-HISTORICAL-WORKFLOW', 'reviewerId'=>$admin->getKey(),
+            'departmentName'=>$department->departmentName, 'planTitle'=>$plan->title,
+            'planAuthorizationSnapshot'=>$plan->assignmentAuthorization, 'status'=>'draft', 'version'=>1,
+            'items'=>[], 'interviews'=>[], 'history'=>[['action'=>'assigned','actor'=>(string)$admin->getKey(),'at'=>now()->toIso8601String()]]]);
+        $historical = Audit::firstOrFail();
+        // Historical assignment notifications remain present and deduplicated after consolidation.
+        app(\App\Services\NotificationDispatchService::class)->persist($auditor->getKey(),
+            'audit:'.$historical->getKey().':assigned', 'audit_assigned', 'Historical audit assigned', $historical->auditCode);
+        $admin->forceFill(['administrativeScopes'=>[['level'=>'unit','organizationId'=>(string)$id]]])->save();
+        $this->actingAs($admin);
         $this->assertSame(1, Audit::count());
         return [$admin, $auditor, Audit::firstOrFail()];
     }
@@ -152,7 +142,7 @@ class AuditWorkflowMongoTest extends TestCase
         $none = $this->get('/audits?search=does-not-exist', $ajax)->assertOk()->assertSee('No matching audits')->assertDontSee('No Assigned Audits Yet');
         $this->get('/audits?departmentId='.(string) new ObjectId(), $ajax)->assertOk()->assertViewHas('audits', fn ($rows) => $rows->total() === 0);
         foreach (['status=invalid', 'search[]=invalid', 'departmentId=invalid', 'page=-1'] as $query) { $this->getJson('/audits?'.$query)->assertUnprocessable(); }
-        $auditor->update(['assignedDepartmentIds' => []]);
+        Audit::where('auditorId', $auditor->getKey())->update(['status' => 'revoked']);
         $empty = $this->get('/audits')->assertOk()->assertSee('No Assigned Audits Yet')
             ->assertViewHas('summary', ['total' => 0, 'inProgress' => 0, 'awaitingReview' => 0, 'completed' => 0]);
         if (getenv('WRITE_MY_AUDITS_UI_FIXTURES') === '1') {
@@ -194,140 +184,72 @@ class AuditWorkflowMongoTest extends TestCase
         }
     }
 
-    public function test_assignment_scope_conflicts_and_plan_authority_are_enforced_on_the_server(): void
+    public function test_manual_initial_assignment_route_is_removed_even_for_legacy_authorized_plans(): void
     {
-        [$admin, $auditor, $audit] = $this->fixture();
-        $data = ['planId' => (string) $audit->planId, 'title' => 'Additional assignment', 'departmentId' => (string) $audit->departmentId,
-            'auditorId' => (string) $auditor->getKey(), 'schedule' => '2026-11-07', 'scope' => 'Forged scope', 'criteria' => 'Forged criteria',
-            'independenceConfirmed' => '1', 'independenceNotes' => 'Procedure checked'];
-        $this->actingAs($admin);
-        $this->postJson('/audits', array_replace($data, ['planId' => (string) new ObjectId()]))->assertUnprocessable()->assertJsonValidationErrors('planId');
-        $this->postJson('/audits', array_replace($data, ['schedule' => '2031-01-01']))->assertUnprocessable()->assertJsonValidationErrors('schedule');
-        $this->postJson('/audits', array_replace($data, ['independenceConfirmed' => '0']))->assertUnprocessable();
-        $homeId = $auditor->departmentId;
-        $auditor->update(['departmentId' => $audit->departmentId]);
-        $this->postJson('/audits', $data)->assertUnprocessable()->assertJsonValidationErrors('auditorId');
-        $auditor->forceFill(['departmentId' => $homeId, 'conflictDepartmentIds' => [$audit->departmentId]])->save();
-        $this->postJson('/audits', $data)->assertUnprocessable()->assertJsonValidationErrors('auditorId');
-        $auditor->forceFill(['conflictDepartmentIds' => []])->save();
-        $office = Department::create(['collegeId' => Department::findOrFail($audit->departmentId)->collegeId, 'collegeName' => 'CET', 'departmentName' => 'Office of the Dean', 'unitType' => 'college_office', 'ownershipVerified' => true, 'isActive' => true]);
-        $this->postJson('/audits', array_replace($data, ['departmentId' => (string) $office->getKey()]))->assertUnprocessable()->assertJsonValidationErrors('departmentId');
-        $plan = \App\Models\ArchiveDocument::findOrFail($audit->planId);
-        $authorization = $plan->assignmentAuthorization;
-        $authorization['unitIds'][] = $office->getKey();
-        $approval = $plan->auditPlan;
-        $approval['header']['unitIds'][] = (string) $office->getKey();
-        $plan->forceFill(['assignmentAuthorization' => $authorization, 'auditPlan' => $approval])->save();
-        $auditor->update(['assignedDepartmentIds' => [$audit->departmentId, $office->getKey()]]);
-        $this->post('/audits', array_replace($data, ['departmentId' => (string) $office->getKey()]))->assertRedirect()->assertSessionHasNoErrors();
-        $created = Audit::where('departmentId', new ObjectId((string) $office->getKey()))->firstOrFail();
-        $this->assertSame('Process', $created->scope);
-        $this->assertSame('Requirement', $created->criteria);
-        $this->assertInstanceOf(ObjectId::class, $created->getRawOriginal('planId'));
-        $this->actingAs($auditor)->get('/audits')->assertSee('Additional assignment');
-        $authorization['status'] = 'revoked';
-        $plan->forceFill(['assignmentAuthorization' => $authorization])->save();
-        $this->actingAs($admin)->postJson('/audits', $data)->assertUnprocessable()->assertJsonValidationErrors('planId');
-        $this->get('/audits')->assertOk()->assertSee('No audit plans have confirmed assignment authorization');
+        [$admin,$auditor,$audit]=$this->fixture();
+        $before=$audit->fresh()->getAttributes();
+        foreach ([$admin,$auditor] as $actor) {
+            $this->actingAs($actor)->postJson('/audits',['planId'=>(string)$audit->planId,'auditorId'=>(string)$auditor->getKey()])->assertStatus(405);
+        }
+        $this->assertSame(1,Audit::count()); $this->assertEquals($before,$audit->fresh()->getAttributes());
     }
 
-    public function test_assignment_changes_are_versioned_notify_both_auditors_and_lock_after_submission(): void
+
+    public function test_removed_manual_amendment_cannot_change_auditors_deadlines_or_submitted_work(): void
     {
-        [$admin, $auditor, $audit] = $this->fixture();
-        $replacement = User::create(['fullName' => 'Replacement Auditor', 'roleId' => 2, 'isActive' => true,
-            'departmentId' => $auditor->departmentId, 'assignedDepartmentIds' => [$audit->departmentId]]);
-        $data = ['version' => $audit->version, 'planId' => (string) $audit->planId, 'departmentId' => (string) $audit->departmentId,
-            'auditorId' => (string) $replacement->getKey(), 'title' => $audit->title, 'schedule' => '2026-11-08',
-            'independenceConfirmed' => '1', 'independenceNotes' => 'Independence checked', 'changeReason' => 'Availability changed'];
-        $url = '/audits/'.$audit->getKey().'/assignment';
-        $this->actingAs($auditor)->postJson($url, $data)->assertForbidden();
-        $this->actingAs($admin)->post($url, $data)->assertRedirect()->assertSessionHasNoErrors();
-        $this->postJson($url, $data)->assertConflict();
-        $this->assertSame(2, \App\Models\Notification::where('type', 'audit_assignment_changed')->count());
-        $this->assertSame((string) $auditor->getKey(), (string) $audit->fresh()->history[1]['previousAssignment']['auditorId']);
-        $this->actingAs($auditor)->get('/audits/'.$audit->getKey())->assertNotFound();
-        $this->actingAs($replacement)->get('/audits/'.$audit->getKey())->assertOk();
-        $audit->refresh();
-        $this->saveAction($audit, 'add', ['question' => 'Question'])->assertRedirect();
-        $this->saveAction($audit, 'ready')->assertRedirect();
-        $this->saveAction($audit, 'evidence', ['item' => 0, 'method' => 'digital', 'notes' => 'Reviewed'])->assertRedirect();
-        $this->saveAction($audit, 'evaluate', ['item' => 0, 'result' => 'C', 'remarks' => 'Meets criterion'])->assertRedirect();
-        $this->saveAction($audit, 'submit')->assertRedirect();
-        $this->actingAs($admin)->postJson($url, array_replace($data, ['version' => $audit->fresh()->version]))->assertForbidden();
-        $this->saveAction($audit, 'return', ['reviewNotes' => 'Clarify the finding'])->assertRedirect()->assertSessionHasNoErrors();
-        $this->postJson($url, array_replace($data, ['version' => $audit->fresh()->version]))->assertForbidden();
+        [$admin,$auditor,$audit]=$this->fixture();
+        $original=$audit->fresh()->getAttributes();
+        foreach (['draft','ready','submitted','accepted','returned'] as $status) {
+            $audit->update(['status'=>$status]);
+            $this->actingAs($admin)->postJson('/audits/'.$audit->getKey().'/assignment',[
+                'version'=>$audit->fresh()->version,'auditorId'=>(string)new ObjectId(),'schedule'=>'2031-01-01',
+                'changeReason'=>'Claimed tactical permission', 'delegatedAuthority'=>true,
+            ])->assertNotFound();
+            $this->assertSame((string)$auditor->getKey(),(string)$audit->fresh()->auditorId);
+            $this->assertSame($original['schedule'],$audit->fresh()->schedule);
+        }
+        $this->assertSame(0,\App\Models\Notification::where('type','audit_assignment_changed')->count());
     }
+
 
     public function test_admin_assignment_and_review_views_are_separate_and_review_tabs_filter_records(): void
     {
         [$admin, $auditor, $audit] = $this->fixture();
         session()->forget(['errors', '_old_input']);
         $this->actingAs($admin);
-        $response = $this->get('/audits')->assertOk()->assertViewIs('admin.audit-assignments')->assertSee('New Audit Assignment')
-            ->assertSee('Assignment Register')->assertDontSee('data-atl-review aria-haspopup', false);
-        $this->assertSame(1, substr_count($response->getContent(), 'Assign auditors to departments and offices based on authorized audit plans.'));
+        $this->get('/audits')->assertRedirect('/audit-plans');
+        $this->get('/audit-plans')->assertOk()->assertSee('Prepare Audit Plan')->assertDontSee('New Audit Assignment');
         $this->get('/audits?view=reviews')->assertOk()->assertViewIs('admin.audit-reviews')->assertSee('Submitted — Awaiting ATL Review')->assertDontSee('Workflow test')->assertDontSee('New Audit Assignment');
         $this->get('/audits?view=reviews&status=draft')->assertUnprocessable();
         $audit->update(['status' => 'submitted']);
         $review = $this->get('/audits?view=reviews')->assertOk()->assertSee('Workflow test');
         $this->get('/audits?view=reviews&status=returned')->assertOk()->assertDontSee('Workflow test');
         $detail = $this->get('/audits/'.$audit->getKey().'?review=1')->assertOk()->assertSee('Accept Results')->assertDontSee('name="result"', false);
-        if (getenv('AUDIT_ASSIGNMENT_BROWSER_FIXTURES') === '1') {
-            $dir = storage_path('framework/testing/assignment-ui');
-            \Illuminate\Support\Facades\File::ensureDirectoryExists($dir);
-            file_put_contents($dir.'/assignments.html', $response->getContent());
-            file_put_contents($dir.'/reviews.html', $review->getContent());
-            file_put_contents($dir.'/review.html', $detail->getContent());
-        }
         $this->saveAction($audit, 'evaluate', ['item' => 0, 'result' => 'N', 'remarks' => 'Overwrite'])->assertForbidden();
     }
 
-    public function test_assignment_register_search_and_filters_preserve_reviewer_scope(): void
+    public function test_plan_assignment_register_search_pagination_and_legacy_identifiers_preserve_reviewer_scope(): void
     {
-        [$admin, $auditor, $audit] = $this->fixture();
-        session()->forget(['errors', '_old_input']);
-        $this->actingAs($admin);
-        $filters = ['search' => 'workflow', 'departmentId' => (string) $audit->departmentId,
-            'auditorId' => (string) $auditor->getKey(), 'status' => 'draft'];
-        $this->get('/audits?'.http_build_query($filters))->assertOk()
-            ->assertViewHas('audits', fn ($records) => $records->total() === 1 && (string) $records->first()->getKey() === (string) $audit->getKey());
-        foreach (['search' => 'no matching audit', 'departmentId' => (string) new ObjectId(),
-            'auditorId' => (string) new ObjectId(), 'status' => 'accepted'] as $field => $value) {
-            $this->get('/audits?'.http_build_query(array_replace($filters, [$field => $value])))->assertOk()
-                ->assertViewHas('audits', fn ($records) => $records->total() === 0);
+        [$admin,$auditor,$audit]=$this->fixture(); $this->actingAs($admin);
+        $url='/api/v1/audit-plans/'.$audit->planId.'/assignments';
+        $filters=['search'=>'workflow','departmentId'=>(string)$audit->departmentId,'auditorId'=>(string)$auditor->getKey(),'status'=>'draft'];
+        $this->getJson($url.'?'.http_build_query($filters))->assertOk()->assertJsonPath('meta.total',1);
+        foreach (['search'=>'no match','departmentId'=>(string)new ObjectId(),'auditorId'=>(string)new ObjectId(),'status'=>'accepted'] as $field=>$value) {
+            $this->getJson($url.'?'.http_build_query(array_replace($filters,[$field=>$value])))->assertOk()->assertJsonPath('meta.total',0);
         }
-        // Legacy string references must match the same filters as BSON identifiers.
-        DB::connection('mongodb')->getMongoDB()->selectCollection('audits')->updateOne(['_id' => new ObjectId((string) $audit->getKey())],
-            ['$set' => ['departmentId' => (string) $audit->departmentId, 'auditorId' => (string) $auditor->getKey()]]);
-        $this->get('/audits?'.http_build_query($filters))->assertOk()->assertViewHas('audits', fn ($records) => $records->total() === 1);
-        $this->get('/audits?'.http_build_query(array_replace($filters, ['departmentId' => strtoupper($filters['departmentId']), 'auditorId' => strtoupper($filters['auditorId'])])))
-            ->assertOk()->assertViewHas('audits', fn ($records) => $records->total() === 1);
-        Department::findOrFail($audit->departmentId)->update(['isActive' => false]);
-        $auditor->update(['isActive' => false]);
-        $this->get('/audits?'.http_build_query($filters))->assertOk()
-            ->assertViewHas('audits', fn ($records) => $records->total() === 1)
-            ->assertViewHas('registerDepartments', fn ($records) => $records->contains(fn ($unit) => (string) $unit->getKey() === $filters['departmentId']))
-            ->assertViewHas('registerAuditors', fn ($records) => $records->contains(fn ($person) => (string) $person->getKey() === $filters['auditorId']));
-        $audit->update(['reviewerId' => new ObjectId()]);
-        $this->get('/audits?'.http_build_query($filters))->assertOk()->assertViewHas('audits', fn ($records) => $records->total() === 0);
-        $this->getJson('/audits?departmentId=invalid')->assertUnprocessable();
-        $this->getJson('/audits?search[]=invalid')->assertUnprocessable();
-        for ($index = 0; $index < 11; $index++) {
-            Audit::create(['auditCode' => 'PAGE-'.$index, 'title' => 'Pagination sample', 'departmentId' => $filters['departmentId'],
-                'auditorId' => $filters['auditorId'], 'reviewerId' => $admin->getKey(), 'status' => 'draft', 'items' => [], 'history' => []]);
-        }
-        $paging = array_replace($filters, ['search' => 'Pagination sample']);
-        $firstPage = $this->get('/audits?'.http_build_query($paging))->assertOk()->viewData('audits');
-        $this->assertSame(11, $firstPage->total());
-        $this->assertCount(10, $firstPage);
-        $next = $firstPage->nextPageUrl();
-        parse_str(parse_url($next, PHP_URL_QUERY), $nextFilters);
-        $this->assertSame($paging, array_intersect_key($nextFilters, $paging));
-        $lastPage = $this->get($next)->assertOk()->viewData('audits');
-        $this->assertCount(1, $lastPage);
-        $this->assertSame(2, $lastPage->currentPage());
-        $this->assertEmpty($firstPage->pluck('_id')->map('strval')->intersect($lastPage->pluck('_id')->map('strval')));
+        DB::connection('mongodb')->getMongoDB()->selectCollection('audits')->updateOne(['_id'=>new ObjectId((string)$audit->getKey())],
+            ['$set'=>['departmentId'=>(string)$audit->departmentId,'auditorId'=>(string)$auditor->getKey(),'planId'=>(string)$audit->planId]]);
+        $this->getJson($url.'?'.http_build_query($filters))->assertOk()->assertJsonPath('meta.total',1);
+        $auditor->update(['isActive'=>false]);
+        $this->getJson($url)->assertOk()->assertJsonPath('data.0.auditor','Auditor');
+        for($i=0;$i<10;$i++){ $copy=$audit->replicate(['assignmentKey']); $copy->save(); }
+        $first=$this->getJson($url.'?'.http_build_query($filters))->assertOk()->assertJsonPath('meta.total',11)->assertJsonCount(10,'data')->json('data');
+        $last=$this->getJson($url.'?'.http_build_query($filters+['page'=>2]))->assertOk()->assertJsonCount(1,'data')->json('data');
+        $this->assertEmpty(array_intersect(array_column($first,'id'),array_column($last,'id')));
+        Audit::query()->update(['reviewerId'=>new ObjectId()]);
+        $this->getJson($url)->assertOk()->assertJsonPath('summary.total',0)->assertJsonCount(0,'filters.auditors');
     }
+
 
     public function test_checklist_evidence_findings_metrics_submission_and_revision_persist(): void
     {
@@ -388,8 +310,8 @@ class AuditWorkflowMongoTest extends TestCase
         [$admin, $auditor, $audit] = $this->fixture();
         $outside = Department::create(['departmentName' => 'Outside', 'collegeName' => 'OTHER', 'isActive' => true]);
         $this->actingAs($admin)->post('/audits', ['planId' => (string) $audit->planId, 'independenceConfirmed' => '1', 'independenceNotes' => 'Checked', 'title' => 'Outside', 'scope' => 'Test', 'criteria' => 'Test', 'schedule' => '2026-11-06',
-            'departmentId' => (string) $outside->getKey(), 'auditorId' => (string) $auditor->getKey()])->assertRedirect()->assertSessionHasErrors('departmentId');
-        $this->actingAs($auditor)->post('/audits', [])->assertForbidden();
+            'departmentId' => (string) $outside->getKey(), 'auditorId' => (string) $auditor->getKey()])->assertStatus(405);
+        $this->actingAs($auditor)->post('/audits', [])->assertStatus(405);
         $this->saveAction($audit, 'add', ['question' => 'Question'])->assertRedirect()->assertSessionHasNoErrors();
         $this->post('/audits/'.$audit->getKey(), ['version' => 1, 'action' => 'add', 'question' => 'Stale'])->assertStatus(409);
         $this->saveAction($audit, 'ready')->assertRedirect()->assertSessionHasNoErrors();
@@ -428,7 +350,7 @@ class AuditWorkflowMongoTest extends TestCase
         $this->actingAs($other)->getJson('/api/v1/compliance-checks/'.$check->getKey())->assertNotFound();
         $this->getJson('/api/v1/documents/'.$archive->getKey().'/download')->assertNotFound();
         $this->saveAction($audit, 'interview', ['auditeeId' => (string) $auditee->getKey(), 'process' => 'Test', 'topics' => 'Q', 'responses' => 'R'])->assertNotFound();
-        $this->actingAs($admin)->get('/audits')->assertOk();
+        $this->actingAs($admin)->get('/audits')->assertRedirect('/audit-plans');
         $this->actingAs($auditor)->get('/auditor/checks')->assertRedirect('/auditor/historical-records');
         $this->get('/auditor/historical-records')->assertOk()->assertDontSee('New Compliance Check');
         $this->get('/auditor/documents')->assertOk();
@@ -473,7 +395,7 @@ class AuditWorkflowMongoTest extends TestCase
         $detailUrl = '/auditee/finding-details/'.$id;
         $response = $this->get($detailUrl, ['X-Requested-With' => 'XMLHttpRequest'])->assertOk()
             ->assertSee('Status Timeline')->assertSee('Corrective evidence resubmitted')->assertSee('Responsible role: Auditor')
-            ->assertSee('Responsible role: Auditee')->assertSee('Awaiting auditor verification')->assertDontSee('This corrective action is closed.');
+            ->assertSee('Responsible role: Auditee')->assertSee('Next action: prepare corrective action and evidence')->assertDontSee('This corrective action is closed.');
         $timeline = collect($response->viewData('carTimeline'));
         $this->assertSame(['open'], $timeline->where('state', 'current')->pluck('status')->all());
         $this->assertSame('completed', $timeline->where('kind', 'status')->firstWhere('status', 'closed')['state']);
@@ -529,7 +451,7 @@ class AuditWorkflowMongoTest extends TestCase
         $this->get($detailUrl, $ajax)->assertNotFound();
         $this->get('/auditee/evidence-requests')->assertOk()->assertViewHas('summary', ['active' => 0, 'awaiting' => 0, 'submitted' => 0, 'completed' => 0]);
         $person->update(['isActive' => false]);
-        $this->actingAs($person)->get('/auditee/evidence-requests')->assertForbidden();
+        $this->actingAs($person)->get('/auditee/evidence-requests')->assertRedirect('/login')->assertSessionHasErrors();
     }
 
     public function test_evidence_popup_json_drafts_submission_validation_and_pagination(): void

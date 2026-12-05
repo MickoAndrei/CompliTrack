@@ -11,12 +11,45 @@ class AuditPlanWorkflow
 {
     public const LABELS = ['draft' => 'Draft', 'submitted' => 'Pending Approval', 'accepted' => 'Approved', 'returned' => 'Returned for Revision', 'published' => 'Published'];
 
+    /** Existing multi-auditor entries may remain unchanged, but new selections must have one auditor. */
+    public function validateSingleAuditorEntries(mixed $entries, array $previous = []): void
+    {
+        if (!is_array($entries)) { return; }
+        $previousById = collect($previous)->filter(fn ($entry) => is_array($entry) && isset($entry['id']))->keyBy('id');
+        foreach ($entries as $entry) {
+            if (!is_array($entry) || ($entry['type'] ?? null) !== 'audit_session' || !is_array($entry['auditorIds'] ?? null)
+                || count($entry['auditorIds']) <= 1) { continue; }
+            $old = $previousById->get(is_string($entry['id'] ?? null) ? $entry['id'] : '');
+            abort_unless($old && ($old['type'] ?? null) === 'audit_session'
+                && ($old['unitId'] ?? null) === ($entry['unitId'] ?? null)
+                && ($old['auditorIds'] ?? []) === $entry['auditorIds'], 422,
+                'Select only one auditor for each audit session.');
+        }
+        // Previously saved overlaps remain readable; only new or rescheduled entries are checked.
+        $entries = array_values(array_filter($entries, fn ($entry) => is_array($entry) && !empty($entry['date']) && !empty($entry['startTime'])));
+        foreach ($entries as $index => $entry) {
+            foreach (array_slice($entries, $index + 1) as $other) {
+                if ($entry['date'] !== $other['date']) { continue; }
+                $overlaps = !empty($entry['endTime']) && !empty($other['endTime'])
+                    ? $entry['startTime'] < $other['endTime'] && $entry['endTime'] > $other['startTime']
+                    : $entry['startTime'] === $other['startTime'];
+                if (!$overlaps) { continue; }
+                $unchanged = function ($item) use ($previousById) {
+                    $old = $previousById->get(is_string($item['id'] ?? null) ? $item['id'] : '');
+                    return $old && ($old['date'] ?? null) === ($item['date'] ?? null)
+                        && ($old['startTime'] ?? null) === ($item['startTime'] ?? null)
+                        && ($old['endTime'] ?? null) === ($item['endTime'] ?? null);
+                };
+                abort_unless($unchanged($entry) && $unchanged($other), 422, 'The selected time overlaps another entry on this day.');
+            }
+        }
+    }
+
     public function approvalUnitIds(User $actor): array
     {
         if ((int) $actor->roleId === 2) {
             $scope = app(OrganizationScope::class);
-            $assigned = \App\Models\Audit::whereIn('auditorId', $scope->values([$actor->getKey()]))
-                ->whereIn('departmentId', $scope->values($actor->assignedDepartmentIds ?? []))->where('status', '!=', 'cancelled')->pluck('departmentId')->all();
+            $assigned = app(QmsRepositoryPolicy::class)->auditorUnitIds($actor);
             return $scope->units()->whereIn('_id', $scope->values(array_merge($assigned, $scope->membershipIds($actor))))->get(['_id'])->modelKeys();
         }
         return in_array((int) $actor->roleId, [0, 1], true)
@@ -47,10 +80,10 @@ class AuditPlanWorkflow
         return in_array((string) $plan->getKey(), request()->attributes->get($key), true);
     }
 
-    public function header(array $data, ?User $actor = null, bool $requireFutureStart = true): array
+    public function header(array $data, ?User $actor = null, bool $requireFutureStart = true, bool $incomplete = false): array
     {
         $data = $this->normalizeHeader($data);
-        $fields = Validator::make($data, [
+        $rules = [
             'unitIds' => 'required|array|min:1|max:100', 'unitIds.*' => 'required|string|regex:/^[a-f0-9]{24}$/i|distinct',
             'reviewerIds' => 'required|array|min:1|max:100', 'reviewerIds.*' => 'required|string|regex:/^[a-f0-9]{24}$/i|distinct',
             'scope' => 'required|string|max:3000', 'criteria' => 'required|string|max:3000',
@@ -61,7 +94,10 @@ class AuditPlanWorkflow
             'scopeItems' => 'required|array|min:1|max:25', 'scopeItems.*' => 'required|string|max:1000',
             'applicableProcesses' => 'sometimes|array|max:100', 'applicableProcesses.*' => 'required|string|max:500|distinct',
             'organizationGroupIds' => 'sometimes|array|max:50', 'organizationGroupIds.*' => 'required|string|regex:/^[a-f0-9]{24}$/i|distinct',
+            'selectAllUnits' => 'sometimes|boolean',
             'campusId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i',
+            'campusIds' => 'sometimes|array|min:1|max:100', 'campusIds.*' => 'required|string|regex:/^[a-f0-9]{24}$/i|distinct',
+            'clusterId' => 'prohibited', 'iqaClusterId' => 'prohibited', 'iqaContext' => 'sometimes|nullable|array',
             'scheduleStart' => ['required', 'date_format:Y-m-d', function ($attribute, $value, $fail) use ($requireFutureStart) {
                 if ($requireFutureStart && !AuditPlanSchedule::isFutureStart((string) $value, now(config('system.timezone', 'Asia/Manila'))->toDateString())) {
                     $fail('The start date must be tomorrow or later.');
@@ -72,13 +108,14 @@ class AuditPlanWorkflow
             'assignments.*.unitId' => 'required|string|regex:/^[a-f0-9]{24}$/i',
             'assignments.*.auditorId' => 'required|string|regex:/^[a-f0-9]{24}$/i',
             'assignments.*.schedule' => 'required|date_format:Y-m-d',
-            'assignments.*.independenceNotes' => 'required|string|max:2000',
+            'assignments.*.independenceNotes' => 'nullable|string|max:2000',
             'assignments.*.process' => 'nullable|string|max:500',
             'assignments.*.scheduleEntryId' => 'sometimes|string|max:120',
             'assignments.*.startTime' => 'sometimes|date_format:H:i', 'assignments.*.endTime' => 'sometimes|date_format:H:i',
             'teamMembers' => 'sometimes|array|max:100',
             'teamMembers.*.auditorId' => 'required|string|regex:/^[a-f0-9]{24}$/i|distinct',
-            'teamMembers.*.independenceNotes' => 'required|string|max:2000',
+            'teamMembers.*.independenceNotes' => 'nullable|string|max:2000',
+            'secretaryId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i',
             'dailySecretaries' => 'sometimes|array|max:100',
             'dailySecretaries.*.date' => 'required|date_format:Y-m-d|distinct',
             'dailySecretaries.*.userId' => 'required|string|regex:/^[a-f0-9]{24}$/i',
@@ -89,6 +126,8 @@ class AuditPlanWorkflow
             'scheduleEntries.*.endTime' => 'nullable|date_format:H:i',
             'scheduleEntries.*.type' => 'required|in:audit_session,meeting,break',
             'scheduleEntries.*.processArea' => 'nullable|string|max:500',
+            'scheduleEntries.*.meetingTitle' => 'nullable|string|max:1000',
+            'scheduleEntries.*.referenceStandards' => 'nullable|string|max:2000',
             'scheduleEntries.*.unitId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i',
             'scheduleEntries.*.auditorIds' => 'sometimes|array|max:50',
             'scheduleEntries.*.auditorIds.*' => 'required|string|regex:/^[a-f0-9]{24}$/i',
@@ -105,7 +144,21 @@ class AuditPlanWorkflow
             'scheduleEntries.*.standardRevisionIds.*' => 'required|string|regex:/^[a-f0-9]{24}$/i',
             'referenceRevisionIds' => 'sometimes|array|max:100',
             'referenceRevisionIds.*' => 'required|string|regex:/^[a-f0-9]{24}$/i|distinct',
-        ])->validate();
+        ];
+        if ($incomplete) {
+            foreach (['scope', 'criteria', 'procedureReference'] as $key) { $rules[$key] = 'nullable|string|max:3000'; }
+            foreach (['objectiveItems', 'scopeItems'] as $key) { $rules[$key] = 'present|array|max:25'; }
+            $rules['scheduleStart'][0] = 'nullable';
+            $rules['scheduleEnd'] = 'nullable|date_format:Y-m-d'.(!empty($data['scheduleStart']) ? '|after_or_equal:scheduleStart' : '');
+            $rules['campusId'] = 'required|string|regex:/^[a-f0-9]{24}$/i';
+        }
+        $fields = Validator::make($data, $rules)->validate();
+        $campusIds = AuditPlanCoverage::campusIds($fields);
+        abort_if(isset($fields['campusIds']) && ($fields['campusId'] ?? null) !== ($campusIds[0] ?? null), 422, 'The primary campus must match the first selected campus.');
+        if (empty($fields['scheduleStart']) || empty($fields['scheduleEnd'])) {
+            abort_if(!empty($fields['teamMembers']) || !empty($fields['scheduleEntries']) || !empty($fields['dailySecretaries']), 422,
+                'Set valid start and end dates before adding the audit team or schedule.');
+        }
         $unitRecords = app(AuditAssignment::class)->units();
         $units = $unitRecords->map(fn ($unit) => (string) $unit->getKey())->all();
         $actor ??= request()->user();
@@ -114,13 +167,13 @@ class AuditPlanWorkflow
         if (!empty($fields['campusId'])) {
             $selectedUnits = $unitRecords->filter(fn ($unit) => in_array((string) $unit->getKey(), $fields['unitIds'], true));
             $colleges = \App\Models\College::whereIn('_id', app(QmsArchiveAccess::class)->ids($selectedUnits->pluck('collegeId')->all()))->get()->keyBy(fn ($college) => (string) $college->getKey());
-            $campus = \App\Models\Campus::where('_id', MongoId::parse($fields['campusId']))->where('isActive', true)->exists();
-            abort_unless($campus && $selectedUnits->every(fn ($unit) => AuditPlanContext::campusId($unit->campusId, $colleges->get((string) $unit->collegeId)?->campusId) === $fields['campusId']), 422, 'Each covered unit must belong to the selected active campus.');
+            $campusCount = \App\Models\Campus::whereIn('_id', app(OrganizationScope::class)->values($campusIds))->where('isActive', true)->count();
+            abort_unless($campusCount === count($campusIds) && $selectedUnits->every(fn ($unit) => in_array(AuditPlanContext::campusId($unit->campusId, $colleges->get((string) $unit->collegeId)?->campusId), $campusIds, true)), 422, 'Each covered unit must belong to a selected active campus.');
         }
         $selectedCollegeIds = $unitRecords->filter(fn ($unit) => in_array((string) $unit->getKey(), $fields['unitIds'], true))
             ->pluck('collegeId')->filter()->map('strval')->unique()->values()->all();
         abort_if(array_diff($fields['organizationGroupIds'] ?? [], $selectedCollegeIds), 422,
-            'Each selected college or cluster context must be an actual registered parent of a covered unit.');
+            'Each selected college or registered group must be an actual registered parent of a covered unit.');
         $reviewers = User::whereIn('_id', app(QmsArchiveAccess::class)->ids($fields['reviewerIds']))->where('isActive', true)->where('roleId', 1)->count();
         abort_unless($reviewers === count($fields['reviewerIds']), 422, 'Select active Admin / ATL accounts for assignments.');
         $pairs = [];
@@ -129,12 +182,17 @@ class AuditPlanWorkflow
             array_column($fields['teamMembers'] ?? [], 'auditorId')
         )));
         $auditors = User::whereIn('_id', app(QmsArchiveAccess::class)->ids($auditorIds))->get()->keyBy(fn ($user) => (string) $user->getKey());
+        if (!empty($fields['secretaryId'])) {
+            abort_unless(in_array($fields['secretaryId'], array_merge($fields['reviewerIds'], array_column($fields['teamMembers'] ?? [], 'auditorId')), true), 422,
+                'The Audit Secretary must be the preparing ATL or a selected audit team member.');
+            abort_if(!empty($fields['dailySecretaries']), 422, 'Select one Audit Secretary for the plan.');
+        }
         foreach ($fields['teamMembers'] ?? [] as $member) {
             $auditor = $auditors->get($member['auditorId']);
             abort_unless($auditor && $auditor->isActive && (int) $auditor->roleId === 2
                 && $unitRecords->filter(fn ($unit) => in_array((string) $unit->getKey(), $fields['unitIds'], true))
-                    ->contains(fn ($unit) => app(AuditAssignment::class)->eligible($auditor, $unit)), 422,
-                'Each audit team member must be active, eligible and conflict-free for at least one covered unit.');
+                    ->contains(fn ($unit) => app(IqaTeamEligibility::class)->allows($auditor, $unit, $fields['scheduleStart'], $fields['scheduleEnd'])), 422,
+                'Each audit team member must be an active auditor.');
         }
         foreach ($fields['assignments'] ?? [] as $assignment) {
             $key = $assignment['unitId'].'|'.$assignment['auditorId'];
@@ -142,7 +200,7 @@ class AuditPlanWorkflow
             $auditor = $auditors->get($assignment['auditorId']);
             abort_if(empty($fields['scheduleEntries']) && in_array($key, $pairs, true), 422, 'The same auditor and unit cannot be selected twice in a legacy plan.');
             abort_unless(in_array($assignment['unitId'], $fields['unitIds'], true) && $unit && $auditor
-                && app(AuditAssignment::class)->eligible($auditor, $unit), 422, 'Each auditor must be eligible and conflict-free for the selected covered unit.');
+                && app(IqaTeamEligibility::class)->allows($auditor, $unit, $fields['scheduleStart'], $fields['scheduleEnd']), 422, 'Select an active auditor for the covered unit.');
             abort_unless($assignment['schedule'] >= $fields['scheduleStart'] && $assignment['schedule'] <= $fields['scheduleEnd'], 422, 'Each assignment date must be within the plan schedule.');
             $pairs[] = $key;
         }
@@ -154,6 +212,18 @@ class AuditPlanWorkflow
         $fields['referenceRevisions'] = array_map(fn ($id) => app(AuditPlanReference::class)->card($byRevision->get($id)), $referenceIds);
         if (!empty($fields['scheduleEntries']) || ($fields['preparationSchema'] ?? 1) >= 2) {
             $fields = $this->validateSchedule($fields, $actor, $unitRecords, $auditors, $referenceIds);
+        }
+        if ($actor && (int) $actor->roleId === 1) {
+            $currentContext = app(IqaTeamEligibility::class)->snapshot(array_replace($fields, ['scheduleStart' => ($fields['scheduleStart'] ?? null) ?: now(config('system.timezone', 'Asia/Manila'))->toDateString(), 'scheduleEnd' => ($fields['scheduleEnd'] ?? null) ?: (($fields['scheduleStart'] ?? null) ?: now(config('system.timezone', 'Asia/Manila'))->toDateString())]), $actor,
+                $unitRecords->filter(fn ($u) => in_array((string) $u->getKey(), $fields['unitIds'], true)));
+            if (array_key_exists('iqaContext', $data) && $data['iqaContext'] !== null) {
+                abort_unless($data['iqaContext'] == $currentContext, 409,
+                    'Cluster membership or team designation changed. Revalidate the editable draft and affected sessions before saving or submitting.');
+            } elseif (!$requireFutureStart && $currentContext !== null) {
+                abort(409, 'The plan has no current membership snapshot. Save a revalidated draft before submission or publication.');
+            }
+            if ($currentContext !== null) { $fields['iqaContext'] = $currentContext; }
+            else { unset($fields['iqaContext']); }
         }
         return $fields;
     }
@@ -181,7 +251,7 @@ class AuditPlanWorkflow
 
     private function validateSchedule(array $fields, ?User $actor, $unitRecords, $auditors, array $referenceIds): array
     {
-        $teamNotes = collect($fields['teamMembers'] ?? [])->mapWithKeys(fn ($member) => [$member['auditorId'] => $member['independenceNotes']]);
+        $teamNotes = collect($fields['teamMembers'] ?? [])->mapWithKeys(fn ($member) => [$member['auditorId'] => $member['independenceNotes'] ?? null]);
         $teamIds = $teamNotes->keys()->all();
         $assignments = [];
         $intervals = [];
@@ -210,8 +280,8 @@ class AuditPlanWorkflow
                 if ($entry['type'] === 'break') { $entry['participantGroups'] = []; $entry['participantNotes'] = null; }
                 continue;
             }
-            abort_if(empty($entry['unitId']) || trim((string) ($entry['processArea'] ?? '')) === '' || $entry['auditorIds'] === [], 422,
-                'Audit sessions require a covered unit, process or area, and at least one assigned auditor.');
+            abort_if(empty($entry['unitId']) || $entry['auditorIds'] === [], 422,
+                'Audit sessions require a covered unit and at least one assigned auditor.');
             $mappings = array_merge([['unitId' => $entry['unitId'], 'auditorIds' => $entry['auditorIds']]], $entry['additionalUnitMappings'] ?? []);
             $entryAuditors = []; $entryUnits = [];
             foreach ($mappings as $mapping) {
@@ -223,8 +293,8 @@ class AuditPlanWorkflow
                 $unit = $unitRecords->first(fn ($record) => (string) $record->getKey() === $mapping['unitId']);
                 foreach ($mapping['auditorIds'] as $auditorId) {
                     $auditor = $auditors->get($auditorId);
-                    abort_unless($unit && $auditor && app(AuditAssignment::class)->eligible($auditor, $unit), 422,
-                        'Each schedule assignment must remain eligible and conflict-free for its covered unit.');
+                    abort_unless($unit && $auditor && app(IqaTeamEligibility::class)->allows($auditor, $unit, $fields['scheduleStart'], $fields['scheduleEnd']), 422,
+                        'Each schedule assignment requires an active auditor and a covered unit.');
                     $slot = $entry['date'].'|'.$auditorId;
                     foreach ((!in_array($auditorId, $entryAuditors, true) ? ($intervals[$slot] ?? []) : []) as [$start, $end]) {
                         abort_if($entry['startTime'] < $end && $entry['endTime'] > $start, 422,
@@ -235,7 +305,7 @@ class AuditPlanWorkflow
                         'assignmentId' => hash('sha256', $entry['id'].'|'.(!empty($entry['additionalUnitMappings']) ? $mapping['unitId'].'|' : '').$auditorId),
                         'scheduleEntryId' => $entry['id'], 'unitId' => $mapping['unitId'], 'auditorId' => $auditorId,
                         'schedule' => $entry['date'], 'startTime' => $entry['startTime'], 'endTime' => $entry['endTime'],
-                        'process' => $entry['processArea'], 'independenceNotes' => $teamNotes->get($auditorId),
+                        'process' => $entry['processArea'] ?? null, 'independenceNotes' => $teamNotes->get($auditorId),
                         'controlledRevisionIds' => $entry['controlledRevisionIds'], 'standardRevisionIds' => $entry['standardRevisionIds'],
                     ];
                 }
@@ -270,6 +340,7 @@ class AuditPlanWorkflow
             $query = app(QmsArchiveAccess::class)->documents($actor);
         }
         $archive = $query->where('_id', MongoId::parse($id))->firstOrFail();
+        abort_if($archive->planSupportingFor, 403, 'Supporting copies cannot be repurposed as plan records.');
         abort_if($archive->revisionKind === QmsDocumentIdentity::REVISION_OFFICIAL, 403, 'Official revisions cannot be changed through the audit plan workflow.');
         if (!$decision) { abort_unless($this->canPrepare($actor, $archive), 403); }
         $old = $archive->auditPlan ?? [];
@@ -280,7 +351,7 @@ class AuditPlanWorkflow
         abort_if($action === 'approve' && ((int) ($old['workflowSchema'] ?? 1) >= 2 || !empty(($old['header'] ?? [])['assignments'])), 403,
             'External authorization evidence and publication are not yet connected for plans with proposed assignments.');
         $classification = $archive->auditPlanClassification;
-        if (in_array($action, ['save', 'submit', 'approve'], true) && !AuditPlanDocument::eligible($archive)) {
+        if (!$archive->auditPlanInline && in_array($action, ['save', 'submit', 'approve'], true) && !AuditPlanDocument::eligible($archive)) {
             // Legacy classification is an explicit, reasoned preparation decision, never filename inference.
             abort_unless($action === 'save' && $this->canPrepare($actor, $archive), 422,
                 'This document needs a verified audit-plan classification. Return or revise it for explicit classification. Existing approvals and assignments are retained.');
@@ -297,12 +368,29 @@ class AuditPlanWorkflow
             'approve', 'return' => $version > 0 && $status === 'submitted',
             'revise' => $version > 0 && in_array($status, ['accepted', 'published'], true),
         }, 403, 'This action is unavailable in the current plan state.');
-        $header = $action === 'save' ? $this->header($request->all(), $actor) : ($old['header'] ?? []);
+        if ($action === 'save') { $this->validateSingleAuditorEntries($request->input('scheduleEntries', []), $old['header']['scheduleEntries'] ?? []); }
+        $header = $action === 'save' ? $this->header($request->all(), $actor, true, (bool) $archive->auditPlanInline) : ($old['header'] ?? []);
         if (in_array($action, ['submit', 'approve'], true)) { $header = $this->header($header, $actor, false); }
+        // V76 inline preparation is strict; pre-existing classified pilot documents retain their established path.
+        if ($archive->auditPlanInline && in_array($action, ['save', 'submit'], true)) {
+            app(AuditPlanCoverage::class)->validate($actor, $header);
+        }
+        // Clients cannot forge an attachment relationship or certification status through header saves.
+        if (array_key_exists('supportingAttachment', $old['header'] ?? [])) {
+            $coverageChanged = AuditPlanCoverage::campusIds($header) !== AuditPlanCoverage::campusIds($old['header'] ?? [])
+                || ($header['unitIds'] ?? []) !== ($old['header']['unitIds'] ?? []);
+            $header['supportingAttachment'] = $coverageChanged ? null : $old['header']['supportingAttachment'];
+            if ($header['supportingAttachment']) {
+                $header['supportingAttachment'] = app(AuditPlanAttachment::class)->metadata($header['supportingAttachment'], $archive, $header, $version + 1);
+            }
+        }
+        if ($action === 'submit' && ($archive->auditPlanInline || ($old['attachmentRequired'] ?? false))) {
+            app(AuditPlanAttachment::class)->requireAttachment($archive, $actor);
+        }
         $schema = (int) ($old['workflowSchema'] ?? ($version === 0 ? 2 : 1));
         if ($action === 'submit' && $schema >= 2) {
             abort_if(empty($header['cycle']) || empty($header['objectives']) || empty($header['campusId']) || empty($header['assignments']), 422,
-                'Cycle, objectives, campus and at least one proposed assignment are required before submission.');
+                'Audit title, objectives, campus and at least one proposed assignment are required before submission.');
             if (($header['preparationSchema'] ?? 1) >= 2) {
                 abort_if(empty($header['iqaNumber']) || empty($header['auditType']), 422,
                     'IQA number and audit type are required before submission.');
@@ -318,6 +406,8 @@ class AuditPlanWorkflow
         $plan = ['status' => $newStatus, 'version' => $version + 1, 'workflowSchema' => $schema, 'header' => $header, 'history' => $history,
             'preparedBy' => $old['preparedBy'] ?? MongoId::parse((string) $actor->getKey()), 'updatedAt' => $at,
             'documentVersion' => $archive->versionNumber ?: 1, 'documentChecksum' => $archive->checksum,
+            'attachmentRequired' => (bool) ($archive->auditPlanInline || ($old['attachmentRequired'] ?? false)),
+            'certificationProcedure' => 'unconfirmed',
             'approvedBy' => $action === 'approve' ? MongoId::parse((string) $actor->getKey()) : null, 'approvedAt' => $action === 'approve' ? $at : null];
         $authorization = ['status' => $action === 'approve' ? 'authorized' : $newStatus];
         if ($action === 'approve') {
@@ -327,7 +417,12 @@ class AuditPlanWorkflow
         $write = ArchiveDocument::where('_id', $archive->getKey())->where('revisionKind', '!=', QmsDocumentIdentity::REVISION_OFFICIAL);
         if ($version === 0) { $write->whereNull('auditPlan.version'); }
         else { $write->where('auditPlan.version', $version)->where('auditPlan.status', $status); }
-        abort_unless($write->update(['auditPlan' => $plan, 'assignmentAuthorization' => $authorization, 'auditPlanClassification' => $classification]) === 1,
+        $changes = ['auditPlan' => $plan, 'assignmentAuthorization' => $authorization, 'auditPlanClassification' => $classification];
+        if ($archive->auditPlanInline && $action === 'save') {
+            $owner = \App\Models\Department::find(MongoId::parse($header['unitIds'][0]));
+            $changes += ['title' => ($header['iqaNumber'] ?? null) ?: 'Audit plan draft', 'departmentId' => $owner->getKey(), 'collegeId' => $owner->collegeId];
+        }
+        abort_unless($write->update($changes) === 1,
             409, 'The plan changed. Reload before saving.');
         app(AuditLogService::class)->record($request, 'Audit plan '.$action, 'archive_document', $archive->getKey());
         return $archive->fresh();

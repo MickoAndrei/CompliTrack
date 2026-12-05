@@ -59,6 +59,19 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
             await send('Emulation.setDeviceMetricsOverride', {width,height:640,deviceScaleFactor:1,mobile:width<600});
             await send('Page.navigate',{url:pathToFileURL(path.join(directory,'logs.html')).href});
             await waitFor('!!document.querySelector("input[type=search]") && !!document.querySelector("[data-log-id]")');
+            if (width >= 641) {
+                await evaluate(`(()=>{const body=document.querySelector('.attention-log-table tbody');for(let i=0;i<20;i++){const row=body.querySelector('tr').cloneNode(true);row.dataset.stickyProbe='';body.append(row)}document.querySelector('#main-content').scrollTop=400})()`);
+                await waitFor(`(()=>{const main=document.querySelector('#main-content').getBoundingClientRect();const controls=document.querySelector('.activity-sticky-controls').getBoundingClientRect();return Math.abs(controls.top-main.top)<=2})()`);
+                const gaps=await evaluate(`(()=>{const bottom=document.querySelector('.activity-sticky-controls').getBoundingClientRect().bottom;return [...document.querySelectorAll('.attention-log-table thead th')].map(th=>Math.abs(th.getBoundingClientRect().top-bottom))})()`);
+                assert.ok(gaps.every(gap=>gap<=2),'Log headings stay below the controls: '+JSON.stringify(gaps));
+                await evaluate(`document.querySelectorAll('[data-sticky-probe]').forEach(row=>row.remove());document.querySelector('#main-content').scrollTop=0`);
+            }
+            const tableTop = await evaluate('document.querySelector(".attention-table-wrap").getBoundingClientRect().top');
+            await evaluate('document.querySelector(".ct-filter-popover > summary").click()');
+            await waitFor('document.querySelector(".ct-filter-popover").open');
+            assert.equal(await evaluate('!!document.querySelector(".ct-filter-popover .attention-history fieldset")'),true,'History range is inside the filter panel');
+            assert.equal(await evaluate('document.querySelector("[data-log-export]").parentElement.classList.contains("ct-filter-toolbar")'),true,'Export remains next to the filters');
+            assert.equal(await evaluate('document.querySelector(".attention-table-wrap").getBoundingClientRect().top'),tableTop,'Opening filters does not move the table');
             await evaluate('const input=document.querySelector("input[type=search]");input.value="Signed";input.dispatchEvent(new Event("input",{bubbles:true}));const sort=document.querySelector("select[x-model=sortBy]");sort.value="userName:asc";sort.dispatchEvent(new Event("change",{bubbles:true}))');
             await waitFor('!Alpine.$data(document.querySelector("section[x-data]")).loading');
             await evaluate('(()=>{const app=Alpine.$data(document.querySelector("section[x-data]"));app.draftStartDate="2026-11-01";app.draftEndDate="2026-11-10"})()');
@@ -76,6 +89,8 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
             assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'),true,'Logs toolbar fits viewport');
             assert.equal(await evaluate('Alpine.$data(document.querySelector("section[x-data]")).perPage'),10,'Logs default to ten items at every viewport size');
             assert.equal(await evaluate('document.querySelectorAll("[data-log-id]").length'),10,'Ten logs are visible on the first page');
+            await evaluate('if (!document.querySelector(".ct-filter-popover").open) document.querySelector(".ct-filter-popover > summary").click()');
+            await waitFor('document.querySelector(".ct-filter-popover").open');
             await evaluate('document.querySelector(".attention-history fieldset button:last-of-type").click()');
             await waitFor('!Alpine.$data(document.querySelector("section[x-data]")).startDate');
             console.log('PASS '+width+'px: export button, busy state, matching search/sort, all pages, CSV download, responsive toolbar');

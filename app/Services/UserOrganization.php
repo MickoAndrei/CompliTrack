@@ -21,13 +21,13 @@ class UserOrganization
         }
         if (app(OrganizationScope::class)->units()->whereIn('_id', $units)
             ->where('unitType', '!=', 'legacy_unclassified')->count() !== count($units)) {
-            $fail('archiveUnitIds', 'Select active, verified departments or offices.');
+            $fail('archiveUnitIds', 'Select active registered departments or offices.');
         }
         if (app(OrganizationScope::class)->colleges()->whereIn('_id', $colleges)->count() !== count($colleges)) {
             $fail('archiveCollegeIds', 'Select an enabled college or administrative office.');
         }
-        if ($responsibility === 'cluster_administrator' && !array_key_exists($cluster ?? '', config('qms.clusters'))) {
-            $fail('archiveCluster', 'Select a configured cluster.');
+        if ($responsibility === 'cluster_administrator' && !app(IqaClusterRegistry::class)->cluster($cluster)?->isActive) {
+            $fail('archiveCluster', 'Select an active registered cluster.');
         }
         if ($responsibility !== 'cluster_administrator' && $cluster !== null) {
             $fail('archiveCluster', 'A cluster can only be assigned to a Cluster Administrator.');
@@ -42,7 +42,7 @@ class UserOrganization
         if (in_array($responsibility, ['department_head'], true)) {
             $unit = count($units) === 1 ? app(OrganizationScope::class)->units()->whereIn('_id', $units)->first() : null;
             if (!$unit) {
-                $fail('archiveUnitIds', 'Select one active, verified organizational unit for this position.');
+                $fail('archiveUnitIds', 'Select one active registered organizational unit for this position.');
             }
         }
         if ($responsibility === null && ($units !== [] || $colleges !== [])) {

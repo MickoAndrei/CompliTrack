@@ -1,6 +1,13 @@
 import { portalDate } from './portal-date.js';
 const endpoint = '/api/v1/users';
 const message = (error, fallback) => error.response?.data?.message || fallback;
+const creationRequestId = () => {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 15) | 64; bytes[8] = (bytes[8] & 63) | 128;
+    const hex = [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+};
 
 // Extends the existing resourcePage component; all account writes use the existing Users API.
 export function enhancedUserManagement(config) {
@@ -17,9 +24,10 @@ export function enhancedUserManagement(config) {
         emailCheckText: '', emailCheckVersion: 0, emailCheckTimer: null,
         scopeSearch: '', scopeTerm: '', scopeOpen: false, scopeIndex: 0, scopesChanged: false,
         formError: '', fieldErrors: {}, originalUser: null, menuTarget: null, menuTrigger: null, actionTarget: null, action: '', actionError: '',
+        creationRequestKey: null, creationRequestPayload: null, creationOutcomeUnknown: false,
         scopeResults() {
             const term = this.scopeTerm.trim().toLocaleLowerCase();
-            return this.options.departments.filter(unit => unit.active && unit.verified && unit.auditEligible && !this.userForm.administrativeScopes.some(scope => scope.level === 'unit' && scope.organizationId === unit._id) && (!term || `${unit.name} ${unit.code || ''}`.toLocaleLowerCase().includes(term))).slice(0, 20);
+            return this.options.departments.filter(unit => unit.active && (!this.options.governanceEnforced || unit.verified) && unit.auditEligible && !this.userForm.administrativeScopes.some(scope => scope.level === 'unit' && scope.organizationId === unit._id) && (!term || `${unit.name} ${unit.code || ''}`.toLocaleLowerCase().includes(term))).slice(0, 20);
         },
         addScope(unit) {
             if (!unit || this.userForm.administrativeScopes.some(scope => scope.level === 'unit' && scope.organizationId === unit._id)) return;
@@ -42,7 +50,7 @@ export function enhancedUserManagement(config) {
         assignmentNames(row) { return row.clusterName || [...(row.organizationalColleges || []), ...(row.organizationalUnits || [])].join(', ') || row.departmentName || 'Not assigned'; },
         availableUnits() {
             const head = Number(this.userForm.roleId) !== 2 && ['department_head'].includes(this.userForm.archiveResponsibility);
-            return this.options.departments.filter(unit => (head ? unit.authorizedCet : unit.active && unit.verified && unit.unitType !== 'legacy_unclassified')
+            return this.options.departments.filter(unit => (head ? unit.authorizedCet : unit.active && (!this.options.governanceEnforced || unit.verified) && unit.unitType !== 'legacy_unclassified')
                 || unit._id === this.originalUser?.departmentId);
         },
         async load(page = this.page, { refreshOptions = false } = {}) {
@@ -62,8 +70,10 @@ export function enhancedUserManagement(config) {
                 this.summary = data.summary;
                 if (data.options) { this.options = data.options; this.optionsLoadedAt = Date.now(); }
                 if (this.page > this.meta.lastPage) return this.load(this.meta.lastPage);
+                return true;
             } catch (error) {
                 if (number === this.requestNumber && !controller.signal.aborted) this.error = message(error, 'Users could not be loaded. Please retry.');
+                return false;
             } finally {
                 if (number === this.requestNumber) { this.loading = false; this.$nextTick(() => window.renderIcons?.()); }
             }
@@ -123,6 +133,7 @@ export function enhancedUserManagement(config) {
             this.refreshUserOptions();
             this.closeUserMenu(); this.originalUser = row ? structuredClone(Alpine.raw(row)) : null;
             this.formError = ''; this.fieldErrors = {}; this.reviewingUser = false; this.resetOrganizationFilters(); this.orgFiltersInitialized = false; this.auditUnitSelection = ''; this.scopesChanged = false; this.scopeSearch = ''; this.scopeTerm = ''; this.scopeOpen = false;
+            this.creationRequestKey = null; this.creationRequestPayload = null; this.creationOutcomeUnknown = false;
             clearTimeout(this.emailCheckTimer); this.emailCheckVersion++; this.emailCheckText = '';
             this.userForm = { _id: row?._id || null, fullName: row?.fullName || '', email: row?.email || '', roleId: Number(row?.roleId ?? 3),
                 departmentId: row?.departmentId || '', isActive: row?.isActive ?? true,
@@ -147,13 +158,16 @@ export function enhancedUserManagement(config) {
                 }
             }, 350);
         },
-        reviewUser() { this.formError = ''; this.reviewingUser = true; this.$nextTick(() => this.$refs.userReview?.focus()); },
+        reviewUser() { if (this.creationOutcomeUnknown) return this.saveUser(); this.formError = ''; this.reviewingUser = true; this.$nextTick(() => this.$refs.userReview?.focus()); },
         async saveUser() {
             if (this.saving) return;
             this.saving = true; this.formError = ''; this.fieldErrors = {};
             try {
+                let response, userId;
+                try {
                 const { _id, ...payload } = structuredClone(Alpine.raw(this.userForm));
-                delete payload.isActive; delete payload.designationReference; delete payload.issuingAuthority;
+                userId = _id;
+                delete payload.isActive; delete payload.designationReference; delete payload.issuingAuthority; delete payload.assignedDepartmentIds;
                 payload.departmentId ||= null; payload.archiveResponsibility ||= null; payload.archiveCluster ||= null;
                 payload.designationEffectiveDate ||= null; payload.designationExpirationDate ||= null;
                 if (Number(payload.roleId) !== 1 || (this.originalUser && !this.scopesChanged)) delete payload.administrativeScopes;
@@ -165,14 +179,26 @@ export function enhancedUserManagement(config) {
                         if (JSON.stringify(payload[key]) === JSON.stringify(original)) delete payload[key];
                     }
                 }
-                const response = _id ? await axios.patch(`${endpoint}/${encodeURIComponent(_id)}`, payload)
-                    : await axios.post(endpoint, payload);
+                if (_id) response = await axios.patch(`${endpoint}/${encodeURIComponent(_id)}`, payload);
+                else {
+                    this.creationRequestKey ||= creationRequestId();
+                    if (!this.creationOutcomeUnknown) this.creationRequestPayload = payload;
+                    response = await axios.post(endpoint, this.creationRequestPayload, { headers: { 'Idempotency-Key': this.creationRequestKey } });
+                }
+                } catch (error) {
+                    const definiteFailure = ['INVITATION_DELIVERY_FAILED', 'USER_CREATION_FAILED'].includes(error.response?.data?.code);
+                    this.creationOutcomeUnknown = !userId && (this.creationOutcomeUnknown || !error.response || (error.response.status >= 500 && !definiteFailure));
+                    this.reviewingUser = false;
+                    this.formError = this.creationOutcomeUnknown ? 'Account creation could not be confirmed. Choose Check creation result to retry the same request before starting another account.' : message(error, 'The user could not be saved.');
+                    this.fieldErrors = error.response?.data?.errors || {};
+                    this.$nextTick(() => this.$refs.userEditor.querySelector('[role="alert"]')?.focus());
+                    return;
+                }
+                this.creationOutcomeUnknown = false;
                 this.$refs.userEditor.close();
-                this.showSuccessPopup(_id ? 'User updated.' : response.data.message, response.data.setupEmailSent === false ? 'error' : 'success');
-                await this.load(_id ? this.page : 1, { refreshOptions: true });
-            } catch (error) {
-                this.reviewingUser = false; this.formError = message(error, 'The user could not be saved.'); this.fieldErrors = error.response?.data?.errors || {};
-                this.$nextTick(() => this.$refs.userEditor.querySelector('[role="alert"]')?.focus());
+                this.showSuccessPopup(userId ? 'User updated.' : response.data.message, 'success');
+                try { if (await this.load(userId ? this.page : 1, { refreshOptions: true }) === false) this.error = 'The user was saved, but the list could not be refreshed. Please reload the page.'; }
+                catch (error) { this.error = 'The user was saved, but the list could not be refreshed. Please reload the page.'; }
             } finally { this.saving = false; }
         },
         toggleUserMenu(row, trigger) {
@@ -193,9 +219,35 @@ export function enhancedUserManagement(config) {
                 items[next]?.focus();
             }
         },
+        designationForm:null, designationSaving:false, designationError:'', designationNotice:'',
+        designationUnitOptions() { return (this.options.departments || []).filter(u=>u.active && u.verified).map(u=>({id:u._id,name:u.name,detail:u.code})); },
+        designationClusterOptions() { return this.options.clusters || []; },
+        designationIssuerOptions() {
+            return [...(this.options.university?.key ? [{id:'university:'+this.options.university.key,name:this.options.university.name}] : []),
+                ...(this.options.campuses || []).map(c=>({id:'campus:'+c._id,name:c.name})),
+                ...(this.options.colleges || []).map(c=>({id:'college:'+c._id,name:c.name})),
+                ...(this.options.departments || []).filter(u=>u.active && ['office','college_office','system_office'].includes(u.unitType)).map(u=>({id:'unit:'+u._id,name:u.name}))];
+        },
+        openDesignation() { this.designationForm={clusterId:'',unitIds:[],crossClusterIds:[],crossClusterReference:'',issuer:'',referenceNumber:'',title:'',documentId:'',revisionId:'',effectiveDate:'',expirationDate:''};this.designationError='';this.designationNotice=''; },
+        async recordDesignation() {
+            if(this.designationSaving || !this.details || !this.designationForm) return;
+            this.designationSaving=true;this.designationError='';this.designationNotice='';
+            const personId=this.details._id || this.details.id, form=JSON.parse(JSON.stringify(this.designationForm)), [issuerLevel,issuerId]=form.issuer.split(':');
+            const payload={...form,personId,responsibility:Number(this.details.roleId)===1?'atl':'auditor',issuerLevel,issuerId,
+                authorizedScopes:form.unitIds.map(id=>({level:'unit',organizationId:id})),expirationDate:form.expirationDate || null};
+            delete payload.unitIds;delete payload.issuer;
+            try {
+                try { await axios.post('/api/v1/designation-references',payload); }
+                catch(error) { this.designationError=message(error,'Designation metadata could not be recorded.');return; }
+                this.designationForm=null;this.designationNotice='Designation metadata recorded as unverified. No authority or assignment was granted.';
+                this.showSuccessPopup(this.designationNotice);
+                try { const {data}=await axios.get(`${endpoint}/${encodeURIComponent(personId)}`); if(this.details && (this.details._id || this.details.id)===personId) this.details=data.data; }
+                catch(error) { this.designationNotice='Designation metadata was recorded, but account details could not be refreshed. Reopen the details to review it.'; }
+            } finally { this.designationSaving=false; }
+        },
         async viewUser(row) {
             this.closeUserMenu(); const number = ++this.detailRequest;
-            this.details = null; this.detailError = ''; this.detailLoading = true;
+            this.details = null; this.detailError = ''; this.detailLoading = true; this.designationForm=null;this.designationError='';this.designationNotice='';
             this.$refs.userDetails.showModal();
             try { const { data } = await axios.get(`${endpoint}/${encodeURIComponent(row._id)}`); if (number === this.detailRequest) this.details = data.data; }
             catch (error) { if (number === this.detailRequest) this.detailError = message(error, 'User details could not be loaded.'); }

@@ -19,15 +19,7 @@ use Throwable;
 
 class ArchiveController extends Controller
 {
-    private const MIME_TYPES = [
-        'pdf' => 'application/pdf',
-        'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        'pptx' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-        'png' => 'image/png',
-        'jpg' => 'image/jpeg',
-        'jpeg' => 'image/jpeg',
-    ];
+    private const MIME_TYPES = \App\Services\ArchiveFileStorage::MIME_TYPES;
 
     public function __construct(
         private readonly RoleScopeService $scopes,
@@ -297,6 +289,7 @@ class ArchiveController extends Controller
     public function version(Request $request, string $id)
     {
         $previous = $this->findInScope($request, $id);
+        abort_if($previous->planSupportingFor || $previous->auditPlanInline, 403, 'Use the editable audit plan attachment workflow.');
         abort_unless(app(\App\Services\QmsArchiveAccess::class)->canManage($request->user(), $previous)
             || app(\App\Services\DocumentEditorAccess::class)->canEdit($request->user(), $previous), 403);
         return $this->storeQms($request, $previous);
@@ -476,47 +469,19 @@ class ArchiveController extends Controller
         return $plaintext;
     }
 
-    private function writeEncryptedFile(string $relativePath, string $contents): bool
+    private function writeEncryptedFile(string $path, string $contents): bool
     {
-        $path = $this->encryptedFilePath($relativePath);
-        $directory = dirname($path);
-        if (! is_dir($directory) && ! mkdir($directory, 0775, true) && ! is_dir($directory)) {
-            return false;
-        }
-
-        return file_put_contents($path, $contents, LOCK_EX) !== false;
+        return app(\App\Services\ArchiveFileStorage::class)->writeEncryptedFile($path, $contents);
     }
 
-    private function readEncryptedFile(string $relativePath): ?string
+    private function readEncryptedFile(string $path): ?string
     {
-        $path = $this->encryptedFilePath($relativePath);
-        if (! is_file($path)) {
-            return null;
-        }
-
-        $contents = file_get_contents($path);
-
-        return $contents === false ? null : $contents;
+        return app(\App\Services\ArchiveFileStorage::class)->readEncryptedFile($path);
     }
 
-    private function deleteEncryptedFile(string $relativePath): void
+    private function deleteEncryptedFile(string $path): void
     {
-        $path = $this->encryptedFilePath($relativePath);
-        if (is_file($path)) {
-            unlink($path);
-        }
-    }
-
-    private function encryptedFilePath(string $relativePath): string
-    {
-        abort_unless(
-            preg_match('/^archives\\/[A-Za-z0-9._-]+\\.enc$/', $relativePath) === 1,
-            500,
-            'The encrypted archive path is invalid.',
-        );
-
-        return rtrim(config('filesystems.disks.local.root'), DIRECTORY_SEPARATOR)
-            .DIRECTORY_SEPARATOR.str_replace('/', DIRECTORY_SEPARATOR, $relativePath);
+        app(\App\Services\ArchiveFileStorage::class)->deleteEncryptedFile($path);
     }
 
     private function serialize(ArchiveDocument $archive): array
@@ -533,27 +498,6 @@ class ArchiveController extends Controller
 
     private function matchesFileSignature(string $extension, string $contents): bool
     {
-        return match ($extension) {
-            'pdf' => str_starts_with($contents, '%PDF-'),
-            'png' => str_starts_with($contents, "\x89PNG\r\n\x1a\n"),
-            'jpg', 'jpeg' => str_starts_with($contents, "\xff\xd8\xff"),
-            // DOCX is a ZIP package; verify its ZIP signature without requiring fileinfo.
-            'docx', 'xlsx', 'pptx' => $this->isOfficePackage($contents, $extension),
-            default => false,
-        };
-    }
-
-    private function isOfficePackage(string $contents, string $extension): bool
-    {
-        if (!class_exists(\ZipArchive::class)) { return false; }
-        $path = tempnam(sys_get_temp_dir(), 'ct-docx-');
-        try {
-            file_put_contents($path, $contents);
-            $zip = new \ZipArchive();
-            if ($zip->open($path) !== true) { return false; }
-            $entry = ['docx' => 'word/document.xml', 'xlsx' => 'xl/workbook.xml', 'pptx' => 'ppt/presentation.xml'][$extension];
-            $valid = $zip->locateName('[Content_Types].xml') !== false && $zip->locateName($entry) !== false;
-            $zip->close(); return $valid;
-        } finally { if (is_file($path)) { unlink($path); } }
+        return app(\App\Services\ArchiveFileStorage::class)->matchesFileSignature($extension, $contents);
     }
 }

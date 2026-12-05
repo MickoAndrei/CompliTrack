@@ -18,6 +18,7 @@ class AuditLogFields
         'department' => ['Created department', 'Updated department', 'Deactivated department', 'Reactivated department', 'Registered organization', 'Updated organization configuration'],
         'college' => ['Registered organization', 'Updated organization configuration'],
         'campus' => ['Registered organization', 'Updated organization configuration'],
+        'cluster' => ['Registered organization', 'Updated organization configuration'],
         'university' => ['Registered organization', 'Updated organization configuration'],
     ];
 
@@ -48,7 +49,7 @@ class AuditLogFields
         ['entityType', '^authentication$', 'authentication'],
         ['entityType', '^security$', 'security'],
         ['entityType', '^user$', 'accounts'],
-        ['entityType', '^(department|college)$', 'organization'],
+        ['entityType', '^(department|college|campus|cluster)$', 'organization'],
         ['entityType', '^(archive_document|qms_category)$', 'documents'],
         ['entityType', '^(audit|compliance_check)$', 'audits'],
         ['entityType', '^notification$', 'notifications'],

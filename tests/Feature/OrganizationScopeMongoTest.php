@@ -18,7 +18,11 @@ class OrganizationScopeMongoTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['organization.institutionalGovernanceEnabled'=>true]);
         if (getenv('RUN_MONGODB_AUDIT_TESTS') !== '1') { $this->markTestSkipped('Requires isolated MongoDB.'); }
+        if (!str_contains((string) config('database.connections.mongodb.dsn'), '127.0.0.1:27018')) {
+            throw new \RuntimeException('Organization scope tests require the isolated loopback MongoDB on port 27018.');
+        }
         $this->database = 'ct_organization_test_'.bin2hex(random_bytes(6));
         config(['database.connections.mongodb.database' => $this->database]); DB::purge('mongodb');
         $this->assertSame($this->database, DB::connection('mongodb')->getMongoDB()->getDatabaseName());
@@ -138,13 +142,17 @@ class OrganizationScopeMongoTest extends TestCase
         $this->patchJson('/api/v1/documents/organization/'.$owner->getKey(), ['responsibility' => 'faculty_staff', 'unitIds' => [], 'collegeIds' => []])->assertNotFound();
     }
 
-    public function test_explicit_document_grant_is_checked_independently_of_audit_eligibility(): void
+    public function test_legacy_document_grants_cannot_override_unverified_authority_or_hidden_folders(): void
     {
         $reader = $this->user(2, ['assignedDepartmentIds' => []]); $owner = $this->user(3);
         $folder = \App\Models\QmsCategory::create(['collegeId' => $this->colleges[2]->getKey(), 'departmentId' => $this->units[4]->getKey(),
             'name' => 'Synthetic private parent', 'folderPolicy' => 'department', 'classification' => 'restricted', 'userManaged' => true, 'isActive' => true]);
         $document = $this->document(4, $owner, ['categoryId' => $folder->getKey(), 'visibility' => 'restricted', 'accessUserIds' => [$reader->getKey()]]);
-        $this->actingAs($reader)->getJson('/api/v1/documents/'.$document->getKey())->assertOk();
+        $this->actingAs($reader)->getJson('/api/v1/documents/'.$document->getKey())->assertNotFound();
+        $this->get('/api/v1/documents/'.$document->getKey().'/download')->assertNotFound();
+        $this->postJson('/api/v1/documents/'.$document->getKey().'/editor')->assertNotFound();
+        $this->assertFalse(app(DocumentEditorAccess::class)->visible($reader, $document));
+        $this->assertSame([(string) $reader->getKey()], array_map('strval', $document->fresh()->accessUserIds));
         $this->assertFalse(app(QmsRepositoryPolicy::class)->permissions($reader, $folder)['view']);
         $document->update(['accessUserIds' => []]);
         $this->getJson('/api/v1/documents/'.$document->getKey())->assertNotFound();
@@ -224,14 +232,13 @@ class OrganizationScopeMongoTest extends TestCase
         $this->assertSame('manually-reviewed-value', $college->fresh()->universityKey);
     }
 
-    public function test_deactivating_an_audit_target_does_not_disable_an_independent_auditor_account(): void
+    public function test_audit_eligibility_blocks_deactivation_without_disabling_the_auditor(): void
     {
         $auditor = $this->user(2, ['assignedDepartmentIds' => [$this->units[2]->getKey(), $this->units[4]->getKey()]]);
-        $this->actingAs($this->user(0))->deleteJson('/api/v1/departments/'.$this->units[4]->getKey())->assertOk();
+        $this->actingAs($this->user(0))->deleteJson('/api/v1/departments/'.$this->units[4]->getKey())->assertUnprocessable()->assertJsonValidationErrors('isActive');
+        $this->patchJson('/api/v1/organizations/unit/'.$this->units[4]->getKey(), ['isActive' => false])->assertUnprocessable();
         $this->assertTrue($auditor->fresh()->isActive);
-        $this->assertFalse($this->units[4]->fresh()->isActive);
+        $this->assertTrue($this->units[4]->fresh()->isActive);
         $this->assertSame(2, count($auditor->fresh()->assignedDepartmentIds)); // Historical eligibility is preserved.
-        $report = app(AnnualAuditReport::class)->generate($this->user(0), 2026);
-        $this->assertStringContainsString('Synthetic Unit 2-0', json_encode($report));
     }
 }

@@ -28,14 +28,16 @@
     </section>
     <section class="workflow-card" id="auditee-results-card" aria-labelledby="results-title" aria-busy="false">
         <div class="results-section-heading"><h2 id="results-title">Results and Findings</h2><span class="dashboard-badge">{{ $checks->total() }} {{ $checks->total() === 1 ? 'record' : 'records' }}</span></div>
-        <form method="GET" action="/auditee/my-findings" class="results-filters">
-            <label class="results-search"><span class="sr-only">Search audit items</span><input type="search" name="search" maxlength="120" placeholder="Search audit items…" value="{{ request('search') }}"></label>
+        <form method="GET" action="/auditee/my-findings" class="results-filters ct-filter-toolbar">
+            <label class="results-search ct-filter-search"><span class="sr-only">Search audit items</span><input type="search" name="search" maxlength="120" placeholder="Search audit items…" value="{{ request('search') }}"></label>
             <button type="submit" name="result" value="{{ request('result', '') }}" class="sr-only" tabindex="-1">Search results</button>
+            <x-filter-popover>
             <div class="results-filter-pills" aria-label="Filter results">
                 @foreach(['' => 'All', 'non_compliant' => 'Nonconformity', 'compliant' => 'Compliant'] as $value => $label)
                 <button type="submit" name="result" value="{{ $value }}" @class(['results-filter-pill', 'is-active' => request('result', '') === $value]) aria-pressed="{{ request('result', '') === $value ? 'true' : 'false' }}">{{ $label }}</button>
                 @endforeach
             </div>
+            </x-filter-popover>
         </form>
         <div x-page-notice data-results-error hidden role="alert">Results could not be updated. <button type="button" data-results-retry class="workflow-secondary">Retry</button></div>
         <span class="sr-only" data-results-status role="status"></span>

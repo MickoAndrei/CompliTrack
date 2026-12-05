@@ -26,8 +26,7 @@ class QmsFolderAccess
         if ($actor->archiveResponsibility === 'cluster_administrator') {
             $colleges = College::where('isActive', true);
             if ($actor->archiveCluster) {
-                $colleges->where(fn ($q) => $q->where('clusterId', $actor->archiveCluster)
-                    );
+                $colleges->whereIn('_id', $access->ids(app(IqaClusterRegistry::class)->archiveCollegeIds($actor)));
             } else { $colleges->whereIn('_id', $access->ids($actor->archiveCollegeIds ?? [])); }
             return $query->whereIn('collegeId', $access->ids($colleges->get(['_id'])->map(fn ($college) => $college->getKey())->all()));
         }

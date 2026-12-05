@@ -8,7 +8,7 @@ use App\Support\MongoId;
 /** Registry IDs are the authorization boundary; display names never grant access. */
 class OrganizationScope
 {
-    public function normalizeAdministrativeScopes(array $scopes): array
+    public function normalizeAdministrativeScopes(array $scopes, bool $designationMetadata = false): array
     {
         \Illuminate\Support\Facades\Validator::make(['administrativeScopes' => $scopes], [
             'administrativeScopes' => 'array|max:100',
@@ -23,9 +23,9 @@ class OrganizationScope
             if ($class) {
                 $organization = $class::where('isActive', true)->find(MongoId::parse($id));
                 abort_unless($organization, 422, 'Select an active registered organization.');
-                if ($level === 'unit' && !$this->units()->where('_id', $organization->getKey())->exists()) {
+                if (!$designationMetadata && $level === 'unit' && !$this->units()->where('_id', $organization->getKey())->exists()) {
                     throw \Illuminate\Validation\ValidationException::withMessages([
-                        'administrativeScopes' => 'Select an active, verified unit with an eligible active parent organization.',
+                        'administrativeScopes' => 'Select an active unit with a valid active parent organization.',
                     ]);
                 }
                 $id = (string) $organization->getKey();
@@ -44,8 +44,10 @@ class OrganizationScope
     public function colleges()
     {
         $campusIds = $this->values(Campus::where('isActive', true)->where(fn ($q) => $q->whereNull('universityKey')->orWhere('universityKey', config('organization.universityKey')))->get(['_id'])->modelKeys());
-        return College::where('isActive', true)->where(fn ($q) => $q->whereNull('universityKey')->orWhere('universityKey', config('organization.universityKey')))
-            ->where(fn ($q) => $q->whereNull('campusId')->orWhereIn('campusId', $campusIds))->where(function ($q) {
+        $query = College::where('isActive', true)->where(fn ($q) => $q->whereNull('universityKey')->orWhere('universityKey', config('organization.universityKey')))
+            ->where(fn ($q) => $q->whereNull('campusId')->orWhereIn('campusId', $campusIds));
+        if (!config('organization.institutionalGovernanceEnabled')) { return $query; }
+        return $query->where(function ($q) {
             $q->where('pilotEnabled', true);
             // Resolve one pre-registry pilot, failing closed on ambiguous ownership.
             $legacy = College::where('collegeCode', config('organization.pilotCollegeCode'))
@@ -56,16 +58,37 @@ class OrganizationScope
 
     public function units(bool $includeInactive = false)
     {
-        $collegeIds = $this->values($this->colleges()->get(['_id'])->modelKeys());
+        $colleges = $this->colleges()->get(['_id', 'campusId']);
+        $collegeIds = $this->values($colleges->modelKeys());
         $campusIds = $this->values(Campus::where('isActive', true)
             ->where(fn ($q) => $q->whereNull('universityKey')->orWhere('universityKey', config('organization.universityKey')))
             ->get(['_id'])->modelKeys());
-        $query = Department::where('ownershipVerified', true)
-            ->where('unitType', '!=', 'legacy_unclassified')
-            ->where(fn ($q) => $q->whereIn('collegeId', $collegeIds)->orWhere(function ($q) use ($campusIds) {
+        $query = Department::where('unitType', '!=', 'legacy_unclassified')
+            ->where(fn ($q) => $q->whereNull('universityKey')->orWhere('universityKey', config('organization.universityKey')))
+            ->where(function ($q) use ($collegeIds, $campusIds, $colleges) {
+                if (config('organization.institutionalGovernanceEnabled')) { $q->whereIn('collegeId', $collegeIds); }
+                else {
+                    // Deferring verification must not admit contradictory campus ownership.
+                    $q->where(function ($parents) use ($colleges, $campusIds) {
+                        if ($colleges->isEmpty()) { $parents->whereRaw(['_id' => null]); }
+                        foreach ($colleges->groupBy(fn ($college) => (string) $college->campusId) as $campusId => $group) {
+                            $parents->orWhere(function ($parent) use ($group, $campusId, $campusIds) {
+                                $parent->whereIn('collegeId', $this->values($group->modelKeys()))
+                                    ->where(fn ($campus) => $campus->whereNull('campusId')->orWhereIn('campusId', $campusId ? $this->values([$campusId]) : $campusIds));
+                            });
+                        }
+                    });
+                }
+                $q->orWhere(function ($q) use ($campusIds) {
                 $q->whereNull('collegeId')->where('unitType', 'office')->whereIn('campusId', $campusIds)
                     ->where(fn ($q) => $q->whereNull('universityKey')->orWhere('universityKey', config('organization.universityKey')));
-            }));
+                });
+                if (!config('organization.institutionalGovernanceEnabled')) {
+                    $q->orWhere(fn ($q) => $q->whereNull('collegeId')->whereNull('campusId')
+                        ->where('unitType', 'system_office')->where('universityKey', config('organization.universityKey')));
+                }
+            });
+        if (config('organization.institutionalGovernanceEnabled')) { $query->where('ownershipVerified', true); }
         return $includeInactive ? $query : $query->where('isActive', true);
     }
 
@@ -73,21 +96,26 @@ class OrganizationScope
     {
         if (!$actor->isActive || !in_array((int) $actor->roleId, [0, 1], true)) { return []; }
         $scopes = $actor->administrativeScopes;
-        if ((int) $actor->roleId === 1 && ($scopes === []
-            || ($scopes === null && !$actor->departmentId && ($actor->archiveCollegeIds ?? []) === []))) { return []; }
         $units = $this->units($includeInactive)->get();
         if ((int) $actor->roleId === 0) { return $units->modelKeys(); }
+        $registry = app(IqaClusterRegistry::class);
+        $today = now(config('system.timezone', 'Asia/Manila'))->toDateString();
+        $clusterIds = $actor->archiveResponsibility === 'cluster_administrator' && $registry->cluster($actor->archiveCluster)?->isActive
+            ? $units->filter(fn ($unit) => $registry->assignedMembership($actor, $registry->context('unit', $unit), $today, $today))->modelKeys()
+            : [];
+        if ((int) $actor->roleId === 1 && ($scopes === []
+            || ($scopes === null && !$actor->departmentId && ($actor->archiveCollegeIds ?? []) === []))) { return $clusterIds; }
         // Existing Admin accounts retain their actual college/home-unit scope.
         // An explicitly empty scope revokes that compatibility behavior.
         if ($scopes === null) {
             $collegeIds = array_map('strval', $actor->archiveCollegeIds ?? []);
             $home = Department::find($actor->departmentId);
             if ($home?->collegeId) { $collegeIds[] = (string) $home->collegeId; }
-            return $units->filter(fn ($u) => in_array((string) $u->collegeId, $collegeIds, true))->modelKeys();
+            return array_values(array_unique(array_merge($clusterIds, $units->filter(fn ($u) => in_array((string) $u->collegeId, $collegeIds, true))->modelKeys()), SORT_REGULAR));
         }
         $colleges = $this->colleges()->get()->keyBy(fn ($c) => (string) $c->getKey());
         $campuses = Campus::where('isActive', true)->get(['_id'])->map(fn ($record) => (string) $record->getKey())->all();
-        return $units->filter(function ($unit) use ($scopes, $colleges, $campuses) {
+        $explicitIds = $units->filter(function ($unit) use ($scopes, $colleges, $campuses) {
             foreach ($scopes as $scope) {
                 $id = (string) ($scope['organizationId'] ?? '');
                 if (($scope['level'] ?? '') === 'university' && $id === config('organization.universityKey')) { return true; }
@@ -98,6 +126,7 @@ class OrganizationScope
             }
             return false;
         })->modelKeys();
+        return array_values(array_unique(array_merge($clusterIds, $explicitIds), SORT_REGULAR));
     }
 
     public function manages(User $actor, mixed $unitId): bool
@@ -121,7 +150,7 @@ class OrganizationScope
         }
         if ($actor->archiveResponsibility === 'cluster_administrator') {
             $colleges = $this->colleges();
-            if ($actor->archiveCluster) { $colleges->where('clusterId', $actor->archiveCluster); }
+            if ($actor->archiveCluster) { $colleges->whereIn('_id', $this->values(app(IqaClusterRegistry::class)->archiveCollegeIds($actor))); }
             else { $colleges->whereIn('_id', $this->values($actor->archiveCollegeIds ?? [])); }
             $ids = $this->units()->whereIn('collegeId', $this->values($colleges->get(['_id'])->modelKeys()))->get(['_id'])->modelKeys();
         }

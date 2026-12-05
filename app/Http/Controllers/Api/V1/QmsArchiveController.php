@@ -27,8 +27,8 @@ class QmsArchiveController extends Controller
         $units = $this->access->organizationalUnits($request->user(), true)->orderBy('departmentName')->get();
         // Assignment eligibility may expose an empty workspace; documents still require their own grants.
         if ((int) $request->user()->roleId === 1) {
-            $sharedUnits = Department::whereIn('_id', $this->access->ids($documents->pluck('departmentId')->all()))
-                ->where('ownershipVerified', true)->where('isActive', true)->get();
+            $sharedUnits = app(\App\Services\OrganizationScope::class)->units()
+                ->whereIn('_id', $this->access->ids($documents->pluck('departmentId')->all()))->get();
             $units = $units->merge($sharedUnits)->unique(fn ($unit) => (string) $unit->getKey())->sortBy('departmentName');
         }
         $collegeIds = $this->access->ids($units->pluck('collegeId')->filter()->unique()->all());
@@ -224,7 +224,7 @@ class QmsArchiveController extends Controller
             ->map(fn ($user) => ['_id' => (string) $user->getKey(), 'name' => $user->fullName, 'email' => $user->email, 'roleId' => $user->roleId,
                 'departmentId' => $user->departmentId ? (string) $user->departmentId : null, 'cluster' => $user->archiveCluster,
                 'responsibility' => $user->archiveResponsibility ?: 'faculty_staff', 'unitIds' => array_map('strval', $user->archiveUnitIds ?? []), 'collegeIds' => array_map('strval', $user->archiveCollegeIds ?? [])]),
-            'responsibilities' => config('qms.responsibilities'), 'clusters' => config('qms.clusters')]);
+            'responsibilities' => config('qms.responsibilities'), 'clusters' => collect(app(\App\Services\IqaClusterRegistry::class)->options())->pluck('name', 'id')->all()]);
     }
 
     public function assign(Request $request, string $id)
@@ -233,15 +233,15 @@ class QmsArchiveController extends Controller
         $user = app(\App\Services\RoleScopeService::class)->users($request->user())->where('_id', MongoId::parse($id))->firstOrFail();
         abort_if((int) $user->roleId === 2 && !in_array($request->input('responsibility'), ['department_head', 'faculty_staff'], true), 422, 'Auditors may retain an independent department chair responsibility.');
         $data = $request->validate(['responsibility' => ['required', Rule::in(config('qms.responsibilities'))],
-            'cluster' => ['nullable', 'string', Rule::in(array_keys(config('qms.clusters')))],
+            'cluster' => ['nullable', 'string', 'max:100'],
             'unitIds' => 'present|array|max:50', 'unitIds.*' => 'string|regex:/^[a-f0-9]{24}$/i|distinct',
             'collegeIds' => 'present|array|max:20', 'collegeIds.*' => 'string|regex:/^[a-f0-9]{24}$/i|distinct']);
-        $assignment = app(\App\Services\UserOrganization::class)->validate((int) $user->roleId, $data['responsibility'], $data['unitIds'], $data['collegeIds'], $data['cluster'] ?? null);
+        $assignment = app(\App\Services\UserOrganization::class)->validate((int) $user->roleId, $data['responsibility'], $data['unitIds'], $data['collegeIds'], $data['cluster'] ?? null, $user->archiveCluster);
         $scope = app(\App\Services\OrganizationScope::class);
         foreach ($data['unitIds'] as $unitId) { abort_unless($scope->manages($request->user(), $unitId), 403); }
         foreach ($data['collegeIds'] as $collegeId) { abort_unless($scope->managesCollege($request->user(), $collegeId), 403); }
         if ($data['responsibility'] === 'cluster_administrator') {
-            foreach ($scope->colleges()->where('clusterId', $data['cluster'])->get() as $college) { abort_unless($scope->managesCollege($request->user(), $college->getKey()), 403); }
+            foreach ($scope->colleges()->whereIn('_id', $scope->values(app(\App\Services\IqaClusterRegistry::class)->archiveCollegeIds($user)))->get() as $college) { abort_unless($scope->managesCollege($request->user(), $college->getKey()), 403); }
         }
         $user->fill($assignment)->save();
         $this->logs->record($request, 'Assigned scoped QMS position', 'user', $user->getKey());

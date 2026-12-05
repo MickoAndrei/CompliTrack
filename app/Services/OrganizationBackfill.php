@@ -56,8 +56,7 @@ class OrganizationBackfill
         };
         $add('colleges', $college, 'pilotEnabled', true);
         $add('colleges', $college, 'universityKey', config('organization.universityKey'));
-        $clusters = array_keys(array_filter(config('qms.clusterCampuses', []), fn ($names) => in_array($college['campusName'] ?? '', $names, true)));
-        if (count($clusters) === 1) { $add('colleges', $college, 'clusterId', $clusters[0]); }
+        // Cluster relationships require registry evidence; never infer them from campus names.
         $campuses = $db->campuses->find(['campusName' => ['$in' => config('organization.pilotCampusAliases')]])->toArray();
         if (count($campuses) === 1) {
             $campus = $campuses[0];

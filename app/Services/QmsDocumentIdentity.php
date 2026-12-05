@@ -33,7 +33,7 @@ class QmsDocumentIdentity
     public function ordinaryMutationAllowed(ArchiveDocument $document): bool
     {
         // Missing, invalid and official states cannot be assumed to be working copies.
-        return $document->revisionKind === self::REVISION_WORKING && $document->revisionState === 'draft';
+        return !$document->planSupportingFor && !$document->auditPlanInline && $document->revisionKind === self::REVISION_WORKING && $document->revisionState === 'draft';
     }
 
     public function workingRevision(?ArchiveDocument $previous): array

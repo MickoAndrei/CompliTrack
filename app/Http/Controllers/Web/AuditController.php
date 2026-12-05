@@ -3,8 +3,8 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
-use App\Models\{Audit, ComplianceCheck, Department, Notification, User};
-use App\Services\{AuditChecklist, AuditDeliberationService, AuditLogService, AuditResultWorkflow, CounterService, RoleScopeService};
+use App\Models\{Audit, ComplianceCheck, User};
+use App\Services\{AuditChecklist, AuditDeliberationService, AuditLogService, AuditResultWorkflow, RoleScopeService};
 use App\Support\MongoId;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -31,12 +31,7 @@ class AuditController extends Controller
             }
             return response()->view($request->ajax() ? 'auditor.partials.assigned-audit-fragment' : 'auditor.audits', $data)->header('Cache-Control', 'private, no-store');
         }
-        $request->validate(['view' => 'nullable|in:reviews', 'status' => 'nullable|in:draft,ready,submitted,returned,accepted',
-            'search' => 'nullable|string|max:160', 'departmentId' => ['nullable', 'string', 'regex:/^[a-f0-9]{24}$/i'],
-            'auditorId' => ['nullable', 'string', 'regex:/^[a-f0-9]{24}$/i'], 'page' => 'nullable|integer|min:1']);
-        $query = $this->query($request);
-        $admin = (int) $request->user()->roleId === 1;
-        if ($admin && $request->query('view') === 'reviews') {
+        if ($request->query('view') === 'reviews') {
             try {
                 return response()->view('admin.audit-reviews', app(\App\Services\AuditReviewQueue::class)->page($request))
                     ->header('Cache-Control', 'private, no-store');
@@ -45,41 +40,7 @@ class AuditController extends Controller
                 return response()->view('admin.audit-reviews', ['loadError' => true], 503);
             }
         }
-        if ($admin) {
-            $ids = fn ($field) => (clone $query)->toBase()->distinct($field)->get()->filter(fn ($id) => preg_match('/^[a-f0-9]{24}$/i', (string) $id))
-                ->map(fn ($id) => MongoId::parse(strtolower((string) $id)))->unique(fn ($id) => (string) $id)->values()->all();
-            $registerDepartments = Department::whereIn('_id', $ids('departmentId'))->orderBy('departmentName')->get();
-            $registerAuditors = User::whereIn('_id', $ids('auditorId'))->orderBy('fullName')->get();
-        }
-        if ($request->filled('status')) { $query->where('status', $request->query('status')); }
-        if ($admin) {
-            foreach (['departmentId', 'auditorId'] as $field) {
-                if ($request->filled($field)) {
-                    $id = strtolower((string) $request->query($field));
-                    $query->whereIn($field, [$id, MongoId::parse($id)]);
-                }
-            }
-            if ($request->filled('search') && trim($request->query('search')) !== '') {
-                $search = '/'.preg_quote(trim($request->query('search')), '/').'/i';
-                $query->where(function ($query) use ($search) {
-                    $query->where('auditCode', 'regex', $search)->orWhere('title', 'regex', $search)
-                        ->orWhere('departmentName', 'regex', $search)->orWhere('planTitle', 'regex', $search);
-                });
-            }
-        }
-        $audits = $query->orderBy('createdAt', 'desc')->orderBy('_id', 'desc')->paginate(min(max($request->integer('perPage', 10), 1), 100))->withQueryString();
-        if (!$admin) { return view('auditor.audits', compact('audits')); }
-        $assignment = app(\App\Services\AuditAssignment::class);
-        $plans = $assignment->plans($request->user());
-        $authorizedUnitIds = $plans->flatMap(fn ($plan) => $plan->assignmentAuthorization['unitIds'] ?? [])->map('strval')->all();
-        $units = $assignment->units()->filter(fn ($unit) => in_array((string) $unit->getKey(), $authorizedUnitIds, true));
-        // Eligibility for an approved plan may cross an auditor's employment college.
-        $auditors = User::where('roleId', 2)->where('isActive', true)
-            ->whereIn('assignedDepartmentIds', app(\App\Services\OrganizationScope::class)->values($authorizedUnitIds))->orderBy('fullName')->get();
-        $people = $auditors->keyBy(fn ($u) => (string) $u->getKey());
-        $counts = [];
-        foreach (['draft', 'ready'] as $state) { $counts[$state] = $this->query($request)->where('status', $state)->count(); }
-        return view('admin.audit-assignments', compact('audits', 'plans', 'units', 'auditors', 'people', 'counts', 'assignment', 'registerDepartments', 'registerAuditors'));
+        return redirect('/audit-plans'.($request->filled('_tab') ? '?'.http_build_query($request->only('_tab')) : ''));
     }
 
     public function metrics(Request $request)
@@ -160,66 +121,21 @@ class AuditController extends Controller
             'dashboardAssignments' => $cards->take(5)->map(fn ($card) => array_intersect_key($card, array_flip(['id', 'code', 'title', 'department', 'status', 'progress', 'url'])))->values()]);
     }
 
-    public function store(Request $request, CounterService $counter)
-    {
-        abort_unless((int) $request->user()->roleId === 1 && $request->user()->isActive, 403);
-        $data = app(\App\Services\AuditAssignment::class)->validate($request);
-        // One audit record owns its assignment. Prevent an accidental form resubmission
-        // without preventing distinct audits for the same department or auditor.
-        $assignmentKey = hash('sha256', json_encode([$data['title'], $data['scope'], $data['criteria'], $data['schedule'],
-            $data['departmentId'], $data['auditorId'], (string) $request->user()->getKey()]));
-        if (Audit::where('assignmentKey', $assignmentKey)->exists()) {
-            throw ValidationException::withMessages(['title' => 'This exact audit assignment already exists. Open the existing audit.']);
-        }
-        try {
-        $audit = Audit::create($data + ['auditCode' => $counter->next('IQA', yearly: true),
-            'reviewerId' => $request->user()->getKey(),
-            'assignmentKey' => $assignmentKey,
-            'status' => 'draft', 'version' => 1, 'items' => [], 'interviews' => [], 'history' => [['action' => 'assigned', 'actor' => (string) $request->user()->getKey(), 'at' => now()->utc()->toIso8601String()]]]);
-        } catch (\Throwable $exception) {
-            if ((int) $exception->getCode() === 11000) {
-                throw ValidationException::withMessages(['title' => 'This audit assignment already exists. Refresh the assignment list.']);
-            }
-            throw $exception;
-        }
-        $this->logs->record($request, 'Assigned audit', 'audit', $audit->getKey());
-        app(\App\Services\NotificationDispatchService::class)->persist($audit->auditorId,
-            'audit:'.$audit->getKey().':assigned', 'audit_assigned', 'Audit assigned',
-            $audit->auditCode.' has been assigned to you. Open My Assigned Audits.', $request->user()->getKey());
-        return redirect('/audits')->with('status', 'Audit assigned.');
-    }
-
-    public function amend(Request $request, string $id)
-    {
-        abort_unless((int) $request->user()->roleId === 1 && $request->user()->isActive, 403);
-        $audit = $this->query($request)->where('_id', MongoId::parse($id))->firstOrFail();
-        $request->validate(['version' => 'required|integer', 'changeReason' => 'required|string|max:2000']);
-        abort_unless((int) $audit->version === (int) $request->input('version'), 409);
-        abort_unless(in_array($audit->status, ['draft', 'ready'], true)
-            && !collect($audit->history ?? [])->contains('action', 'submit'), 403, 'Submitted audits retain their assignment.');
-        $data = app(\App\Services\AuditAssignment::class)->validate($request);
-        abort_unless((string) $audit->planId === $data['planId'] && (string) $audit->departmentId === $data['departmentId'], 422, 'Plan and unit must be retained.');
-        $previous = $audit->only(['planId', 'auditorId', 'departmentId', 'title', 'schedule', 'scope', 'criteria', 'independenceNotes', 'planAuthorizationSnapshot']);
-        $history = $audit->history ?? [];
-        $history[] = ['action' => 'assignment_changed', 'actor' => (string) $request->user()->getKey(),
-            'at' => now()->utc()->toIso8601String(), 'notes' => $request->input('changeReason'), 'previousAssignment' => $previous];
-        // Retain original creation retry protection when an assignment changes.
-        foreach (['planId', 'auditorId', 'departmentId'] as $field) { $data[$field] = MongoId::parse($data[$field]); }
-        $updated = $this->query($request)->where('_id', $audit->getKey())->where('version', (int) $audit->version)
-            ->where('status', $audit->status)->update($data + ['history' => $history, 'version' => (int) $audit->version + 1]);
-        abort_unless($updated === 1, 409, 'This audit changed. Refresh before saving again.');
-        $this->logs->record($request, 'Changed audit assignment', 'audit', $audit->getKey());
-        foreach (array_unique([(string) $audit->auditorId, (string) $data['auditorId']]) as $recipient) {
-            app(\App\Services\NotificationDispatchService::class)->persist($recipient,
-                'audit:'.$audit->getKey().':assignment:'.($audit->version + 1).':'.$recipient,
-                'audit_assignment_changed', 'Audit assignment updated', $audit->auditCode.': '.$request->input('changeReason'), $request->user()->getKey());
-        }
-        return redirect('/audits')->with('status', 'Assignment updated with history.');
-    }
-
     public function show(Request $request, string $id)
     {
         $audit = $this->query($request)->where('_id', MongoId::parse($id))->firstOrFail();
+        if ((int) $request->user()->roleId === 1 && !$request->boolean('review')) {
+            $parameters = ['history' => '1', 'assignment' => (string) $audit->getKey()];
+            if ($audit->planId) {
+                $plan = app(\App\Services\QmsArchiveAccess::class)->documents($request->user())
+                    ->where('_id', $audit->planId)->first();
+                abort_unless($plan && $plan->auditPlan && app(\App\Services\AuditPlanWorkflow::class)->canPrepare($request->user(), $plan), 404);
+                $parameters = ['plan' => (string) $audit->planId, 'tab' => 'assignments', 'assignment' => (string) $audit->getKey()];
+            }
+            if ($request->filled('_tab')) { $parameters['_tab'] = $request->query('_tab'); }
+            return redirect('/audit-plans?'.http_build_query($parameters));
+        }
+
         $auditees = User::whereIn('departmentId', [MongoId::parse((string) $audit->departmentId), (string) $audit->departmentId])->where('roleId', 3)->where('isActive', true)->get();
         $progress = AuditChecklist::progress($audit->items ?? []);
         if ($request->boolean('review')) {

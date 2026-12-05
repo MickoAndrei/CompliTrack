@@ -26,17 +26,19 @@ class UserManagementPresenter
     {
         $auditableIds = app(AuditAssignment::class)->units()->map(fn ($unit) => (string) $unit->getKey())->all();
         return [
+            'governanceEnforced' => (bool) config('organization.institutionalGovernanceEnabled'),
             'departments' => Department::orderBy('departmentName')->get(['departmentName', 'departmentCode', 'collegeName', 'unitType', 'collegeId', 'campusId', 'ownershipVerified', 'isActive'])
                 ->map(fn ($unit) => ['_id' => (string) $unit->getKey(), 'name' => $unit->departmentName, 'code' => $unit->departmentCode,
                     'unitType' => $unit->unitType, 'collegeId' => (string) $unit->collegeId, 'campusId' => (string) $unit->campusId, 'verified' => (bool) $unit->ownershipVerified, 'active' => (bool) $unit->isActive,
                     'auditEligible' => in_array((string) $unit->getKey(), $auditableIds, true),
-                    'authorizedCet' => $unit->unitType === 'academic_department' && $unit->ownershipVerified && $unit->isActive
+                    'authorizedCet' => $unit->unitType === 'academic_department' && (!config('organization.institutionalGovernanceEnabled') || $unit->ownershipVerified) && $unit->isActive
                         && in_array((string) $unit->getKey(), $auditableIds, true)])->values()->all(),
             'campuses' => Campus::where('isActive', true)->orderBy('campusName')->get()->map(fn ($campus) => ['_id' => (string) $campus->getKey(), 'name' => $campus->campusName])->all(),
             'colleges' => app(OrganizationScope::class)->colleges()->get()->map(fn ($college) => [
                 '_id' => (string) $college->getKey(), 'name' => $college->collegeName, 'code' => $college->collegeCode, 'campusId' => (string) $college->campusId])->all(),
+            'university' => ['key'=>config('organization.universityKey'),'name'=>config('organization.universityName')],
             'responsibilities' => config('qms.responsibilities'),
-            'clusters' => collect(config('qms.clusters'))->map(fn ($name, $id) => ['id' => $id, 'name' => $name])->values()->all(),
+            'clusters' => app(IqaClusterRegistry::class)->options(),
         ];
     }
 
@@ -61,13 +63,15 @@ class UserManagementPresenter
             'resolvedUnitCount' => count($administrativeUnits),
             'currentPolicyAllows' => app(AuditPlanPermissions::class)->canPrepare($user, $administrativeUnits),
             'scopeStatus' => app(AuditPlanPermissions::class)->preparationScopeStatus($user, $administrativeUnits),
-            'designationVerification' => 'not implemented',
+            'designationVerification' => config('organization.institutionalGovernanceEnabled') ? 'not implemented' : 'Deferred — Pending Institutional Validation',
             'workingDocument' => 'not checked',
         ];
         $activity = $this->technicalAccountActivityQuery($values)
             ->orderBy('createdAt', 'desc')->limit(20)->get(['action', 'userName', 'createdAt']);
         return [
             'auditPlanPreparation' => $preparation,
+            'iqaDesignations' => \App\Models\DesignationReference::where('personId', (string) $user->getKey())->orderBy('createdAt', 'desc')->limit(100)->get()->map(fn ($r) => $r->toArray() + ['clusterName' => app(IqaClusterRegistry::class)->label($r->clusterId)])->values(),
+            'homeAffiliation' => $user->departmentId ? Department::find($user->departmentId)?->departmentName : null,
             'scope' => [
                 'primaryRole' => ['Super Admin', 'Admin / Audit Team Leader', 'Auditor', 'Auditee'][$role],
                 'rolePermissions' => Role::where('roleId', $role)->first()?->permissions ?? [],

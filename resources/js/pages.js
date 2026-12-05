@@ -940,7 +940,7 @@ document.addEventListener('alpine:init', () => {
                     ],
                     actions: [
                         ['Manage Users', '/super-admin/users', 'users'],
-                        ['Departments', '/super-admin/departments', 'building-2'],
+                        ['Organization Registry', '/super-admin/organizations', 'building-2'],
                         ['Audit Logs', '/super-admin/logs', 'scroll-text'],
                         ['System Settings', '/super-admin/settings', 'settings-2'],
                     ],

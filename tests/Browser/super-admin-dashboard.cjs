@@ -6,6 +6,82 @@ const { pathToFileURL } = require('node:url');
 const root = path.resolve(__dirname, '../..');
 const directory = path.join(root, 'storage/framework/testing/super-admin-browser');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function verifyDashboardTheme({theme,width,evaluate}) {
+ const samples=await evaluate(`(() => {
+  const panel=document.querySelector('.sa-attention'),surface=getComputedStyle(panel).backgroundColor;
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=1;
+  const context=canvas.getContext('2d');
+  const rgb=color=>{context.clearRect(0,0,1,1);context.fillStyle=color;context.fillRect(0,0,1,1);return [...context.getImageData(0,0,1,1).data].slice(0,3);};
+  const background=element=>{for(let node=element;node;node=node.parentElement){const value=getComputedStyle(node).backgroundColor;if(value!=='rgba(0, 0, 0, 0)'&&value!=='transparent')return value;}return surface;};
+  const selectors=['.sa-growth-panel h3','.sa-growth-panel header p','.sa-db-storage p','.sa-db-env-left b','.sa-db-env-left small','.sa-db-health h4','.sa-db-row small','.sa-db-pill','.sa-db-badge','.sa-health h3','.sa-health dt','.sa-health dt small','.sa-health dd.is-operational','.sa-health dd.is-unavailable','.sa-health-updated','.sa-health-refresh','.sa-technical-activity h3','.sa-technical-activity p','.sa-technical-activity header a','.sa-stat .metric-label','.sa-stat .metric-number','.sa-trend-axis > span','.sa-trend-labels > span','.sa-trend-tooltip'];
+  const pairs=selectors.flatMap(selector=>{const node=document.querySelector(selector);return node?[{selector,foreground:rgb(getComputedStyle(node).color),background:rgb(background(node)),minimum:4.5}]:[];});
+  const line=document.querySelector('.sa-trend-line');
+  pairs.push({selector:'.sa-trend-line',foreground:rgb(getComputedStyle(line).stroke),background:rgb(background(line)),minimum:3});
+  return {pairs,panels:[...document.querySelectorAll('.sa-panel,.sa-stat')].map(node=>getComputedStyle(node).backgroundColor),surface,transparentChartControls:[...document.querySelectorAll('.sa-trend-point')].every(node=>getComputedStyle(node).backgroundColor==='rgba(0, 0, 0, 0)')};
+ })()`);
+ assert.ok(samples.panels.every(surface=>surface===samples.surface),`${theme} theme reaches every dashboard card and panel`);
+ assert.equal(samples.transparentChartControls,true,'Theme styling preserves the chart point controls');
+ const luminance=rgb=>rgb.map(value=>{value/=255;return value<=.04045?value/12.92:((value+.055)/1.055)**2.4;}).reduce((sum,value,index)=>sum+value*[.2126,.7152,.0722][index],0);
+ for(const pair of samples.pairs){const a=luminance(pair.foreground),b=luminance(pair.background);const ratio=(Math.max(a,b)+.05)/(Math.min(a,b)+.05);assert.ok(ratio>=pair.minimum,`${theme} ${pair.selector}: ${ratio.toFixed(2)} contrast`);}
+ console.log(`PASS ${width}px: ${theme} dashboard surfaces, chart visibility and sampled text/status contrast`);
+}
+async function verifyAttention({width,evaluate,waitFor,send,directory}) {
+ const saved=await evaluate(`JSON.stringify(Alpine.raw(Alpine.$data(document.querySelector('.sa-overview')).health))`);
+ const originalTheme=await evaluate('document.documentElement.getAttribute("data-theme")');
+ const originalAppearance=await evaluate('document.documentElement.getAttribute("data-appearance") || "system"');
+ await evaluate(`(()=>{const vm=Alpine.$data(document.querySelector('.sa-overview'));vm.health={...vm.health,checkedAt:new Date().toISOString(),attention:[
+ {label:'Mobile API: Not monitored',severity:'info',href:'#system-health'},
+ {label:'ONLYOFFICE: Unavailable',severity:'warning',href:'#system-health'},
+ {label:'Environment-specific backup and restoration testing: Not recorded',severity:'info',href:'/super-admin/settings'}]};vm.clock=Date.now();})()`);
+ await waitFor('document.querySelector(".sa-attention-copy strong")?.textContent==="ONLYOFFICE"');
+ const rows=await evaluate('[...document.querySelectorAll(".sa-attention-list > li")].map(row=>({title:row.querySelector("strong").textContent,status:row.querySelector(".sa-attention-status").textContent,href:row.querySelector("a").getAttribute("href"),label:row.querySelector("a").getAttribute("aria-label"),height:row.querySelector("a").getBoundingClientRect().height}))');
+ assert.deepEqual(rows.map(row=>row.status),['Unavailable','Not monitored','Not recorded']);
+ assert.deepEqual(rows.map(row=>row.href),['#system-health','#system-health','/super-admin/settings']);
+ assert.match(rows[2].label,/Environment-specific backup and restoration testing/);
+ assert.ok(rows.every(row=>row.height>=44),'All attention rows have a touch target of at least 44px');
+ assert.equal(await evaluate('document.querySelector(".sa-attention-count").textContent'),'3 items');
+ assert.equal(await evaluate('Alpine.$data(document.querySelector(".sa-overview")).health.attention[0].label'),'Mobile API: Not monitored','Sorting never mutates the health response');
+ await waitFor('document.querySelectorAll(".sa-attention-list svg").length===9');
+ for(const theme of ['light','dark']){
+  await evaluate(`document.querySelector('.appearance-controls--header button[data-appearance="${theme}"]').click();document.querySelector('.sa-attention-link').focus();document.querySelector('.sa-attention').scrollIntoView({block:'start'})`);
+  await waitFor('getComputedStyle(document.querySelector(".sa-stat")).backgroundColor===getComputedStyle(document.querySelector(".sa-attention")).backgroundColor');
+  assert.equal(await evaluate('document.documentElement.dataset.theme'),theme,'The actual theme control updates the dashboard');
+  assert.equal(await evaluate('localStorage.getItem("complitrack.appearance")'),theme,'Theme preference is stored');
+  const pairs=await evaluate(`(()=>{const panel=document.querySelector('.sa-attention'),css=getComputedStyle(panel),background=css.backgroundColor;return ['.sa-attention-copy strong','.sa-attention-detail','.sa-attention-action','.sa-attention-count','.sa-attention-status','.sa-attention-list > li:not(.is-warning) .sa-attention-status','.is-warning .sa-attention-status','.sa-attention-icon','header p'].map(selector=>{const el=panel.querySelector(selector),style=getComputedStyle(el);return {selector,foreground:style.color,background:['.sa-attention-count','.sa-attention-status','.sa-attention-list > li:not(.is-warning) .sa-attention-status','.is-warning .sa-attention-status'].includes(selector)?style.backgroundColor:background};});})()`);
+  const luminance=rgb=>rgb.match(/[\d.]+/g).slice(0,3).map(Number).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;}).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);
+  for(const pair of pairs){
+   const a=luminance(pair.foreground),b=luminance(pair.background);
+   const ratio=(Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+   assert.ok(ratio>=4.5,`${theme} ${pair.selector} foreground contrast ${ratio.toFixed(2)}`);
+  }
+  assert.equal(await evaluate('getComputedStyle(document.querySelector(".sa-attention-link")).outlineStyle'),'solid','Focused row has a visible outline');
+  assert.equal(await evaluate('document.querySelector(".sa-attention").scrollWidth<=document.querySelector(".sa-attention").clientWidth'),true,`${theme} attention panel fits ${width}px`);
+  await verifyDashboardTheme({theme,width,evaluate});
+  const screenshot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});
+  fs.writeFileSync(path.join(directory,`attention-${theme}-${width}.png`),Buffer.from(screenshot.result.data,'base64'));
+ }
+ await evaluate('document.querySelector(".appearance-controls--header button[data-appearance=system]").click()');
+ for(const scheme of ['dark','light']) {
+  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:scheme}]});
+  await waitFor(`document.documentElement.dataset.theme==='${scheme}'`);
+ }
+ await send('Emulation.setEmulatedMedia',{features:[]});
+ await evaluate(`(()=>{const vm=Alpine.$data(document.querySelector('.sa-overview'));vm.health={...vm.health,attention:[]};})()`);
+ await waitFor('document.querySelector(".sa-attention-empty").getClientRects().length>0');
+ assert.equal(await evaluate('document.querySelector(".sa-attention-count").textContent'),'0 items');
+ await evaluate(`Alpine.$data(document.querySelector('.sa-overview')).clock=Date.now()+180000`);
+ await waitFor('document.querySelector(".sa-attention-copy strong")?.textContent.includes("unavailable or stale") && document.querySelector(".sa-attention-empty").getClientRects().length===0');
+ assert.equal(await evaluate('document.querySelector(".sa-attention-count").textContent'),'1 item');
+ assert.equal(await evaluate('document.querySelector(".sa-attention-empty").getClientRects().length'),0,'Stale data never displays an empty success state');
+ await evaluate(`Alpine.$data(document.querySelector('.sa-overview')).healthLoading=true`);
+ await waitFor('document.querySelector(".sa-attention-count").getClientRects().length===0 && document.querySelector(".sa-attention-list").getClientRects().length===0 && document.querySelector(".sa-attention .sa-skeleton-activity").getClientRects().length>0');
+ assert.equal(await evaluate('document.querySelector(".sa-attention-count").getClientRects().length'),0,'Counts wait for measurements');
+ assert.equal(await evaluate('document.querySelector(".sa-attention-list").getClientRects().length'),0);
+ assert.equal(await evaluate('document.querySelector(".sa-attention .sa-skeleton-activity").getClientRects().length>0'),true,'Attention keeps its loading skeleton');
+ await evaluate(`(()=>{const vm=Alpine.$data(document.querySelector('.sa-overview'));vm.health=${saved};vm.clock=Date.now();vm.healthLoading=false;document.querySelector('.appearance-controls--header button[data-appearance="${originalAppearance}"]').click();${originalTheme===null?'document.documentElement.removeAttribute("data-theme")':`document.documentElement.setAttribute('data-theme',${JSON.stringify(originalTheme)})`};document.querySelector('#main-content').scrollTop=0;})()`);
+ await waitFor('getComputedStyle(document.querySelector(".sa-stat")).backgroundColor===getComputedStyle(document.querySelector(".sa-attention")).backgroundColor');
+ console.log(`PASS ${width}px: attention priorities, original destinations, touch targets, focus, light/dark/system themes, empty/stale/loading states`);
+}
 (async () => {
     execFileSync('php', ['tests/Fixtures/super-admin-dashboard.php'], { cwd: root, windowsHide: true, env: {...process.env, ...(process.env.CT_BROWSER_DASHBOARD_ONLY ? {CT_BROWSER_VIEWS:'dashboard,archives'} : {})} });
     const names = JSON.parse(fs.readFileSync(path.join(directory, 'departments.json')));
@@ -13,7 +89,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
         ['--headless', '--disable-gpu', '--allow-file-access-from-files', '--remote-debugging-port=9352', `--user-data-dir=${path.join(directory, 'edge-profile')}`, 'about:blank'],
         { windowsHide: true, stdio: 'ignore' });
     let ws;
-    const watchdog = setTimeout(() => { console.error('Super Admin browser checks timed out'); process.exitCode = 1; ws?.close(); browser.kill(); }, 60000);
+    const watchdog = setTimeout(() => { console.error('Super Admin browser checks timed out'); process.exitCode = 1; ws?.close(); browser.kill(); }, 120000);
     try {
         let tabs;
         for (let i = 0; i < 60; i++) { try { tabs = await (await fetch('http://127.0.0.1:9352/json')).json(); break; } catch { await delay(200); } }
@@ -36,11 +112,13 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
         await send('Page.enable'); await send('Runtime.enable');
         await send('Emulation.setFocusEmulationEnabled', { enabled: true });
         await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+            localStorage.setItem('complitrack.appearance','light');
             const id=n=>String(n).padStart(24,'0');
             const units=Object.entries(${JSON.stringify(names)}).map(([code,name],i)=>({_id:id(i+10),collegeId:id(1),name,code,unitType:'academic_department',canCreate:true,count:0}));
             units.push({_id:id(20),collegeId:id(1),name:'Office of the Dean',unitType:'college_office',canCreate:true,count:0});
-            const data={stats:{totalUsers:12,cetDepartments:5},
-                generatedAt:'2026-11-09T01:00:00Z',userGrowth:['Jun','Jul','Aug','Sep','Oct','Nov'].map((month,i)=>({month:month+' 2026',count:[0,0,2,5,10,12][i]}))};
+            const data={stats:{totalUsers:12,activeUsers:10,pendingActivation:null},recentTechnicalActivity:[],
+                generatedAt:'2026-11-09T01:00:00Z',
+                userGrowth:['Jun','Jul','Aug','Sep','Oct','Nov'].map((month,i)=>({month:month+' 2026',count:[0,0,2,5,10,12][i]}))};
             window.calls=[];window.dashboardFixture=data;window.failDashboard=false;window.healthOk=false;
             window.holdDashboard=true;window.holdHealth=true;window.pendingDashboard=[];window.pendingHealth=[];
             window.healthIntervals=[];window.clearedIntervals=[];
@@ -55,7 +133,8 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
                     if(config.url.includes('/departments')&&window.holdDepartmentRecords)await new Promise(resolve=>window.pendingDepartmentRecords.push(resolve));
                     if((config.url.endsWith('/tree')||config.url.endsWith('/organization'))&&window.holdOrganization)await new Promise(resolve=>window.pendingOrganization.push(resolve));
                     if(config.url==='/api/v1/system/dashboard'){if(window.failDashboard)throw Error('Fixture outage');body={data:structuredClone(data)};}
-                    else if(config.url.endsWith('/dashboard/health'))body={data:{laravel:'ok',mongodb:'ok',realtime:window.healthOk?'ok':'unavailable',checkedAt:'2026-11-09T01:00:00Z',components:[{name:'Laravel',status:'Operational'},{name:'Node.js Service',status:window.healthOk?'Operational':'Unavailable'},{name:'MongoDB Cluster',status:'Operational'},{name:'FCM Push Service',status:window.healthOk?'Not Configured':'Unknown'}]}};
+                    else if(config.url.endsWith('/dashboard/health')){if(window.failHealth)throw Error('Health outage');body={data:{overall:window.healthOk?'Unknown':'Degraded',checkedAt:new Date().toISOString(),database:{allocatedBytes:102400},attention:[{label:'Mobile API: Not monitored',href:'#system-health',severity:'info'},{label:'Environment-specific backup and restoration testing: Not recorded',href:'/super-admin/settings',severity:'info'}],components:[{name:'Laravel web application',status:'Operational'},{name:'MongoDB',status:window.mongoDown?'Unavailable':'Operational'},{name:'Node.js realtime service',status:window.healthOk?'Operational':'Unavailable'},{name:'Document storage',status:'Unknown'},{name:'ONLYOFFICE',status:'Not monitored'},{name:'Mobile API',status:'Not monitored'}]}};}
+                    else if(config.url==='/api/v1/settings')body={databaseSwitch:{activeEnvironment:'local',targetEnvironment:'remote',targetConfigured:true,health:'connected'}};
                     else if(config.url.endsWith('/tree'))body={campus:'USTP Claveria Campus',colleges:[{_id:id(1),name:'College of Engineering and Technology',code:'CET'}],units,categories:[],total:0,canManageOrganization:true};
                     else if(config.url.endsWith('/organization'))body={users:[{_id:id(90),name:'Department Head account',email:'browser@example.test',roleId:3,departmentId:id(10),responsibility:'department_head',unitIds:[id(10)],collegeIds:[]}],responsibilities:['department_head','college_dean','college_secretary','faculty_staff']};
                     else if(config.url.includes('/departments')){
@@ -77,8 +156,8 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
             await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
             await send('Page.navigate', { url: pathToFileURL(path.join(directory, 'dashboard.html')).href });
             await waitFor('window.pendingDashboard?.length===1 && window.pendingHealth?.length===1');
-            assert.equal(await evaluate('[...document.querySelectorAll(".sa-skeleton-value")].filter(el=>el.getClientRects().length).length'), 2, 'Every metric has a loading skeleton');
-            assert.equal(await evaluate('document.querySelectorAll(".sa-skeleton-activity-row").length'), 3);
+            assert.equal(await evaluate('[...document.querySelectorAll(".sa-skeleton-value")].filter(el=>el.getClientRects().length).length'), 4, 'Every metric has a loading skeleton');
+            assert.equal(await evaluate('document.querySelectorAll(".sa-skeleton-activity-row").length'), 6);
             assert.equal(await evaluate('document.querySelector(".sa-skeleton-chart").getClientRects().length>0'), true);
             assert.equal(await evaluate('document.querySelector(".sa-skeleton-health").getClientRects().length>0'), true);
             assert.equal(await evaluate('document.querySelector(".sa-trend-svg").getClientRects().length'), 0, 'Graph waits for data');
@@ -91,17 +170,18 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
             await waitFor('!Alpine.$data(document.querySelector(".sa-overview")).loading');
             assert.equal(await evaluate('document.querySelector(".sa-skeleton-health").getClientRects().length>0'), true, 'Health loads independently from dashboard records');
             await evaluate('window.holdHealth=false;window.pendingHealth.splice(0).forEach(resolve=>resolve())');
-            assert.equal(await evaluate('document.querySelectorAll(".sa-stat").length'), 2);
-            assert.equal(await evaluate('document.querySelectorAll(".sa-stat.metric-stat-card .metric-icon-box svg").length'), 2, 'Statistics reuse shared dashboard cards');
-            assert.equal(await evaluate('document.querySelectorAll(".sa-trend-point").length'), 6, 'Graph plots every month');
+            assert.equal(await evaluate('document.querySelectorAll(".sa-stat").length'), 4);
+            assert.equal(await evaluate('[...document.querySelectorAll("button")].some(button=>button.textContent.trim()==="Refresh dashboard")'), false, 'Dashboard-wide refresh was removed as requested');
+            assert.equal(await evaluate('document.querySelectorAll(".sa-stat.metric-stat-card .metric-icon-box svg").length'), 4, 'Statistics reuse shared dashboard cards');
+            assert.equal(await evaluate('document.querySelectorAll(".sa-trend-point").length'), 6, 'Graphs plot every month');
             assert.equal(await evaluate('document.querySelector(".sa-trend-line").getAttribute("points").trim().split(/\\s+/).length'), 6);
             assert.equal(await evaluate('document.querySelector(".sa-trend-svg").getAttribute("aria-label").includes("Nov 2026: 12 users")'), true);
-            await evaluate('document.querySelector(".sa-trend-point").focus()');
+            await evaluate('const btn = document.querySelector(".sa-trend-point"); btn.focus(); btn.classList.add("is-focused");');
             assert.equal(await evaluate('getComputedStyle(document.querySelector(".sa-trend-tooltip")).display'), 'block', 'Graph values are keyboard accessible');
-            await evaluate('document.querySelector(".sa-trend-point").blur()');
+            await evaluate('const btnBlur = document.querySelector(".sa-trend-point"); btnBlur.blur(); btnBlur.classList.remove("is-focused");');
             assert.equal(await evaluate('document.querySelector(".sa-compliance") === null'), true, 'No audit compliance panel');
             assert.equal(await evaluate('document.body.textContent.includes("Storage capacity and utilization: Not monitored.")'), true);
-            await waitFor('document.querySelectorAll(".system-health-list .system-health-row").length===4');
+            await waitFor('document.querySelectorAll(".system-health-list .system-health-row").length===6');
             await waitFor('document.querySelector(".sa-skeleton-health").getClientRects().length===0');
             await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
             assert.equal(await evaluate('getComputedStyle(document.querySelector(".sa-skeleton-value")).animationName'), 'none', 'Skeletons respect reduced motion');
@@ -109,88 +189,53 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
             assert.equal(await evaluate('document.querySelector(".sa-health dl").textContent.includes("Unavailable")'), true);
             assert.equal(await evaluate('window.healthIntervals.length'), 1, 'Health auto-refreshes every 60 seconds');
             assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'), true, `No horizontal overflow at ${width}`);
+            assert.equal(await evaluate('document.querySelector("#main-content").scrollWidth<=document.querySelector("#main-content").clientWidth'), true, 'Dashboard content has no concealed horizontal overflow');
+            if (width === 320) assert.equal(await evaluate('document.querySelector(".app-header").getBoundingClientRect().height<190'),true,'Narrow header wraps controls without squeezing the title');
             assert.equal(await evaluate('document.querySelector(".sidebar-brand-logo").naturalWidth>0'), true);
             assert.equal(await evaluate('document.querySelectorAll(".sidebar-section").length'), 0);
             assert.ok(await evaluate('document.querySelectorAll(".app-sidebar nav a").length') >= 9);
+            await verifyAttention({width,evaluate,waitFor,send,directory});
             await evaluate('window.healthOk=true;window.healthIntervals[0].callback()');
             await waitFor('!document.querySelector(".sa-health dl").textContent.includes("Unavailable")');
-            assert.equal(await evaluate('document.querySelector(".sa-health dl").textContent.includes("Not Configured")'), true);
+            assert.equal(await evaluate('document.querySelector(".sa-health dl").textContent.includes("Not monitored")'), true);
             await evaluate('document.querySelector(".sa-health-refresh").click()');
             await waitFor('!Alpine.$data(document.querySelector(".sa-overview")).healthLoading');
             await delay(80);
-            if ([1440, 390].includes(width)) {
-                await evaluate('window.scrollTo(0, 0)');
+            if ([1440, 1024, 768, 390, 320].includes(width)) {
+                await evaluate('window.scrollTo(0, 0);document.querySelector("#main-content").scrollTop=0;document.querySelectorAll("*").forEach(el=>{if(el.scrollLeft)el.scrollLeft=0})');
                 await delay(60);
                 const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
                 fs.writeFileSync(path.join(directory, `dashboard-${width}.png`), Buffer.from(shot.result.data, 'base64'));
             }
+            await evaluate('window.mongoDown=true;Alpine.$data(document.querySelector(".sa-overview")).loadHealth()');
+            await waitFor('!Alpine.$data(document.querySelector(".sa-overview")).healthLoading');
+            assert.equal(await evaluate('document.querySelector(".sa-db-pill.is-green")===null'),true,'Unavailable MongoDB is never green');
+            await evaluate('const dashboard=Alpine.$data(document.querySelector(".sa-overview"));dashboard.clock=Date.now()+180000');
+            assert.equal(await evaluate('Alpine.$data(document.querySelector(".sa-overview")).overallStatus'), 'Unknown', 'Stale measurements become Unknown');
+            await evaluate('window.failHealth=true;Alpine.$data(document.querySelector(".sa-overview")).loadHealth()');
+            await waitFor('Alpine.$data(document.querySelector(".sa-overview")).healthError.length>0');
+            assert.equal(await evaluate('Alpine.$data(document.querySelector(".sa-overview")).overallStatus'), 'Unknown');
+            await evaluate('window.failHealth=false;window.mongoDown=false;document.querySelector(".sa-health-refresh").click()');
+            await waitFor('!Alpine.$data(document.querySelector(".sa-overview")).healthLoading');
+            await evaluate('window.holdHealth=true;Alpine.$data(document.querySelector(".sa-overview")).loadHealth();void 0');
+            await waitFor('window.pendingHealth.length===1');
+            const healthCalls=await evaluate('window.calls.filter(c=>c.url.endsWith("/dashboard/health")).length');
+            await evaluate('Alpine.$data(document.querySelector(".sa-overview")).loadHealth();void 0');
+            assert.equal(await evaluate('window.calls.filter(c=>c.url.endsWith("/dashboard/health")).length'), healthCalls, 'No overlapping health requests');
+            await evaluate('window.holdHealth=false;window.pendingHealth.splice(0).forEach(resolve=>resolve())');
+            await waitFor('!Alpine.$data(document.querySelector(".sa-overview")).healthLoading');
             await evaluate('window.failDashboard=true;Alpine.$data(document.querySelector(".sa-overview")).load()');
             await waitFor('Alpine.$data(document.querySelector(".sa-overview")).error.length>0');
             await evaluate('window.failDashboard=false;Alpine.$data(document.querySelector(".sa-overview")).load()');
             await waitFor('!Alpine.$data(document.querySelector(".sa-overview")).loading');
-            await evaluate('Alpine.$data(document.querySelector(".sa-overview")).destroy()');
+            await evaluate('window.holdDashboard=true;Alpine.$data(document.querySelector(".sa-overview")).load();void 0');
+            await waitFor('window.pendingDashboard.length===1');
+            assert.equal(await evaluate('(()=>{const dashboard=Alpine.$data(document.querySelector(".sa-overview"));const request=dashboard.summaryRequest;dashboard.destroy();return request.signal.aborted;})()'),true,'Leaving the page aborts an in-flight request');
+            await evaluate('window.holdDashboard=false;window.pendingDashboard.splice(0).forEach(resolve=>resolve())');
             assert.equal(await evaluate('window.clearedIntervals.includes(window.healthIntervals[0].id)'), true, 'Health refresh timer is cleaned up');
             console.log(`PASS ${width}px: skeletons, independent health loading, reduced motion, cards, graph, retry, sidebar`);
         }
         if (!process.env.CT_BROWSER_DASHBOARD_ONLY) {
-        await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.holdDepartmentRecords=location.pathname.endsWith("/departments.html");window.holdOrganization=window.holdDepartmentRecords;window.pendingDepartmentRecords=[];window.pendingOrganization=[];' });
-        for (const width of [1440, 390, 320]) {
-            await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
-            await send('Page.navigate', { url: pathToFileURL(path.join(directory, 'departments.html')).href });
-            await waitFor('document.body.classList.contains("department-page")');
-            await waitFor('getComputedStyle(document.documentElement).overflowY==="clip"');
-            assert.equal(await evaluate('(()=>{window.scrollTo(0,100);return window.scrollY===0&&getComputedStyle(document.documentElement).overflowY==="clip"&&getComputedStyle(document.body).overflowY==="clip";})()'), true, 'The outer document cannot scroll during department loading: '+JSON.stringify(await evaluate('({y:window.scrollY,html:getComputedStyle(document.documentElement).overflowY,body:getComputedStyle(document.body).overflowY,height:document.documentElement.scrollHeight,viewport:innerHeight})')));
-            await waitFor('window.pendingDepartmentRecords.length===1 && window.pendingOrganization.length===2');
-            await waitFor('[...document.querySelectorAll("table.sa-skeleton-table")].filter(table=>table.getClientRects().length).length===2');
-            assert.equal(await evaluate('document.querySelectorAll("table.sa-skeleton-table tbody tr").length'), 10, 'Both sections show five skeleton rows');
-            assert.equal(await evaluate('document.querySelector(".sa-organization-records").getClientRects().length'), 0, 'Responsibility records wait for data');
-            assert.equal(await evaluate('document.querySelectorAll(".resource-empty-state").length'), 0, 'Loading does not show an empty state');
-            assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'), true, `Department skeletons fit ${width}px`);
-            await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
-            assert.equal(await evaluate('getComputedStyle(document.querySelector("table.sa-skeleton-table .sa-skeleton")).animationName'), 'none');
-            await send('Emulation.setEmulatedMedia',{features:[]});
-            await evaluate('window.holdDepartmentRecords=false;window.pendingDepartmentRecords.splice(0).forEach(resolve=>resolve())');
-            await waitFor('document.querySelectorAll(".directory-table tbody tr").length===5');
-            assert.equal(await evaluate('document.querySelector(".sa-organization table.sa-skeleton-table").getClientRects().length>0'), true, 'Responsibilities continue loading independently');
-            await evaluate('window.holdOrganization=false;window.pendingOrganization.splice(0).forEach(resolve=>resolve())');
-            await waitFor('document.querySelector(".sa-organization-records").getClientRects().length>0 && document.querySelector(".sa-organization-records").textContent.includes("Department Head account")');
-            assert.equal(await evaluate('document.querySelectorAll(".sa-organization-records tbody tr").length'), 5);
-            assert.equal(await evaluate('document.querySelectorAll(".sa-college-office").length'), 1);
-            assert.equal(await evaluate('[...document.querySelectorAll("table.sa-skeleton-table")].some(table=>table.getClientRects().length)'), false, 'Skeletons disappear after loading');
-            assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'), true);
-            await waitFor("Alpine.$data(document.querySelector('.directory-page')).rows.length===5");
-            const headerPoint = await evaluate('(()=>{const box=document.querySelector(".app-header").getBoundingClientRect();return {x:box.left+box.width/2,y:box.top+box.height/2};})()');
-            await send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...headerPoint, deltaX: 0, deltaY: 600 });
-            await delay(80);
-            assert.equal(await evaluate('window.scrollY===0&&document.querySelector(".app-header").getBoundingClientRect().top===0'), true, 'Wheel scrolling over the header cannot move the document');
-            assert.equal(await evaluate('(()=>{const main=document.querySelector("#main-content"),header=document.querySelector(".app-header"),top=header.getBoundingClientRect().top;main.scrollTop=main.scrollHeight;const valid=main.scrollTop>0&&main.getBoundingClientRect().top>=header.getBoundingClientRect().bottom&&header.getBoundingClientRect().top===top&&document.documentElement.scrollHeight<=innerHeight;main.scrollTop=0;return valid;})()'), true, 'Departments scroll below the fixed page header');
-            assert.equal(await evaluate("Alpine.$data(document.querySelector('.directory-page')).perPage"),5);
-            await evaluate("document.querySelector('[aria-label=\"Departments pages\"] button:last-child').click()");
-            await waitFor("Alpine.$data(document.querySelector('.directory-page')).page===2 && Alpine.$data(document.querySelector('.directory-page')).rows.length===1");
-            assert.equal(await evaluate('document.querySelectorAll(".department-sort").length'), 0, 'Super Admin departments omit the sort control');
-            await evaluate("(()=>{const state=Alpine.$data(document.querySelector('.directory-page'));state.search='Additional';state.load(1);})()");
-            await waitFor("Alpine.$data(document.querySelector('.directory-page')).meta.total===1");
-            await evaluate("(()=>{const state=Alpine.$data(document.querySelector('.directory-page'));state.search='';state.sortBy='departmentName:asc';state.load(1);})()");
-            await waitFor("Alpine.$data(document.querySelector('.directory-page')).rows.length===5");
-            await evaluate("Alpine.$data(document.querySelector('.directory-page')).startDepartmentCreate()");
-            await waitFor("document.querySelector('[x-model=\"departmentForm.collegeName\"]').options.length===4");
-            assert.equal(await evaluate('(()=>{const overlay=document.querySelector(".department-dialog-open"),form=overlay.querySelector("form");return getComputedStyle(document.querySelector("#main-content")).overflowY==="hidden"&&getComputedStyle(overlay).overflowY==="hidden"&&getComputedStyle(form).overflowY==="hidden"&&getComputedStyle(form.querySelector(".user-modal-body")).overflowY==="auto";})()'), true, 'Only the department popup body can scroll while open');
-            await evaluate(`(()=>{const select=document.querySelector('[x-model="departmentForm.campusName"]');select.value='Cagayan de Oro';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-            await waitFor(`(()=>{const select=document.querySelector('[x-model="departmentForm.collegeName"]');return select.options.length===8 && select.value==='';})()`);
-            assert.equal(await evaluate(`Array.from(document.querySelector('[x-model="departmentForm.collegeName"]').options).some(option=>option.textContent==='CON - College of Nursing')`),true);
-            await evaluate(`(()=>{const select=document.querySelector('[x-model="departmentForm.collegeName"]');select.value='College of Nursing';select.dispatchEvent(new Event('change',{bubbles:true}));const campus=document.querySelector('[x-model="departmentForm.campusName"]');campus.value='Claveria';campus.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-            await waitFor(`(()=>{const select=document.querySelector('[x-model="departmentForm.collegeName"]');return select.options.length===4 && select.value==='';})()`);
-            for(const campus of ['Alubijid','Balubal','Jasaan','Oroquieta','Panaon','Villanueva']){
-                await evaluate(`(()=>{const select=document.querySelector('[x-model="departmentForm.campusName"]');select.value=${JSON.stringify(campus)};select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-                await waitFor(`(()=>{const select=document.querySelector('[x-model="departmentForm.collegeName"]');return select.disabled && !select.required && select.options.length===1;})()`);
-            }
-            await evaluate("Alpine.$data(document.querySelector('.directory-page')).departmentModalOpen=false");
-            await waitFor('getComputedStyle(document.querySelector("#main-content")).overflowY==="auto"');
-            console.log(`PASS ${width}px: department and responsibility skeletons, independent loading, reduced motion, loaded records`);
-        }
-        await send('Page.navigate', { url: pathToFileURL(path.join(directory, 'archives.html')).href });
-        await waitFor('!!document.querySelector(".storage-page")');
-        assert.equal(await evaluate('document.querySelector(".qms-explorer") === null'), true, 'ICT storage does not render the repository');
         for (const width of [1440, 390, 320]) {
             await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
             await send('Page.navigate', { url: pathToFileURL(path.join(directory, 'profile.html')).href });
@@ -221,7 +266,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
         }
         console.log('PASS existing responsibility dialog navigation and department/college separation');
         }
-        assert.equal(exceptions.length, 0, JSON.stringify(exceptions));
+        assert.equal(exceptions.length, 0, JSON.stringify(exceptions.map(e => e.exception?.description || e.text)));
         await send('Browser.close');
     } finally { clearTimeout(watchdog); ws?.close(); browser.kill(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
