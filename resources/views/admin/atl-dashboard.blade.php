@@ -95,12 +95,12 @@
                 <div class="atl-skeleton-legend"><span class="atl-skeleton"></span><span class="atl-skeleton"></span><span class="atl-skeleton"></span></div>
             </div>
             <div class="atl-visual-chart" :class="{'atl-content-hidden': loading || !data}" :aria-hidden="loading || !data" x-cloak x-data="{ get total() { return Number(data?.assignmentTotal ?? 0) }, get active() { return Number(data?.stats.activeAudits ?? 0) }, get pending() { return Number(data?.stats.pendingReviews ?? 0) } }">
-                <div class="atl-ring" aria-hidden="true" :style="total ? `background:conic-gradient(#d6ad48 0% ${pending/total*100}%, #254775 ${pending/total*100}% ${active/total*100}%, #94a3b8 ${active/total*100}% 100%)` : ''">
+                <div class="atl-ring" aria-hidden="true" :style="total ? `background:conic-gradient(#d6ad48 0% ${pending/total*100}%, var(--atl-chart-blue, #254775) ${pending/total*100}% ${active/total*100}%, #94a3b8 ${active/total*100}% 100%)` : ''">
                     <div class="atl-ring-center"><strong x-text="total"></strong><small>Assignments</small></div>
                 </div>
                 <div class="atl-chart-legend">
                     <div><span class="atl-swatch" style="background:#d6ad48"></span>Pending review<strong x-text="pending"></strong></div>
-                    <div><span class="atl-swatch" style="background:#254775"></span>Other active<strong x-text="Math.max(0,active-pending)"></strong></div>
+                    <div><span class="atl-swatch" style="background:var(--atl-chart-blue, #254775)"></span>Other active<strong x-text="Math.max(0,active-pending)"></strong></div>
                     <div><span class="atl-swatch" style="background:#94a3b8"></span>Other statuses<strong x-text="Math.max(0,total-active)"></strong></div>
                 </div>
             </div>
@@ -116,11 +116,11 @@
                 <div class="atl-skeleton-legend"><span class="atl-skeleton"></span><span class="atl-skeleton"></span><span class="atl-skeleton"></span></div>
             </div>
             <div class="atl-visual-chart" :class="{'atl-content-hidden': loading || !data}" :aria-hidden="loading || !data" x-cloak x-data="{ get auditors() { return Number(data?.people.auditors ?? 0) }, get auditees() { return Number(data?.people.auditees ?? 0) }, get total() { return this.auditors+this.auditees } }">
-                <div class="atl-ring" aria-hidden="true" :style="total ? `background:conic-gradient(#254775 0% ${auditors/total*100}%, #d6ad48 ${auditors/total*100}% 100%)` : ''">
+                <div class="atl-ring" aria-hidden="true" :style="total ? `background:conic-gradient(var(--atl-chart-blue, #254775) 0% ${auditors/total*100}%, #d6ad48 ${auditors/total*100}% 100%)` : ''">
                     <div class="atl-ring-center"><strong x-text="total"></strong><small>Active accounts</small></div>
                 </div>
                 <div class="atl-chart-legend">
-                    <div><span class="atl-swatch" style="background:#254775"></span>Total Auditors<strong x-text="auditors"></strong></div>
+                    <div><span class="atl-swatch" style="background:var(--atl-chart-blue, #254775)"></span>Total Auditors<strong x-text="auditors"></strong></div>
                     <div><span class="atl-swatch" style="background:#d6ad48"></span>Total Auditees<strong x-text="auditees"></strong></div>
                 </div>
             </div>
@@ -137,9 +137,9 @@
                 @endfor
             </div>
             <div :class="{'atl-content-hidden': loading || !data}" :aria-hidden="loading || !data" x-cloak>
-                <div class="atl-quick-action"><strong style="color:#b6852f" x-text="data?.stats.pendingReviews ?? 0"></strong><span>Pending audit reviews</span><a class="atl-secondary" href="/audits?view=reviews">View</a></div>
-                <div class="atl-quick-action"><strong style="color:#b84e4b" x-text="data?.stats.overdueCars ?? 0"></strong><span>Overdue CARs</span><a class="atl-secondary" href="/admin/compliance-records?monitor=1&overdue=1">View</a></div>
-                <div class="atl-quick-action"><strong style="color:#254775" x-text="Math.max(0,(data?.stats.openCars ?? 0)-(data?.stats.overdueCars ?? 0))"></strong><span>Other open CARs</span><a class="atl-secondary" href="/admin/compliance-records?monitor=1">View</a></div>
+                <div class="atl-quick-action"><strong style="color:var(--atl-attention-amber, #b6852f)" x-text="data?.stats.pendingReviews ?? 0"></strong><span>Pending audit reviews</span><a class="atl-secondary" href="/audits?view=reviews">View</a></div>
+                <div class="atl-quick-action"><strong style="color:var(--atl-attention-red, #b84e4b)" x-text="data?.stats.overdueCars ?? 0"></strong><span>Overdue CARs</span><a class="atl-secondary" href="/admin/compliance-records?monitor=1&overdue=1">View</a></div>
+                <div class="atl-quick-action"><strong style="color:var(--atl-attention-blue, #254775)" x-text="Math.max(0,(data?.stats.openCars ?? 0)-(data?.stats.overdueCars ?? 0))"></strong><span>Other open CARs</span><a class="atl-secondary" href="/admin/compliance-records?monitor=1">View</a></div>
             </div>
             </div>
 

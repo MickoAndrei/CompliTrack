@@ -10,5 +10,13 @@
 .app-page-size select:focus-visible { outline:2px solid #eac354; outline-offset:2px; }
 .app-pagination > :is(a,span).app-pagination-button { padding:9px 14px; border:1px solid #dfe6ef; border-radius:9px; background:#fff; color:#071d49; text-decoration:none; }
 .app-pagination > [aria-disabled=true] { opacity:.5; }
-.attention-pagination > div { align-items:center; flex-wrap:wrap; }
+.attention-pagination { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding-top:20px; color:#64748b; font-size:12px; }
+.attention-pagination > div { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+#main-content .qms-explorer .attention-pagination .app-page-size { display:inline-flex; align-items:center; gap:6px; color:#475569; font-size:12px; font-weight:500; }
+#main-content .qms-explorer .attention-pagination .app-page-size select { width:auto; min-width:60px; height:36px; padding:6px 24px 6px 8px; border:1px solid #dfe6ef; border-radius:8px; background-color:#fff; color:#071d49; font:inherit; box-sizing:border-box; }
+#main-content .qms-explorer .attention-pagination .attention-button { display:inline-flex; align-items:center; justify-content:center; min-height:36px; padding:7px 16px; border:1px solid #d5dce5; border-radius:999px; background:#fff; color:#475569; font:inherit; font-size:13px; font-weight:600; line-height:1.4; cursor:pointer; }
+#main-content .qms-explorer .attention-pagination .attention-button:hover:not(:disabled) { background:#f1f5f9; border-color:#94a3b8; }
+#main-content .qms-explorer .attention-pagination .attention-button:disabled { opacity:.5; cursor:default; }
+#main-content .qms-explorer .attention-pagination .attention-button:focus-visible { outline:3px solid #ffc72c; outline-offset:3px; }
+@media (max-width:700px) { #main-content .qms-explorer .attention-pagination .attention-button { padding:7px 12px; font-size:12px; } }
 @media (max-width: 400px) { .app-pagination { gap: 8px; } #main-content .app-pagination button.app-pagination-button { padding: 9px 10px; } }

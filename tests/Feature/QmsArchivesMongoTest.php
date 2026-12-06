@@ -487,6 +487,53 @@ class QmsArchivesMongoTest extends TestCase
         $this->actingAs($leader->fresh())->getJson('/api/v1/documents/tree')->assertJsonPath('departmentSelection', true)->assertJsonCount(6, 'departmentUnitIds');
     }
 
+    public function test_hidden_system_categories_keep_documents_discoverable_without_crossing_workspace_or_permission_boundaries(): void
+    {
+        $this->migrate(); $unit = $this->units()->first(); $other = $this->units()->last();
+        $owner = $this->user($unit, 'department_head'); $peer = $this->user($unit);
+        $system = QmsCategory::create(['code' => 'LEGACY-SYSTEM-TEST', 'name' => 'Legacy system category', 'collegeId' => $unit->collegeId,
+            'unitType' => $unit->unitType, 'parentId' => null, 'isActive' => true, 'userManaged' => false]);
+        $child = QmsCategory::create(['code' => 'LEGACY-CHILD-TEST', 'name' => 'Legacy system child', 'collegeId' => $unit->collegeId,
+            'unitType' => $unit->unitType, 'parentId' => $system->getKey(), 'isActive' => true, 'userManaged' => false]);
+        $this->assertContains((string) $system->getKey(), app(\App\Services\QmsBrowser::class)->workspaceCategoryIds($unit, null));
+        $this->assertContains((string) $child->getKey(), app(\App\Services\QmsBrowser::class)->workspaceCategoryIds($unit, null));
+        $folder = QmsCategory::create(['code' => 'WORKSPACE-TEST', 'name' => 'Workspace child', 'collegeId' => $unit->collegeId,
+            'unitType' => $unit->unitType, 'departmentId' => $unit->getKey(), 'parentId' => $child->getKey(), 'isActive' => true,
+            'userManaged' => true, 'classification' => 'department', 'createdByUserId' => $owner->getKey()]);
+        $hiddenChild = QmsCategory::create(['code' => 'HIDDEN-CHILD-TEST', 'name' => 'Hidden category in workspace', 'collegeId' => $unit->collegeId,
+            'unitType' => $unit->unitType, 'departmentId' => $unit->getKey(), 'parentId' => $folder->getKey(), 'isActive' => true,
+            'userManaged' => false, 'classification' => 'department']);
+        $repository = QmsCategory::create(['code' => 'REPOSITORY-TEST', 'name' => 'Repository boundary', 'collegeId' => $unit->collegeId,
+            'unitType' => $unit->unitType, 'departmentId' => $unit->getKey(), 'parentId' => $child->getKey(), 'isActive' => true,
+            'folderPolicy' => 'department', 'classification' => 'department']);
+        $root = $this->document($unit, $owner, ['title' => 'Direct root']);
+        $legacy = $this->document($unit, $owner, ['title' => 'Legacy reference', 'recordType' => 'digital-reference',
+            'documentReference' => 'LEGACY-REF-001', 'categoryId' => $child->getKey()]);
+        $physical = $this->document($unit, $owner, ['title' => 'Physical original', 'recordType' => 'physical-original',
+            'physicalLocation' => 'Unit cabinet A', 'categoryId' => (string) $system->getKey()]);
+        $nested = $this->document($unit, $owner, ['title' => 'Nested workspace', 'categoryId' => $folder->getKey()]);
+        $nestedHidden = $this->document($unit, $owner, ['title' => 'Nested hidden category', 'categoryId' => $hiddenChild->getKey()]);
+        $repositoryFile = $this->document($unit, $owner, ['title' => 'Repository file', 'categoryId' => $repository->getKey()]);
+        $foreign = $this->document($other, $owner, ['title' => 'Foreign department', 'categoryId' => $child->getKey()]);
+        $restricted = $this->document($unit, $peer, ['title' => 'Restricted peer', 'categoryId' => $child->getKey(), 'visibility' => 'restricted']);
+        $count = ArchiveDocument::count();
+        $this->actingAs($owner);
+        foreach (['my', 'department'] as $view) {
+            $query = '/api/v1/documents?'.http_build_query(['view' => $view, 'scope' => 'current', 'unitId' => (string) $unit->getKey()]);
+            $this->getJson($query)->assertOk()->assertJsonPath('meta.total', 3)
+                ->assertJsonFragment(['_id' => (string) $root->getKey()])->assertJsonFragment(['_id' => (string) $legacy->getKey()])
+                ->assertJsonFragment(['_id' => (string) $physical->getKey()])->assertJsonMissing(['_id' => (string) $nested->getKey()])
+                ->assertJsonMissing(['_id' => (string) $nestedHidden->getKey()])->assertJsonMissing(['_id' => (string) $repositoryFile->getKey()])
+                ->assertJsonMissing(['_id' => (string) $foreign->getKey()])->assertJsonMissing(['_id' => (string) $restricted->getKey()]);
+            $this->getJson($query.'&search=LEGACY-REF-001')->assertOk()->assertJsonPath('meta.total', 1)
+                ->assertJsonPath('data.0._id', (string) $legacy->getKey());
+            $this->getJson($query.'&categoryId='.$folder->getKey())->assertOk()->assertJsonPath('meta.total', 2)
+                ->assertJsonFragment(['_id' => (string) $nested->getKey()])->assertJsonFragment(['_id' => (string) $nestedHidden->getKey()]);
+        }
+        $this->assertSame($count, ArchiveDocument::count());
+        $this->assertSame((string) $child->getKey(), (string) $legacy->fresh()->categoryId);
+    }
+
     public function test_document_actions_enforce_scope_and_preserve_protected_evidence_and_deleted_bytes(): void
     {
         $this->migrate(); $own = $this->units()->first(); $other = $this->units()->last();
@@ -606,7 +653,7 @@ class QmsArchivesMongoTest extends TestCase
         $probe = new \Tests\Support\QmsQueryProbe(); \MongoDB\Driver\Monitoring\addSubscriber($probe);
         try { $response = $this->getJson('/api/v1/documents/tree')->assertOk()->assertJsonPath('total', 30)->assertJsonPath('archiveStorageBytes', 30720); }
         finally { \MongoDB\Driver\Monitoring\removeSubscriber($probe); }
-        $this->assertLessThanOrEqual(25, $probe->count, 'Repeated folder/unit pairs must reuse references.');
+        $this->assertLessThanOrEqual(25, $probe->count, 'Repeated folder/unit pairs must reuse references: '.json_encode($probe->counts));
         $root = collect($response->json('categories'))->firstWhere('_id', (string) $folders[0]->getKey());
         $this->assertSame(2, $root['counts'][(string) $unit->getKey()], 'Counts include only the folder and immediate child.');
         $this->getJson('/api/v1/documents?categoryId='.$folders[0]->getKey())->assertJsonPath('meta.total', 1);

@@ -22,6 +22,8 @@ class QmsArchiveController extends Controller
     public function tree(Request $request)
     {
         abort_if((int) $request->user()->roleId === 0, 403);
+        // The tree evaluates many folder/unit pairs against the same read-only scope.
+        $request->attributes->set('qms.cacheScopes', true);
         $browser = app(\App\Services\QmsBrowser::class);
         $documents = $this->access->summaryDocuments($request->user())->get(['departmentId', 'categoryId', 'recordType', 'fileSize']);
         $units = $this->access->organizationalUnits($request->user(), true)->orderBy('departmentName')->get();
@@ -80,6 +82,7 @@ class QmsArchiveController extends Controller
             'departmentSelection' => $browser->departmentIds($request->user()) === [] && $this->access->isAuditTeamLeader($request->user()),
             'assignedAudits' => $browser->assignments($request->user())
                 ->map(fn ($a) => ['_id' => (string) $a->getKey(), 'name' => $a->title ?: $a->auditCode ?: 'Assigned audit', 'status' => $a->status])->values(),
+            'auditorWorkspaces' => $browser->auditorWorkspaces($request->user()),
             'campus' => config('qms.campus'),
             'colleges' => College::whereIn('_id', $collegeIds)->get()->map(fn ($college) => ['_id' => (string) $college->getKey(), 'name' => $college->collegeName, 'code' => $college->collegeCode])->values(),
             'units' => $units->map(fn ($unit) => ['_id' => (string) $unit->getKey(), 'collegeId' => (string) $unit->collegeId,

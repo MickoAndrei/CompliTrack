@@ -29,7 +29,7 @@ class AuditPlanAttachment
         }
         $workflow = app(AuditPlanWorkflow::class);
         $workflow->validateSingleAuditorEntries($request->input('scheduleEntries', []));
-        $header = $workflow->header($request->all(), $actor, true, true);
+        $header = $workflow->header($request->all(), $actor, true, true, true);
         app(AuditPlanCoverage::class)->validate($actor, $header);
         return DB::connection('mongodb')->transaction(function () use ($request, $actor, $id, $header) {
             $unit = Department::findOrFail(MongoId::parse($header['unitIds'][0]));

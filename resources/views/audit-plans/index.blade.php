@@ -164,9 +164,35 @@
                 </div></template>
                 @include('audit-plans.attachment')</section>
             <section class="plan-form-section plan-wizard-panel" x-show="step === 2"><header class="plan-section-heading"><span class="plan-section-icon" aria-hidden="true">02</span><div><h2>Criteria &amp; Scope</h2><p>Choose exact references and define objectives, scope and processes.</p></div></header>
-                <x-audit-plan-selector label="Exact authorized DPM / SCP and reference revisions" field="referenceRevisionIds" :multiple="true"
+                <div class="plan-actions"><button type="button" class="plan-secondary" @click="referenceUploadOpen = !referenceUploadOpen" :aria-expanded="referenceUploadOpen">Upload reference standard or DPM</button></div>
+                <div class="plan-form-fields" x-show="referenceUploadOpen" x-cloak>
+                    <p class="plan-note">Upload a working copy or register an already-approved external copy. Registration records your attestation; it does not independently verify or grant approval.</p>
+                    <p class="plan-form-error" role="alert" x-show="referenceUploadError" x-text="referenceUploadError"></p>
+                    <div class="plan-two-columns">
+                        <label>Reference type<select x-model="referenceUpload.kind"><option value="standard">Reference standard</option><option value="dpm">DPM</option></select></label>
+                        <label>Upload as<select x-model="referenceUpload.registrationMode"><option value="working">Working copy</option><option value="external_approved">Already-approved external copy</option></select></label>
+                        <label>Owning department / office<select x-model="referenceUpload.unitId"><option value="">Select a covered unit</option><template x-for="unit in data.units.filter(unit => draft.unitIds.includes(unit.id))" :key="unit.id"><option :value="unit.id" x-text="unit.name"></option></template></select></label>
+                        <label>Document code<input x-model="referenceUpload.code" maxlength="500" placeholder="e.g. DPM-001"></label>
+                        <label>Title<input x-model="referenceUpload.title" maxlength="255"></label>
+                    </div>
+                    <div x-show="referenceUpload.registrationMode === 'external_approved'" class="plan-form-fields">
+                        <div class="plan-two-columns">
+                            <label>Source or issuing organization<input x-model="referenceUpload.source" maxlength="1000"></label>
+                            <label>External revision / edition<input x-model="referenceUpload.sourceRevision" maxlength="255"></label>
+                            <label>Approving authority<input x-model="referenceUpload.approvalAuthority" maxlength="255"></label>
+                            <label>Approval reference number<input x-model="referenceUpload.approvalReference" maxlength="500"></label>
+                            <label>Approval date<input type="date" x-model="referenceUpload.approvalDate"></label>
+                            <label>Effective date<input type="date" x-model="referenceUpload.effectiveDate"></label>
+                        </div>
+                        <label class="plan-check"><input type="checkbox" x-model="referenceUpload.approvalAttested"><span>I attest that this exact copy is already approved and currently effective, and that I am authorized to register it.</span></label>
+                    </div>
+                    <label>File<input x-ref="referenceFile" type="file" accept=".pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg" @change="referenceUpload.file = $event.target.files[0] || null"><small>PDF, Word, Excel, PowerPoint, PNG or JPEG; maximum 20 MB.</small></label>
+                    <label class="plan-check"><input type="checkbox" x-model="referenceUpload.authorized"><span>I am authorized to upload this copy.</span></label>
+                    <button type="button" class="plan-secondary" :disabled="uploading" @click="uploadPlanReference()" x-text="uploading ? 'Uploading…' : 'Upload and select'"></button>
+                </div>
+                <x-audit-plan-selector label="DPM / SCP and reference revisions" field="referenceRevisionIds" :multiple="true"
                     options="referenceOptions" value="draft.referenceRevisionIds" on-change="setPlanSelection('referenceRevisionIds', $event.detail.value)" placeholder="Search reference codes, titles or revisions..." />
-                <p class="plan-note" x-show="!data.references.length">No accessible active official controlled-reference revisions are available. Titles and folders do not establish authorization.</p><label for="plan-objectives-text">Objectives
+                <p class="plan-note">Working copies can be selected for a draft. Submission requires an accessible active official revision, including an ATL-registered external copy.</p><p class="plan-note" x-show="!data.references.length">No accessible references are available yet.</p><label for="plan-objectives-text">Objectives
                     <textarea id="plan-objectives-text" x-ref="objectivesText" data-plan-field="objectiveItems" rows="4" aria-describedby="plan-objectives-help"
                         @beforeinput="protectNumberedPrefix($event)" @input="if (!$event.isComposing) syncNumberedItems('objectiveItems', $el)" @compositionend="syncNumberedItems('objectiveItems', $el)"
                         @keydown.enter="if (!$event.isComposing) { $event.preventDefault(); insertNumberedItem('objectiveItems', $el) }" @keydown.backspace="mergeNumberedItem('objectiveItems', $event)"></textarea>

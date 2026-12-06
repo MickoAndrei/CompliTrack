@@ -80,7 +80,7 @@ class AuditPlanWorkflow
         return in_array((string) $plan->getKey(), request()->attributes->get($key), true);
     }
 
-    public function header(array $data, ?User $actor = null, bool $requireFutureStart = true, bool $incomplete = false): array
+    public function header(array $data, ?User $actor = null, bool $requireFutureStart = true, bool $incomplete = false, bool $allowDraftReferences = false): array
     {
         $data = $this->normalizeHeader($data);
         $rules = [
@@ -205,9 +205,9 @@ class AuditPlanWorkflow
             $pairs[] = $key;
         }
         $referenceIds = array_values($fields['referenceRevisionIds'] ?? []);
-        $references = $referenceIds === [] ? collect() : app(AuditPlanReference::class)->documents($actor, $referenceIds);
+        $references = $referenceIds === [] ? collect() : app(AuditPlanReference::class)->documents($actor, $referenceIds, $allowDraftReferences);
         abort_unless($references->count() === count($referenceIds), 422,
-            'Select only accessible active official controlled-reference revisions. Working or unresolved references are unavailable.');
+            $allowDraftReferences ? 'Select accessible official references or uploaded working reference drafts.' : 'Replace working reference drafts with accessible active official controlled revisions before submission.');
         $byRevision = $references->keyBy(fn ($document) => (string) $document->getKey());
         $fields['referenceRevisions'] = array_map(fn ($id) => app(AuditPlanReference::class)->card($byRevision->get($id)), $referenceIds);
         if (!empty($fields['scheduleEntries']) || ($fields['preparationSchema'] ?? 1) >= 2) {
@@ -369,7 +369,7 @@ class AuditPlanWorkflow
             'revise' => $version > 0 && in_array($status, ['accepted', 'published'], true),
         }, 403, 'This action is unavailable in the current plan state.');
         if ($action === 'save') { $this->validateSingleAuditorEntries($request->input('scheduleEntries', []), $old['header']['scheduleEntries'] ?? []); }
-        $header = $action === 'save' ? $this->header($request->all(), $actor, true, (bool) $archive->auditPlanInline) : ($old['header'] ?? []);
+        $header = $action === 'save' ? $this->header($request->all(), $actor, true, (bool) $archive->auditPlanInline, true) : ($old['header'] ?? []);
         if (in_array($action, ['submit', 'approve'], true)) { $header = $this->header($header, $actor, false); }
         // V76 inline preparation is strict; pre-existing classified pilot documents retain their established path.
         if ($archive->auditPlanInline && in_array($action, ['save', 'submit'], true)) {

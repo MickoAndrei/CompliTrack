@@ -62,7 +62,7 @@ class AuditPlanController extends Controller
         $colleges = \App\Models\College::whereIn('_id', app(QmsArchiveAccess::class)->ids($planUnits->pluck('collegeId')->all()))->get()->keyBy(fn ($college) => (string) $college->getKey());
         $unitCampuses = $planUnits->mapWithKeys(fn ($unit) => [(string) $unit->getKey() => \App\Services\AuditPlanContext::campusId($unit->campusId, $colleges->get((string) $unit->collegeId)?->campusId)]);
         $campuses = \App\Models\Campus::where('isActive', true)->whereIn('_id', app(QmsArchiveAccess::class)->ids($unitCampuses->filter()->all()))->get(['campusName']);
-        $references = $prepare ? app(\App\Services\AuditPlanReference::class)->documents($actor)
+        $references = $prepare ? app(\App\Services\AuditPlanReference::class)->documents($actor, [], true)
             ->map(fn ($document) => app(\App\Services\AuditPlanReference::class)->card($document) + [
                 'revisionKind' => $document->revisionKind, 'revisionState' => $document->revisionState,
             ])->values() : collect();

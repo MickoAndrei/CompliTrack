@@ -124,6 +124,93 @@ class AuditPlanAcceptanceMongoTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_uploaded_reference_is_selectable_in_a_draft_but_cannot_be_submitted_as_official(): void
+    {
+        config(['organization.institutionalGovernanceEnabled' => false,
+            'filesystems.disks.local.root' => storage_path('framework/testing/'.$this->database.'/reference-files'),
+            'services.complitrack.encryption_key' => base64_encode(str_repeat('q', 32))]);
+        \Illuminate\Support\Facades\Storage::forgetDisk('local');
+        $payload = ['purpose' => 'qms', 'unitId' => (string) $this->unit->getKey(), 'title' => 'Synthetic DPM',
+            'documentReference' => 'SYN-DPM-UPLOAD', 'referenceKind' => 'dpm', 'documentClass' => 'controlled_reference',
+            'repositoryArea' => 'reference_standards', 'recordType' => 'file', 'visibility' => 'department', 'copyAuthorized' => true];
+        $makeFile = fn () => \Illuminate\Http\UploadedFile::fake()->createWithContent('dpm.pdf', "%PDF-1.4\nSynthetic reference");
+        $this->actingAs($this->otherAuditee)->post('/api/v1/documents/upload', $payload + ['file' => $makeFile()], ['Accept' => 'application/json'])->assertForbidden();
+        $this->actingAs($this->atl)->post('/api/v1/documents/upload', array_replace($payload, ['documentClass' => 'organizational_record', 'file' => $makeFile()]), ['Accept' => 'application/json'])->assertUnprocessable();
+        $this->get('/audit-plans')->assertOk()->assertSee('Upload reference standard or DPM')->assertSee('Upload and select');
+        $id = $this->post('/api/v1/documents/upload', $payload + ['file' => $makeFile()], ['Accept' => 'application/json'])
+            ->assertCreated()->assertJsonPath('data.referenceKind', 'dpm')->assertJsonPath('data.revisionKind', 'working')
+            ->assertJsonPath('data.revisionState', 'draft')->json('data._id');
+        $reference = ArchiveDocument::findOrFail($id);
+        $this->assertSame('SYN-DPM-UPLOAD', $reference->documentReference);
+        $this->assertSame('reference_standards', $reference->repositoryArea);
+        $this->post('/api/v1/documents/upload', array_replace($payload, ['referenceKind' => 'standard',
+            'documentReference' => 'SYN-ISO-UPLOAD', 'title' => 'Synthetic standard', 'file' => $makeFile()]), ['Accept' => 'application/json'])
+            ->assertCreated()->assertJsonPath('data.referenceKind', 'standard');
+        $this->getJson('/api/v1/audit-plans')->assertOk()->assertJsonFragment(['revisionId' => $id]);
+        $this->actingAs($this->otherAuditee)->getJson('/api/v1/documents/'.$id)->assertNotFound();
+        $this->actingAs($this->atl);
+        $start = now(config('system.timezone', 'Asia/Manila'))->addDays(2)->toDateString();
+        $header = ['cycle' => 'Reference draft test', 'objectives' => 'Verify synthetic reference selection.',
+            'campusId' => (string) $this->unit->campusId, 'unitIds' => [(string) $this->unit->getKey()],
+            'reviewerIds' => [(string) $this->atl->getKey()], 'scope' => 'Synthetic scope', 'criteria' => 'Synthetic criteria',
+            'scheduleStart' => $start, 'scheduleEnd' => $start, 'procedureReference' => 'SYN-INDEPENDENCE-PROCEDURE',
+            'referenceRevisionIds' => [$id], 'assignments' => []];
+        $plan = (string) $this->planDocument->getKey();
+        $this->postJson('/api/v1/audit-plans/'.$plan, $header + ['action' => 'save', 'version' => 0, 'remarks' => 'Save working reference.'])->assertOk();
+        $this->assertSame('draft', $this->planDocument->fresh()->auditPlan['header']['referenceRevisions'][0]['revisionState']);
+        $this->postJson('/api/v1/audit-plans/'.$plan, ['action' => 'submit', 'version' => 1, 'remarks' => 'Submit working reference.'])
+            ->assertUnprocessable()->assertJsonPath('message', 'Replace working reference drafts with accessible active official controlled revisions before submission.');
+        \Illuminate\Support\Facades\File::deleteDirectory(storage_path('framework/testing/'.$this->database.'/reference-files'));
+    }
+
+    public function test_scoped_atl_registers_external_approval_and_uses_exact_revision_in_submitted_plan(): void
+    {
+        config(['organization.institutionalGovernanceEnabled' => false,
+            'filesystems.disks.local.root' => storage_path('framework/testing/'.$this->database.'/reference-files'),
+            'services.complitrack.encryption_key' => base64_encode(str_repeat('q', 32))]);
+        \Illuminate\Support\Facades\Storage::forgetDisk('local');
+        $contents = "%PDF-1.4\nExternal standard";
+        $file = fn () => \Illuminate\Http\UploadedFile::fake()->createWithContent('standard.pdf', $contents);
+        $payload = ['purpose' => 'qms', 'unitId' => (string) $this->unit->getKey(), 'title' => 'External standard',
+            'documentReference' => 'EXT-001', 'referenceKind' => 'standard', 'documentClass' => 'controlled_reference',
+            'repositoryArea' => 'reference_standards', 'recordType' => 'file', 'visibility' => 'department', 'copyAuthorized' => true,
+            'registrationMode' => 'external_approved', 'source' => 'Issuing organization', 'sourceRevision' => '2025 edition',
+            'approvalAuthority' => 'Approving authority', 'approvalReference' => 'APP-123', 'approvalDate' => '2025-01-01',
+            'effectiveDate' => '2025-01-02', 'approvalAttested' => true];
+        $this->actingAs($this->atl)->post('/api/v1/documents/upload', array_replace($payload, ['approvalAttested' => false, 'file' => $file()]), ['Accept' => 'application/json'])->assertUnprocessable();
+        $this->post('/api/v1/documents/upload', array_replace($payload, ['approvalReference' => '', 'file' => $file()]), ['Accept' => 'application/json'])->assertUnprocessable();
+        $this->post('/api/v1/documents/upload', array_replace($payload, ['effectiveDate' => now()->addYear()->toDateString(), 'file' => $file()]), ['Accept' => 'application/json'])->assertUnprocessable();
+        $this->actingAs($this->auditee)->post('/api/v1/documents/upload', $payload + ['file' => $file()], ['Accept' => 'application/json'])->assertForbidden();
+        $this->actingAs($this->atl);
+        $this->post('/api/v1/documents/upload', array_replace($payload, ['unitId' => (string) $this->otherAuditee->departmentId, 'file' => $file()]), ['Accept' => 'application/json'])->assertForbidden();
+        $id = $this->post('/api/v1/documents/upload', $payload + ['file' => $file()], ['Accept' => 'application/json'])
+            ->assertCreated()->assertJsonPath('data.revisionKind', 'official')->assertJsonPath('data.revisionState', 'active')
+            ->assertJsonPath('data.externalReferenceRegistration.status', 'atl_attested')->json('data._id');
+        $reference = ArchiveDocument::findOrFail($id);
+        $this->assertSame(hash('sha256', $contents), $reference->externalReferenceRegistration['checksum']);
+        $this->assertSame((string) $this->atl->getKey(), $reference->externalReferenceRegistration['attestedByUserId']);
+        $this->assertSame('APP-123', $reference->externalReferenceRegistration['approvalReference']);
+        $this->assertFalse(app(\App\Services\QmsDocumentIdentity::class)->ordinaryMutationAllowed($reference));
+        $this->getJson('/api/v1/audit-plans')->assertOk()->assertJsonFragment(['revisionId' => $id]);
+        $start = now(config('system.timezone', 'Asia/Manila'))->addDays(2)->toDateString();
+        $header = ['cycle' => 'External reference test', 'objectives' => 'Verify external reference selection.',
+            'campusId' => (string) $this->unit->campusId, 'unitIds' => [(string) $this->unit->getKey()],
+            'reviewerIds' => [(string) $this->atl->getKey()], 'scope' => 'Synthetic scope', 'criteria' => 'Synthetic criteria',
+            'scheduleStart' => $start, 'scheduleEnd' => $start, 'procedureReference' => 'SYN-INDEPENDENCE-PROCEDURE',
+            'referenceRevisionIds' => [$id], 'assignments' => [[
+                'unitId' => (string) $this->unit->getKey(), 'auditorId' => (string) $this->auditor->getKey(),
+                'schedule' => $start, 'process' => 'Synthetic process', 'independenceNotes' => 'Different home unit.',
+            ]]];
+        $plan = (string) $this->planDocument->getKey();
+        $this->postJson('/api/v1/audit-plans/'.$plan, $header + ['action' => 'save', 'version' => 0, 'remarks' => 'Save external reference.'])->assertOk();
+        $this->postJson('/api/v1/audit-plans/'.$plan, ['action' => 'submit', 'version' => 1, 'remarks' => 'Submit plan.'])->assertOk();
+        $this->getJson('/api/v1/audit-plans/'.$plan.'/export')->assertOk()
+            ->assertJsonPath('header.referenceRevisions.0.revisionId', $id)
+            ->assertJsonPath('header.referenceRevisions.0.externalReferenceRegistration.approvalReference', 'APP-123');
+        $this->get('/api/v1/audit-plans/'.$plan.'/export/print')->assertOk()->assertSee('ATL-attested external approval')->assertSee('APP-123');
+        \Illuminate\Support\Facades\File::deleteDirectory(storage_path('framework/testing/'.$this->database.'/reference-files'));
+    }
+
     public function test_scoped_atl_prepares_reopens_edits_submits_and_exports_without_activating_assignments(): void
     {
         $campusId = (string) $this->unit->campusId;

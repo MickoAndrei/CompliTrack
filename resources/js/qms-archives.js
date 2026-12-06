@@ -6,7 +6,7 @@ document.addEventListener('alpine:init', () => {
     window.Alpine.data('qmsArchives', () => ({
         tree: { colleges: [], units: [], categories: [] }, documents: [], meta: {}, loading: true, saving: false,
         collegeId: '', unitId: '', categoryId: '', search: '', recordType: '', page: 1, error: '', notice: '',
-        detail: null, versions: [], activity: [], form: {}, previous: null, accessOptions: { accounts: [], audits: [] }, auditId: '', navExpanded: false, sidebarCollapsed: false,
+        detail: null, versions: [], activity: [], form: {}, previous: null, accessOptions: { accounts: [], audits: [] }, auditId: '',
         organization: null, selectedUser: '', responsibility: 'faculty_staff', cluster: '', scopeUnits: [], scopeColleges: [],
         detailNumber: 0, detailLoading: false, detailError: '', detailTarget: null, folderDetailLoading: false, folderDetailError: '', folderDetailTarget: null, folderDetailNumber: 0, requestNumber: 0, initialLoading: true, loadingFiles: false, loadedLocationKey: '', treeReady: false, navigationRequest: null,
         navigationHistory: [{ college: '', unit: '', category: '' }], navigationIndex: 0,
@@ -15,7 +15,7 @@ document.addEventListener('alpine:init', () => {
         newMenu: false, folderMode: 'create', folderName: '', folderTarget: null, folderParentId: '', folderError: '', folderSaving: false,
         archivePath: {}, archiveFolders: [], archiveBreadcrumbs: [], archiveLeaf: false, archiveNotice: '',
         repositoryId: '', folderPolicy: 'department', folderUnitId: '', folderAssignmentId: '', folderCollegeId: '',
-        get repositoryMode() { return !!this.repositoryId || ['cycles', 'assigned'].includes(this.currentView) || (this.currentView === 'my' && !this.unitId && !this.collegeId); },
+        get repositoryMode() { return !!this.repositoryId || ['cycles', 'assigned', 'auditors'].includes(this.currentView) || (this.currentView === 'my' && !this.unitId && !this.collegeId); },
         get showDocumentContents() { return !this.repositoryFolder?.navigationOnly && (this.currentView !== 'my' || !!(this.unitId || this.categoryId || this.repositoryId)); },
         get showRepositoryFolders() { return this.repositoryMode || this.currentView === 'starred' || (['my','department'].includes(this.currentView) && this.unitId && !this.categoryId && this.repositoryChildren.length > 0); },
         folderSortDescending: false,
@@ -45,10 +45,10 @@ document.addEventListener('alpine:init', () => {
             return [...folders].sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, {numeric:true, sensitivity:'base'}) * (this.folderSortDescending ? -1 : 1));
         },
         get browsingFolders() {
-            if (this.repositoryMode) return !this.repositoryId || (this.tree.repositoryFolders || []).some(folder => folder.parentId === this.repositoryId && (this.currentView !== 'assigned' || ['evidence','notes'].includes(folder.folderPolicy)));
+            if (this.repositoryMode) return !this.repositoryId || this.activeRepositoryFolders.some(folder => folder.parentId === this.repositoryId && (this.currentView !== 'assigned' || ['evidence','notes'].includes(folder.folderPolicy)));
             if (this.currentView === 'audit') return !this.archiveLeaf;
             if (!['my', 'department'].includes(this.currentView)) return false;
-            return !this.unitId || this.tree.categories.some(folder => folder.collegeId === this.unit?.collegeId && folder.unitType === this.unit?.unitType && (!folder.departmentId || folder.departmentId === this.unitId) && folder.parentId === (this.categoryId || null));
+            return !this.unitId || this.categories.length > 0;
         },
         get hasVisibleFolders() {
             if (this.repositoryMode) return this.repositoryChildren.length > 0 || (this.currentView === 'my' && !this.repositoryId && this.folders.length > 0);
@@ -56,9 +56,33 @@ document.addEventListener('alpine:init', () => {
             if (this.currentView === 'audit') return this.archiveFolders.length > 0;
             return ['my', 'department'].includes(this.currentView) && (this.unitId ? this.categories.length > 0 || this.repositoryChildren.length > 0 : this.folders.length > 0);
         },
-        get repositoryFolder() { return (this.tree.repositoryFolders || []).find(f => f._id === this.repositoryId); },
+        get activeRepositoryFolders() {
+            const folders = this.tree.repositoryFolders || [];
+            if (this.currentView !== 'auditors') return folders;
+            return (this.tree.auditorWorkspaces || []).flatMap(person => {
+                const rootId = `auditor:${person._id}`;
+                const children = folders.filter(folder => folder.auditorId === person._id && ((person.assignmentIds.includes(folder.auditAssignmentId)
+                    && ['evidence','notes'].includes(folder.folderPolicy)) || (folder.workspaceArea && !folder.auditAssignmentId)));
+                // Merge the physical auditor-name containers into the shortcut so users open the name only once.
+                const personRoots = new Set(children.filter(folder => folder.workspaceArea && !folder.auditAssignmentId).map(folder => folder._id));
+                const descendants = children.filter(folder => !personRoots.has(folder._id));
+                const ids = new Set(descendants.map(folder => folder._id));
+                return [{_id:rootId, name:person.name, parentId:null, auditorId:person._id,
+                    permissions:{view:true}, virtualAuditor:true}, ...descendants.map(folder => ({...folder, parentId:ids.has(folder.parentId) ? folder.parentId : rootId}))];
+            });
+        },
+        get repositoryFolder() { return this.activeRepositoryFolders.find(f => f._id === this.repositoryId); },
+        get workspaceAuditorId() {
+            if (this.currentView !== 'auditors') return '';
+            let folder = this.repositoryFolder; const seen = new Set();
+            while (folder && !seen.has(folder._id)) {
+                if (folder.virtualAuditor) return folder.auditorId;
+                seen.add(folder._id); folder = this.activeRepositoryFolders.find(item => item._id === folder.parentId);
+            }
+            return '';
+        },
         get repositoryChildren() {
-            let folders = this.tree.repositoryFolders || [];
+            let folders = this.activeRepositoryFolders;
             if (!this.repositoryId && ['my','cycles'].includes(this.currentView) && folders.some(folder => folder.cycleRoot)) {
                 return folders.filter(folder => folder.cycleRoot && (this.currentView !== 'my' || folder.currentCycle)
                     && (!this.search || folder.name.toLowerCase().includes(this.search.toLowerCase())));
@@ -72,7 +96,8 @@ document.addEventListener('alpine:init', () => {
                 folders = folders.filter(f => f.folderPolicy === 'department' && f.departmentId === this.unitId);
             }
             if (this.currentView === 'cycles') folders = folders.filter(f => f.auditRelated);
-            if (this.currentView === 'assigned') folders = folders.filter(f => (f.workspaceArea && (f.workspaceRoot || f.auditorId === this.tree.actorId)) || (['evidence','notes'].includes(f.folderPolicy) && (this.tree.assignedAudits || []).some(a => a._id === f.auditAssignmentId)));
+            if (this.currentView === 'assigned') folders = folders.filter(f => ['evidence','notes'].includes(f.folderPolicy)
+                && (this.tree.assignedAudits || []).some(a => a._id === f.auditAssignmentId));
             if (this.currentView === 'starred') return folders.filter(f => f.isStarred && (!this.search || f.name.toLowerCase().includes(this.search.toLowerCase())));
             const visibleIds = new Set(folders.map(f => f._id));
             return folders.filter(f => (this.repositoryId ? f.parentId === this.repositoryId : !f.parentId || !visibleIds.has(f.parentId))
@@ -116,6 +141,7 @@ document.addEventListener('alpine:init', () => {
         },
         get currentFolderPermissions() {
             if (this.tree.canViewDocuments === false) return {};
+            if (this.currentView === 'auditors' && (!this.repositoryId || this.repositoryFolder?.virtualAuditor)) return {};
             if (this.currentView === 'my' && !this.unitId && !this.repositoryId && this.collegeId) return {};
             if (this.repositoryMode) return this.repositoryFolder?.permissions || {create: !!this.folderPolicies.length};
             if (!['my','department'].includes(this.currentView) || !this.unit) return {};
@@ -134,6 +160,7 @@ document.addEventListener('alpine:init', () => {
             if (this.currentView === 'shared') return 'No documents have been shared with you.';
             if (this.currentView === 'starred') return 'No starred files or folders yet.';
             if (this.currentView === 'assigned') return !(this.tree.assignedAudits || []).length ? 'No assigned audits yet.' : 'No folders have been created for your assigned audits.';
+            if (this.currentView === 'auditors') return this.repositoryId ? 'No authorized folders are available for this auditor yet.' : 'No auditors are available in your cluster or assigned units.';
             if (this.currentView === 'cycles') return 'No audit records available.';
             if (this.currentView === 'recent') return 'No recently opened files yet.';
             return 'This folder is empty.';
@@ -224,6 +251,7 @@ document.addEventListener('alpine:init', () => {
         },
         views: [
             {id:'my', name:'My Drive', icon:'M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8 M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'},
+            {id:'auditors', name:'Auditors', icon:'M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M20 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75'},
             {id:'department', name:'My Department', icon:'M4 21V3h16v18 M9 7h6 M9 11h6'},
             {id:'assigned', name:'Assigned Audits', icon:'M9 2h6v4H9z M6 4H4v18h16V4h-2 M9 14l2 2 4-4'},
             {id:'shared', name:'Shared with Me', icon:'M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1 M2 13h10 m-3 3 3-3-3-3'},
@@ -409,7 +437,7 @@ document.addEventListener('alpine:init', () => {
                     this.loadedLocationKey = locationKey;
                     return;
                 }
-                if (this.repositoryFolder?.navigationOnly || (!this.repositoryId && ['my','cycles','assigned'].includes(this.currentView)
+                if ((this.currentView === 'auditors' && !this.repositoryId) || this.repositoryFolder?.navigationOnly || (!this.repositoryId && ['my','cycles','assigned'].includes(this.currentView)
                     && !this.unitId && (this.tree.repositoryFolders || []).some(folder => folder.cycleRoot))) {
                     this.documents = []; this.meta = {total:0,lastPage:1,currentPage:1}; this.page = 1;
                     this.loadedLocationKey = locationKey;
@@ -426,8 +454,9 @@ document.addEventListener('alpine:init', () => {
                     }
                 }
                 const params = { page: this.currentView === 'recent' ? 1 : page, perPage: this.currentView === 'recent' ? 5 : this.perPage, search: this.search || undefined, unitId: this.unitId || undefined,
-                    categoryId: this.categoryId || undefined, recordType: this.recordType || undefined, collegeId: this.collegeId || undefined,
-                    view: this.currentView, sort: this.sort, scope:['my','department','cycles','assigned'].includes(this.currentView) ? 'current' : 'authorized', ...(this.currentView === 'audit' ? this.archivePath : {}) };
+                    categoryId: this.repositoryFolder?.virtualAuditor ? undefined : (this.categoryId || undefined), recordType: this.recordType || undefined, collegeId: this.collegeId || undefined,
+                    view: this.currentView, sort: this.sort, scope:['my','department','cycles','assigned','auditors'].includes(this.currentView) ? 'current' : 'authorized',
+                    workspaceAuditorId:this.workspaceAuditorId || undefined, ...(this.currentView === 'audit' ? this.archivePath : {}) };
                 const response = await window.axios.get('/api/v1/documents', { params, signal:controller.signal, timeout:30000 });
                 if (number !== this.requestNumber) return;
                 this.documents = response.data.data; this.meta = response.data.meta;
@@ -452,14 +481,14 @@ document.addEventListener('alpine:init', () => {
             while (category && !trail.some(item => item._id === category._id)) {
                 trail.unshift(category); category = this.tree.categories.find(item => item._id === category.parentId);
             }
-            return trail;
+            return trail.filter(folder => folder.userManaged || folder._id === this.categoryId);
         },
         get breadcrumbs() {
             if (this.repositoryMode) {
                 const trail = []; let folder = this.repositoryFolder;
                 while (folder && !trail.some(f => f.key === folder._id)) {
                     trail.unshift({key:folder._id,name:folder.name,repositoryFolder:folder});
-                    folder = (this.tree.repositoryFolders || []).find(f => f._id === folder.parentId);
+                    folder = this.activeRepositoryFolders.find(f => f._id === folder.parentId);
                 }
                 return [{key:'repository-root',name:this.currentView === 'my' ? 'My Drive' : this.viewName,repositoryFolder:null},...trail];
             }
@@ -477,12 +506,25 @@ document.addEventListener('alpine:init', () => {
             && (!this.search || unit.name.toLowerCase().includes(this.search.toLowerCase()))); },
         get categories() {
             if (this.tree.canViewDocuments === false) return [];
-            if (this.currentView === 'starred') return this.tree.categories.filter(f => f.isStarred && !f.folderPolicy && (!this.search || f.name.toLowerCase().includes(this.search.toLowerCase())));
+            // The browser shows workspace subfolders; system categories remain available to document forms.
+            if (this.currentView === 'starred') return this.tree.categories.filter(f => f.userManaged && f.isStarred && !f.folderPolicy && (!this.search || f.name.toLowerCase().includes(this.search.toLowerCase())));
             if (!this.unit || this.repositoryId) return [];
-            return this.tree.categories.filter(category => category.collegeId === this.unit.collegeId && category.unitType === this.unit.unitType
+            return this.tree.categories.filter(category => category.userManaged && category.collegeId === this.unit.collegeId && category.unitType === this.unit.unitType
                 && !category.folderPolicy
                 && (!category.departmentId || category.departmentId === this.unitId)
-                && category.parentId === (this.categoryId || null) && (!this.search || `${category.code} ${category.name}`.toLowerCase().includes(this.search.toLowerCase())));
+                && this.workspaceParentId(category) === (this.categoryId || null) && (!this.search || `${category.code} ${category.name}`.toLowerCase().includes(this.search.toLowerCase())));
+        },
+        workspaceParentId(folder) {
+            let parentId = folder?.parentId || null;
+            const seen = new Set([folder?._id]);
+            while (parentId && parentId !== this.categoryId && !seen.has(parentId)) {
+                seen.add(parentId);
+                const parent = this.tree.categories.find(category => category._id === parentId);
+                if (!parent || parent.userManaged || parent.folderPolicy || parent.collegeId !== folder.collegeId
+                    || parent.unitType !== folder.unitType || (parent.departmentId && parent.departmentId !== this.unitId)) break;
+                parentId = parent.parentId || null;
+            }
+            return parentId;
         },
         get canCreate() { return this.tree.units.some(unit => unit.canCreate && (!this.unitId || unit._id === this.unitId)); },
         get formCategories() {
@@ -500,7 +542,7 @@ document.addEventListener('alpine:init', () => {
             return this.openLocation({ college, unit, category });
         },
         openLocation({ college, unit, category, auditPath, repositoryId }) {
-            if (repositoryId || (repositoryId !== undefined && ['cycles','assigned'].includes(this.currentView))) return this.openRepositoryFolder((this.tree.repositoryFolders || []).find(f=>f._id === repositoryId) || null, false);
+            if (repositoryId || (repositoryId !== undefined && ['cycles','assigned','auditors'].includes(this.currentView))) return this.openRepositoryFolder(this.activeRepositoryFolders.find(f=>f._id === repositoryId) || null, false);
             this.repositoryId = '';
             this.collegeId = college; this.unitId = unit; this.categoryId = category;
             if (this.currentView === 'audit') this.archivePath = {...(auditPath || {})};
@@ -514,12 +556,12 @@ document.addEventListener('alpine:init', () => {
             return this.openLocation(this.navigationHistory[index]);
         },
         navigateUp() {
-            if (this.repositoryMode) return this.openRepositoryFolder((this.tree.repositoryFolders || []).find(f=>f._id === this.repositoryFolder?.parentId) || null);
+            if (this.repositoryMode) return this.openRepositoryFolder(this.activeRepositoryFolders.find(f=>f._id === this.repositoryFolder?.parentId) || null);
             if (this.currentView === 'audit') {
                 const path={...this.archivePath}; delete path[['planId','auditorId','campusId','collegeId','unitId'].filter(key=>path[key]).at(-1)];
                 return this.navigateAudit(path);
             }
-            if (this.categoryId) return this.navigate(this.collegeId, this.unitId, this.category?.parentId || '');
+            if (this.categoryId) return this.navigate(this.collegeId, this.unitId, this.workspaceParentId(this.category) || '');
             if (this.unitId) return this.navigate(this.collegeId);
             if (this.collegeId) return this.navigate();
         },

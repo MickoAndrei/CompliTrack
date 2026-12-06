@@ -146,7 +146,11 @@ html:has(.qms-explorer){scrollbar-gutter:stable}html:has(.qms-explorer dialog[op
 
 .qms-explorer .qms-search-actions .qms-new-control>.qms-gold{display:inline-flex;align-items:center;gap:8px;width:auto;min-width:120px;height:36px;min-height:36px;box-sizing:border-box;border-radius:999px;padding:0 16px;font-size:12px;font-weight:600;line-height:18px;white-space:nowrap;justify-content:center}.qms-explorer .qms-new-folder-icon{display:block;width:18px;height:18px;flex:none}
 .qms-explorer .qms-browser-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;min-width:0}.qms-explorer .qms-browser-controls>.qms-search-actions{flex:none;margin:0}.qms-explorer .qms-browser-controls>.qms-browser-heading{flex:1;min-width:0;margin:0;justify-content:flex-end}
-.qms-explorer .qms-new-control{display:flex;align-items:center;gap:8px}.qms-explorer .qms-upload-control{height:36px;min-height:36px;box-sizing:border-box;border-radius:999px;padding:0 12px;font-size:12px;white-space:nowrap}
+.qms-explorer .qms-new-control{display:flex;align-items:center;gap:12px}.qms-explorer .qms-upload-control{height:36px;min-height:36px;box-sizing:border-box;border-radius:999px;padding:0 12px;font-size:12px;white-space:nowrap}
+.qms-explorer .qms-upload-icon{display:block;width:18px;height:18px;flex:none}
+.qms-explorer .qms-upload-button{background:var(--color-ustp-gold,#ffc72c);border-color:var(--color-ustp-gold,#ffc72c);color:var(--qms-navy)}
+.qms-explorer .qms-upload-button:hover{background:#ffd969;border-color:#e5b52c}
+.qms-explorer .qms-empty-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px;margin-top:12px}
 .qms-folder-dialog .qms-folder-note{display:flex;align-items:flex-start;gap:12px;margin:0;padding:14px 16px;border:1px solid #f4dfaa;border-left:4px solid #d9a514;border-radius:10px;background:#fff9e9;color:#554520;box-sizing:border-box}.qms-folder-dialog .qms-folder-note>svg{display:block;width:20px;height:20px;flex:0 0 20px;margin-top:1px;color:#a67b10}.qms-folder-dialog .qms-folder-note>div{min-width:0}.qms-folder-dialog .qms-folder-note strong{display:block;font-size:12px;line-height:1.6;font-weight:600}.qms-folder-dialog .qms-folder-note p{margin:5px 0 0;font-size:11px;line-height:1.7;color:#736344}
 .qms-explorer .qms-new-control>.qms-action-popover{left:0;right:auto;min-width:160px}.qms-explorer .qms-department-selection{font-size:12px;color:#687a92;margin:8px 0 16px}.qms-folder-details,.qms-document-action{width:min(540px,calc(100vw - 28px))}.qms-document-action .qms-dialog-body label{display:grid;gap:8px}.qms-folder-details .qms-metadata dd{overflow-wrap:anywhere}.qms-explorer .qms-main .qms-folder-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.qms-explorer .qms-main .qms-folder-grid>.qms-folder-row-heading{display:none}.qms-explorer .qms-main .qms-folder-grid .qms-folder{grid-template-columns:minmax(0,1fr);min-height:88px;border:1px solid var(--qms-border);border-radius:12px;padding:14px 40px 14px 16px}.qms-explorer .qms-main .qms-folder-grid .qms-folder-row-owner{grid-column:1;grid-row:2;padding-left:44px;font-size:11px}.qms-explorer .qms-main .qms-folder-grid .qms-folder-row-date,.qms-explorer .qms-main .qms-folder-grid .qms-folder-row-size{display:none}.qms-explorer .qms-main .qms-folder-grid .qms-folder strong{white-space:nowrap}.qms-explorer .qms-repository-browser:has(.qms-folders:empty){margin-bottom:0}@media(min-width:701px){.qms-explorer>.qms-workspace{height:calc(100dvh - 100px);min-height:0;overflow:hidden}.qms-explorer .qms-sidebar,.qms-explorer .qms-main{overflow-y:auto;min-height:0;overscroll-behavior:contain}.qms-explorer{min-height:0}}@media(max-width:700px){.qms-explorer .qms-main .qms-folder-grid{grid-template-columns:minmax(0,1fr)}.qms-explorer .qms-main .qms-folder-grid .qms-folder-row-owner{padding-left:36px}.qms-explorer .qms-main .qms-folder-grid .qms-folder-icon{left:16px}}
 @media(min-width:701px){.qms-explorer .qms-main{scrollbar-gutter:stable}}
@@ -169,9 +173,9 @@ html:has(.qms-explorer){height:100%;overflow:hidden;scrollbar-gutter:auto}body:h
 .qms-explorer .qms-skeleton-summary-line:last-child{width:120px;margin:0}
 .qms-explorer .qms-skeleton-mobile-toggle{display:none}
 .qms-explorer .qms-skeleton-browser-controls{min-height:40px}
-.qms-explorer .qms-skeleton-create-actions{display:flex;align-items:center;gap:8px}
+.qms-explorer .qms-skeleton-create-actions{display:flex;align-items:center;gap:12px}
 .qms-explorer .qms-skeleton-new-folder{width:126px;height:36px;border-radius:999px}
-.qms-explorer .qms-skeleton-upload-button{width:90px;height:36px;border-radius:999px}
+.qms-explorer .qms-skeleton-upload-button{width:120px;height:36px;border-radius:999px}
 .qms-explorer .qms-skeleton-layout{width:86px;height:40px;border-radius:999px;flex:none}
 .qms-explorer .qms-main .qms-skeleton-folder{display:grid;position:relative;grid-template-columns:minmax(0,2.4fr) minmax(0,1fr) minmax(0,1.2fr) 80px 32px;column-gap:18px;row-gap:0;align-items:center;align-content:center;min-height:60px;padding:12px 16px;box-sizing:border-box;border:0;border-bottom:1px solid #d5d8dc;border-radius:0;background:transparent}
 .qms-explorer .qms-main .qms-skeleton-folder>.qms-skeleton-icon{position:absolute;left:16px;top:50%;transform:translateY(-50%);width:24px;height:24px;margin:0;border-radius:4px}
@@ -187,7 +191,7 @@ html:has(.qms-explorer){height:100%;overflow:hidden;scrollbar-gutter:auto}body:h
 .qms-explorer .qms-folder-grid .qms-skeleton-folder-menu{position:absolute;top:18px;right:18px}
 @media(max-width:1100px){.qms-explorer .qms-main .qms-skeleton-folder{grid-template-columns:minmax(0,2fr) minmax(0,1fr) 72px 28px;column-gap:12px}.qms-explorer .qms-skeleton-folder-owner{display:none}.qms-explorer .qms-skeleton-folder-date{grid-column:2}.qms-explorer .qms-skeleton-folder-size{grid-column:3}.qms-explorer .qms-skeleton-folder-menu{grid-column:4}}
 @media(max-width:700px){.qms-explorer .qms-skeleton-mobile-toggle{display:block;height:32px;width:100%;border-radius:8px;margin:0 0 10px}.qms-explorer .qms-skeleton-view-nav{display:flex;gap:6px;margin:0;overflow:hidden}.qms-explorer .qms-skeleton-nav-item{height:38px;min-width:110px;padding:8px 10px;flex:none}.qms-explorer .qms-skeleton-nav-label{width:72px}.qms-explorer .qms-skeleton-layout{width:70px;height:38px}.qms-explorer .qms-main .qms-skeleton-folder{grid-template-columns:minmax(0,1fr) 50px 28px;column-gap:8px;padding-left:8px;padding-right:8px}.qms-explorer .qms-skeleton-folder-date{display:none}.qms-explorer .qms-skeleton-folder-size{grid-column:2}.qms-explorer .qms-skeleton-folder-menu{grid-column:3}.qms-explorer .qms-main .qms-skeleton-folder>.qms-skeleton-icon{left:8px}.qms-explorer .qms-main .qms-skeleton-folder-name{padding-left:36px}.qms-explorer .qms-folder-grid .qms-skeleton-folder-owner{margin-left:36px}.qms-explorer .qms-main .qms-folder-grid .qms-skeleton-icon{left:16px}}
-@media(max-width:400px){.qms-explorer .qms-skeleton-new-folder{width:96px}.qms-explorer .qms-skeleton-upload-button{width:72px}.qms-explorer .qms-search-actions .qms-new-control>.qms-gold{min-width:0;padding:0 8px;font-size:11px;gap:6px}.qms-explorer .qms-new-folder-icon{width:16px;height:16px}.qms-explorer .qms-upload-control{padding:0 8px;font-size:11px}}
+@media(max-width:400px){.qms-explorer .qms-skeleton-new-folder{width:96px}.qms-explorer .qms-skeleton-upload-button{width:100px}.qms-explorer .qms-search-actions .qms-new-control>.qms-gold{min-width:0;padding:0 8px;font-size:11px;gap:6px}.qms-explorer .qms-new-folder-icon,.qms-explorer .qms-upload-icon{width:16px;height:16px}.qms-explorer .qms-upload-control{padding:0 8px;font-size:11px}}
 .qms-upload .corrective-upload-dropzone{display:flex;width:100%;min-height:145px;align-items:center;justify-content:center;padding:20px 16px;border:2px dashed var(--qms-border,#cbd5e1);border-radius:8px;background:#fbfcfe;text-align:center;cursor:pointer}
 .qms-upload .corrective-upload-dropzone:is(:hover,.is-dragging){border-color:#d5a835;background:#fffbef}
 .qms-upload .corrective-upload-dropzone.has-file{border-color:#94a3b8;background:#f8fafc}
@@ -209,24 +213,25 @@ html:has(.qms-explorer){height:100%;overflow:hidden;scrollbar-gutter:auto}body:h
 
 .qms-explorer .qms-documents:not(.is-list) .qms-file-name h4{display:block;white-space:nowrap;word-break:normal;overflow-wrap:normal;overflow:hidden;text-overflow:ellipsis}
 
-/* Collapse Files into a narrow rail while keeping the toggle available. */
-.qms-explorer .qms-sidebar-controls{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 14px;padding-left:10px;min-height:32px}
-.qms-explorer .qms-sidebar-controls .qms-nav-caption{display:block;margin:0}
-[data-portal-role] #main-content .qms-explorer .qms-sidebar-toggle{display:inline-flex;align-items:center;justify-content:center;flex:0 0 32px;width:32px;height:32px;min-height:0;padding:0;border:1px solid var(--qms-border);border-radius:7px;background:#fff;color:var(--qms-navy);cursor:pointer}
-.qms-explorer .qms-sidebar-toggle svg{display:block;flex:none;width:18px;height:18px}
-.qms-explorer .qms-sidebar-toggle:hover{background:#eef3f9}
-.qms-explorer .qms-sidebar-toggle:focus-visible{outline:2px solid #ba8a09;outline-offset:2px}
-.qms-explorer>.qms-workspace.is-sidebar-collapsed{grid-template-columns:52px minmax(0,1fr)}
-.qms-explorer .is-sidebar-collapsed>.qms-sidebar{padding:28px 10px}
-.qms-explorer .is-sidebar-collapsed>.qms-sidebar>:not(.qms-sidebar-controls),.qms-explorer .is-sidebar-collapsed .qms-sidebar-controls .qms-nav-caption{display:none}
-.qms-explorer .is-sidebar-collapsed .qms-sidebar-controls{padding:0;justify-content:center}
+/* Document views share the creation toolbar instead of an inner sidebar. */
+.qms-explorer>.qms-workspace{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.qms-explorer .qms-browser-controls>.qms-browser-heading{flex:none;margin-left:auto}
+.qms-explorer .qms-browser-controls>.qms-view-nav,
+.qms-explorer .qms-browser-controls>.qms-skeleton-view-nav{display:flex;align-items:center;flex:1;min-width:0;gap:4px;margin:0;padding:4px;overflow-x:auto;scrollbar-width:thin}
+.qms-explorer .qms-browser-controls>.qms-view-nav button{flex:none;width:auto;min-height:36px;padding:7px 10px;gap:7px;white-space:nowrap;line-height:22px}
+.qms-explorer .qms-browser-controls>.qms-skeleton-view-nav{overflow:hidden}
+.qms-explorer .qms-browser-controls .qms-skeleton-nav-item{display:flex;align-items:center;flex:none;height:36px;min-width:0;padding:7px 10px;gap:7px}
+.qms-explorer .qms-browser-controls .qms-skeleton-nav-label{width:86px}
+.qms-explorer .qms-storage-summary{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:24px;padding-top:14px;border-top:1px solid var(--qms-border)}
+.qms-explorer .attention-pagination{margin-top:0;justify-content:space-between}
 @media(max-width:700px){
-  .qms-explorer>.qms-workspace.is-sidebar-collapsed{grid-template-columns:minmax(0,1fr)}
-  .qms-explorer .is-sidebar-collapsed>.qms-sidebar{padding:10px 12px}
-  .qms-explorer .is-sidebar-collapsed .qms-sidebar-controls{margin:0;justify-content:flex-end}
+  .qms-explorer .qms-browser-controls{flex-wrap:wrap;gap:8px}
+  .qms-explorer .qms-browser-controls>.qms-view-nav,
+  .qms-explorer .qms-browser-controls>.qms-skeleton-view-nav{order:1;flex-basis:100%}
+  .qms-explorer .qms-browser-controls>.qms-skeleton-layout{margin-left:auto}
 }
 
-/* Column visibility follows the file pane, including sidebar size changes. */
+/* Column visibility follows the file pane width. */
 .qms-explorer .qms-main{container:qms-files / inline-size}
 .qms-explorer .qms-main .qms-folders{
   --qms-folder-columns:minmax(0,1fr) 50px 28px;

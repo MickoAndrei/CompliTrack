@@ -2,13 +2,13 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const source = fs.readFileSync('resources/js/audit-plans.js', 'utf8').replace(/^import .*;\r?\n/, 'const portalDate = value => value;\n');
-function factories() {
+function factories(fakeWindow = {}) {
     const components = {};
-    new Function('document', 'window', 'Alpine', source)({addEventListener: (event, callback) => callback()}, {}, {data: (name, factory) => components[name] = factory});
+    new Function('document', 'window', 'Alpine', source)({addEventListener: (event, callback) => callback()}, fakeWindow, {data: (name, factory) => components[name] = factory});
     return components;
 }
-function plan() {
-    const vm = factories().auditPlans();
+function plan(fakeWindow = {}) {
+    const vm = factories(fakeWindow).auditPlans();
     vm.data = {currentPreparer: {id: 'atl', name: 'Preparing ATL'}, campuses: [{id: 'c1'}, {id: 'c2'}],
         organizationGroups: [{id: 'g1', name: 'Group one', campusId: 'c1'}, {id: 'g2', name: 'Group two', campusId: 'c2'}],
         units: [{id: 'u1', name: 'Unit one', campusId: 'c1', collegeId: 'g1'}, {id: 'u2', name: 'Standalone office', campusId: 'c1', collegeId: null}, {id: 'u3', name: 'Unit three', campusId: 'c2', collegeId: 'g2'}],
@@ -19,6 +19,34 @@ function plan() {
         secretaryId: 'a1', dailySecretaries: [], scheduleEntries: [{id: 'stable-joint', type: 'audit_session', date: '2027-01-02', startTime: '08:00', endTime: '09:00', processArea: 'Preserve descriptive process', unitId: 'u1', auditorIds: ['a1'], additionalUnitMappings: [{unitId: 'u2', auditorIds: ['a1','a2']}], controlledRevisionIds: ['r1'], standardRevisionIds: ['r1','r2']}, {id: 'meeting', type: 'meeting', participantGroups: ['top_management'], processArea: 'Opening'}, {id: 'break', type: 'break', endTime: '', processArea: 'Break'}]};
     return vm;
 }
+test('uploading a reference selects its exact working revision and requires an authorized covered unit', async () => {
+    let posted;
+    const vm = plan({axios:{post:async (url, data) => {posted = {url, data}; return {data:{data:{_id:'new-revision', canonicalDocumentId:'new-document',
+        title:'Reference title', documentReference:'DPM-1', versionNumber:1, revisionKind:'working', revisionState:'draft', referenceKind:'dpm'}}};}}});
+    vm.$refs = {referenceFile:{value:'file'}};
+    vm.referenceUpload = {kind:'dpm', unitId:'u3', code:'DPM-1', title:'Reference title', file:new Blob(['x']), authorized:true};
+    await vm.uploadPlanReference();
+    assert.equal(posted, undefined); assert.match(vm.referenceUploadError, /covered department/);
+    vm.referenceUpload.unitId = 'u1'; await vm.uploadPlanReference();
+    assert.equal(posted.url, '/api/v1/documents/upload');
+    assert.equal(posted.data.get('referenceKind'), 'dpm'); assert.equal(posted.data.get('repositoryArea'), 'reference_standards');
+    assert.equal(posted.data.get('documentReference'), 'DPM-1');
+    assert.ok(vm.draft.referenceRevisionIds.includes('new-revision')); assert.match(vm.referenceName('new-revision'), /Working draft/);
+    assert.equal(vm.referenceUploadOpen, false); assert.equal(vm.dirty, true);
+});
+test('registering an external reference requires attestation and selects the returned official revision', async () => {
+    let posted;
+    const registration = {status:'atl_attested', source:'Source', sourceRevision:'2025', approvalReference:'APP-1'};
+    const vm = plan({axios:{post:async (url, data) => {posted = {url, data}; return {data:{data:{_id:'official-revision', canonicalDocumentId:'doc', title:'Standard', documentReference:'STD-1', versionNumber:1, revisionKind:'official', revisionState:'active', referenceKind:'standard', externalReferenceRegistration:registration}}};}}});
+    vm.$refs = {referenceFile:{value:'file'}};
+    vm.referenceUpload = {kind:'standard', unitId:'u1', code:'STD-1', title:'Standard', file:new Blob(['x']), authorized:true,
+        registrationMode:'external_approved', source:'Source', sourceRevision:'2025', approvalAuthority:'Authority', approvalReference:'APP-1', approvalDate:'2025-01-01', effectiveDate:'2025-01-02', approvalAttested:false};
+    await vm.uploadPlanReference(); assert.equal(posted, undefined); assert.match(vm.referenceUploadError, /attest/);
+    vm.referenceUpload.approvalAttested = true; await vm.uploadPlanReference();
+    assert.equal(posted.data.get('registrationMode'), 'external_approved'); assert.equal(posted.data.get('approvalReference'), 'APP-1');
+    assert.equal(posted.data.get('approvalAttested'), '1'); assert.ok(vm.draft.referenceRevisionIds.includes('official-revision'));
+    assert.match(vm.referenceName('official-revision'), /ATL-attested external approval/);
+});
 function selector(multiple = true) {
     const vm = factories().auditPlanSelector({multiple, required: false, clearable: !multiple, label: 'Fixture options'});
     vm.$refs = {input: {setCustomValidity(message) {this.validation = message;}, focus() {}}, results: {style: {}}};

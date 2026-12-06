@@ -99,8 +99,17 @@ class QmsRepositoryPolicy
 
     public function permissions(User $actor, QmsCategory $folder): array
     {
+        $attributes = request()->attributes;
+        if (!$attributes->get('qms.cacheScopes', false)) { return $this->resolvePermissions($actor, $folder); }
+        $key = 'qms.repository.permissions.'.(string) $actor->getKey().'.'.(string) $folder->getKey();
+        if (!$attributes->has($key)) { $attributes->set($key, $this->resolvePermissions($actor, $folder)); }
+        return $attributes->get($key);
+    }
+
+    private function resolvePermissions(User $actor, QmsCategory $folder): array
+    {
         $permissions = array_fill_keys(QmsFolderAccess::ACTIONS, false);
-        if (!$actor->isActive || !$folder->isActive || !app(OrganizationScope::class)->colleges()->where('_id', $folder->collegeId)->exists()) { return $permissions; }
+        if (!$actor->isActive || !$folder->isActive || !$this->eligibleCollege((string) $folder->collegeId)) { return $permissions; }
         $unit = $folder->departmentId ? $this->unit((string) $folder->departmentId) : null;
         if ($folder->departmentId && (!$unit || (string) $unit->collegeId !== (string) $folder->collegeId)) { return $permissions; }
         if ($this->leader($actor) && $folder->departmentId && app(OrganizationScope::class)->manages($actor, $folder->departmentId)) { return array_fill_keys(QmsFolderAccess::ACTIONS, true); }
@@ -130,6 +139,16 @@ class QmsRepositoryPolicy
             if ($member && $grant) { $permissions['upload'] = in_array('upload', $grant['actions'] ?? [], true) && in_array('view', $grant['actions'] ?? [], true); }
         }
         return $permissions;
+    }
+
+    private function eligibleCollege(string $id): bool
+    {
+        $scope = app(OrganizationScope::class);
+        $attributes = request()->attributes;
+        if (!$attributes->get('qms.cacheScopes', false)) { return $scope->colleges()->where('_id', $id)->exists(); }
+        $key = 'qms.repository.colleges';
+        if (!$attributes->has($key)) { $attributes->set($key, array_map('strval', $scope->eligibleColleges()->modelKeys())); }
+        return in_array($id, $attributes->get($key), true);
     }
 
     public function options(User $actor): array

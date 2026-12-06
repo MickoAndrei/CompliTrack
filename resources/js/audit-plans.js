@@ -130,6 +130,7 @@ document.addEventListener('alpine:init', () => {
         dateErrors: {scheduleStart: '', scheduleEnd: ''},
         dateText: {scheduleStart: datePattern, scheduleEnd: datePattern},
         attachment: null, uploadFile: null, uploadAttempt: null, uploadError: '', uploading: false, uploadProgress: 0, createRequestId: '',
+        referenceUploadOpen: false, referenceUploadError: '', referenceUpload: {kind:'standard', unitId:'', code:'', title:'', file:null, authorized:false, registrationMode:'working'},
         loading: true, saving: false, error: '', loadError: '', notice: '', editing: null, selected: '', remarks: {}, evidence: {}, draft: {},
         date: portalDate, statusFilter: '', search: '', unitFilter: '', sortBy: 'newest', page: 1, perPage: 10, detailId: null,
         step: 1, dirty: false, selectAllUnits: true, scheduleDraft: {}, scheduleEditIndex: -1, dayPage: 0, selectionChanges: [], scheduleNotice: '',
@@ -160,7 +161,7 @@ document.addEventListener('alpine:init', () => {
         unitNames(row) { return (row.plan.header.unitIds || []).map(id => this.unitName(id)).join(', ') || '—'; },
         unitName(id) { return this.data.units.find(unit => unit.id === id)?.name || id || 'Not selected'; },
         auditorName(id) { return [...this.teamKnownAuditors,...this.data.auditors].find(person => person.id === id)?.name || this.data.reviewers.find(person => person.id === id)?.name || id || 'Not selected'; },
-        referenceName(id) { const item = this.data.references.find(reference => reference.revisionId === id); return item ? `${item.reference || item.title} · R${item.revisionNumber || '?'}` : id; },
+        referenceName(id) { const item = this.data.references.find(reference => reference.revisionId === id); return item ? `${item.reference || item.title} · R${item.revisionNumber || '?'}${item.revisionKind === 'working' ? ' · Working draft' : ''}${item.externalReferenceRegistration ? ' · ATL-attested external approval' : ''}` : id; },
         timeLabel(entry) { return entry.startTime + (entry.endTime ? '–' + entry.endTime : ' (end not specified)'); },
         mappingLabel(entry) { return [{unitId:entry.unitId,auditorIds:entry.auditorIds || []},...(entry.additionalUnitMappings || [])]
             .map(mapping => this.unitName(mapping.unitId) + ': ' + mapping.auditorIds.map(id => this.auditorName(id)).join(', ')).join('; '); },
@@ -291,8 +292,47 @@ document.addEventListener('alpine:init', () => {
         },
         get referenceOptions() { return (this.data.references || []).map(reference => ({id: reference.revisionId,
             name: [reference.reference, reference.title, 'R' + reference.revisionNumber].filter(Boolean).join(' · '),
-            detail: [reference.revisionKind, reference.revisionState].filter(Boolean).map(value => value[0].toUpperCase() + value.slice(1)).join(' · ')})); },
+            detail: [reference.referenceKind === 'dpm' ? 'DPM' : reference.referenceKind === 'standard' ? 'Reference standard' : '',
+                reference.externalReferenceRegistration ? 'ATL-attested external approval' : '',
+                ...[reference.revisionKind, reference.revisionState].filter(Boolean).map(value => value[0].toUpperCase() + value.slice(1))].filter(Boolean).join(' · ')})); },
         get selectedReferenceOptions() { return this.referenceOptions.filter(reference => this.draft.referenceRevisionIds.includes(reference.id)); },
+        async uploadPlanReference() {
+            const input = this.referenceUpload;
+            this.referenceUploadError = '';
+            if (!['standard', 'dpm'].includes(input.kind) || !this.draft.unitIds.includes(input.unitId)
+                || !input.code.trim() || !input.title.trim() || !input.file || !input.authorized) {
+                this.referenceUploadError = 'Choose a covered department, reference type, code and file, and confirm you may upload it.'; return;
+            }
+            if (input.registrationMode === 'external_approved' && (!input.source?.trim() || !input.sourceRevision?.trim()
+                || !input.approvalAuthority?.trim() || !input.approvalReference?.trim() || !input.approvalDate || !input.effectiveDate || !input.approvalAttested)) {
+                this.referenceUploadError = 'Enter the source, revision and approval details, and attest to the existing approval.'; return;
+            }
+            this.uploading = true;
+            try {
+                const form = new FormData();
+                Object.entries({purpose:'qms', unitId:input.unitId, title:input.title.trim(), documentReference:input.code.trim(),
+                    referenceKind:input.kind, documentClass:'controlled_reference', repositoryArea:'reference_standards',
+                    recordType:'file', visibility:'department', copyAuthorized:'1'}).forEach(([key,value]) => form.append(key,value));
+                if (input.registrationMode === 'external_approved') {
+                    Object.entries({registrationMode:input.registrationMode, source:input.source.trim(), sourceRevision:input.sourceRevision.trim(),
+                        approvalAuthority:input.approvalAuthority.trim(), approvalReference:input.approvalReference.trim(),
+                        approvalDate:input.approvalDate, effectiveDate:input.effectiveDate, approvalAttested:'1'}).forEach(([key,value]) => form.append(key,value));
+                }
+                form.append('file', input.file);
+                const {data} = await window.axios.post('/api/v1/documents/upload', form);
+                const document = data.data;
+                this.data.references.push({documentId:document.canonicalDocumentId, revisionId:document._id,
+                    revisionNumber:document.versionNumber, title:document.title, reference:document.documentReference,
+                    revisionKind:document.revisionKind, revisionState:document.revisionState, referenceKind:document.referenceKind,
+                    externalReferenceRegistration:document.externalReferenceRegistration});
+                this.draft.referenceRevisionIds = [...this.draft.referenceRevisionIds, document._id];
+                this.dirty = true;
+                this.referenceUpload = {kind:'standard', unitId:'', code:'', title:'', file:null, authorized:false, registrationMode:'working'};
+                if (this.$refs.referenceFile) this.$refs.referenceFile.value = '';
+                this.referenceUploadOpen = false;
+            } catch (error) { this.referenceUploadError = errorMessage(error, 'Unable to upload the reference.'); }
+            finally { this.uploading = false; }
+        },
         scheduledAuditorOptions() { return this.eligibleTeamOptions.filter(person => this.teamIds.includes(person.id)); },
         mappingUnitOptions(mapping = this.scheduleDraft) { return this.campusUnits.filter(unit => this.draft.unitIds.includes(unit.id)
             && (mapping === this.scheduleDraft || unit.id !== this.scheduleDraft.unitId)
@@ -696,6 +736,7 @@ document.addEventListener('alpine:init', () => {
             this.teamOptionsAbort?.abort(); this.teamOptionsRequest++; this.teamOptionsResult=null; this.teamOptionsError=''; this.teamOptionsLoading=false;
             this.editorGeneration++; this.scheduleDraft = {}; this.scheduleEditIndex = -1; this.scheduleNotice = '';
             this.attachment = row?.attachment || row?.plan?.header?.supportingAttachment || null; this.uploadFile = null; this.uploadAttempt = null; this.uploadError = ''; this.createRequestId = globalThis.crypto?.randomUUID?.() || '';
+            this.referenceUploadOpen = false; this.referenceUploadError = ''; this.referenceUpload = {kind:'standard', unitId:'', code:'', title:'', file:null, authorized:false, registrationMode:'working'};
             this.editing = row; this.selected = row?.id || ''; this.error = ''; this.notice = ''; this.step = 1; this.dayPage = 0; this.selectionChanges = [];
             const stored = clone(row?.plan?.header || {}); this.draft = { ...this.blank(), ...stored };
             this.draft.campusIds = stored.campusIds?.length ? [...stored.campusIds] : (stored.campusId ? [stored.campusId] : []);

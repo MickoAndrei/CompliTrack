@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Models\{ArchiveDocument, Audit, Campus, College, Department, DesignationReference, IqaCluster, IqaClusterMembership, User};
+use App\Models\{ArchiveDocument, Audit, Campus, College, Department, DesignationReference, IqaCluster, IqaClusterMembership, QmsCategory, User};
 use App\Services\{IqaClusterRegistry, IqaTeamEligibility};
 use Illuminate\Support\Facades\File;
 use MongoDB\BSON\ObjectId;
@@ -68,6 +68,112 @@ class IqaClusterMongoTest extends TestCase
     {
         return '/api/v1/audit-plans/team-options?'.http_build_query(['campusId'=>(string)$this->campus->getKey(),
             'unitIds'=>[(string)$this->unit->getKey()],'scheduleStart'=>now()->addDays(2)->toDateString(),'scheduleEnd'=>now()->addDays(3)->toDateString()]);
+    }
+
+    public function test_qms_tree_keeps_cluster_administrator_scope_without_requerying_it_per_category(): void
+    {
+        config(['organization.institutionalGovernanceEnabled' => false]);
+        $this->relation($this->cluster, 'unverified');
+        $this->atl->forceFill(['archiveResponsibility' => 'cluster_administrator', 'archiveCluster' => (string) $this->cluster->getKey(),
+            'administrativeScopes' => []])->save();
+        $doc = ArchiveDocument::create(['title' => 'Cluster file', 'departmentId' => $this->unit->getKey(),
+            'collegeId' => $this->unit->collegeId, 'uploadedByUserId' => $this->auditor->getKey(),
+            'ownershipVerified' => true, 'recordType' => 'file', 'visibility' => 'department']);
+        $this->actingAs($this->atl);
+        $probe = new \Tests\Support\QmsQueryProbe();
+        \MongoDB\Driver\Monitoring\addSubscriber($probe);
+        try { $this->getJson('/api/v1/documents/tree')->assertOk()->assertJsonPath('total', 1)->assertJsonCount(1, 'units'); }
+        finally { \MongoDB\Driver\Monitoring\removeSubscriber($probe); }
+        $baseline = $probe->count;
+        for ($i = 0; $i < 20; $i++) {
+            QmsCategory::create(['collegeId' => $this->unit->collegeId, 'unitType' => $this->unit->unitType,
+                'code' => 'SYN-'.$i, 'name' => 'Category '.$i, 'isActive' => true, 'userManaged' => false]);
+        }
+        $probe = new \Tests\Support\QmsQueryProbe();
+        \MongoDB\Driver\Monitoring\addSubscriber($probe);
+        try { $this->getJson('/api/v1/documents/tree')->assertOk()->assertJsonPath('total', 1)->assertJsonCount(1, 'units'); }
+        finally { \MongoDB\Driver\Monitoring\removeSubscriber($probe); }
+        $this->assertLessThanOrEqual($baseline + 5, $probe->count, 'Adding categories must not repeatedly resolve the cluster scope.');
+        $this->getJson('/api/v1/documents?view=my&scope=current&unitId='.$this->unit->getKey())
+            ->assertOk()->assertJsonFragment(['_id' => (string) $doc->getKey()]);
+        $other = IqaCluster::create(['code' => 'SYN-OTHER', 'name' => 'Other cluster', 'isActive' => true]);
+        $this->atl->forceFill(['archiveCluster' => (string) $other->getKey()])->save();
+        $this->actingAs($this->atl->fresh())->getJson('/api/v1/documents/tree')->assertOk()
+            ->assertJsonPath('total', 0)->assertJsonCount(0, 'units');
+        $this->getJson('/api/v1/documents/'.$doc->getKey())->assertNotFound();
+    }
+
+    public function test_assigned_audits_only_include_the_current_auditors_live_assignments(): void
+    {
+        config(['organization.institutionalGovernanceEnabled' => false]);
+        $this->relation($this->cluster, 'unverified');
+        $this->atl->forceFill(['archiveResponsibility' => 'cluster_administrator', 'archiveCluster' => (string) $this->cluster->getKey(),
+            'administrativeScopes' => []])->save();
+        $own = Audit::create(['departmentId' => $this->unit->getKey(), 'auditorId' => $this->atl->getKey(), 'status' => 'draft']);
+        $other = Audit::create(['departmentId' => $this->unit->getKey(), 'auditorId' => $this->auditor->getKey(), 'reviewerId' => $this->atl->getKey(), 'status' => 'draft']);
+        $revoked = Audit::create(['departmentId' => $this->unit->getKey(), 'auditorId' => $this->atl->getKey(), 'status' => 'revoked']);
+        $folders = [];
+        foreach ([$own, $other, $revoked] as $audit) {
+            $folder = QmsCategory::create(['collegeId' => $this->unit->collegeId, 'departmentId' => $this->unit->getKey(),
+                'unitType' => $this->unit->unitType, 'name' => 'Assignment '.$audit->getKey(), 'code' => (string) $audit->getKey(),
+                'folderPolicy' => 'evidence', 'auditAssignmentId' => $audit->getKey(), 'auditorId' => $audit->auditorId, 'isActive' => true]);
+            $document = ArchiveDocument::create(['title' => 'Evidence '.$audit->getKey(), 'departmentId' => $this->unit->getKey(),
+                'collegeId' => $this->unit->collegeId, 'categoryId' => $folder->getKey(), 'uploadedByUserId' => $this->auditor->getKey(),
+                'ownershipVerified' => true, 'recordType' => 'file', 'visibility' => 'department']);
+            $folders[] = [$folder, $document];
+        }
+        $this->actingAs($this->atl)->getJson('/api/v1/documents/tree')->assertOk()->assertJsonCount(1, 'assignedAudits')
+            ->assertJsonPath('assignedAudits.0._id', (string) $own->getKey());
+        foreach ($folders as $index => [$folder, $document]) {
+            $result = $this->getJson('/api/v1/documents?view=assigned&scope=current&categoryId='.$folder->getKey())->assertOk();
+            $result->assertJsonPath('meta.total', $index === 0 ? 1 : 0);
+        }
+    }
+
+    public function test_atl_auditor_workspace_view_uses_scoped_assignments_and_existing_permissions(): void
+    {
+        config(['organization.institutionalGovernanceEnabled' => false]);
+        $this->relation($this->cluster, 'unverified');
+        $this->atl->forceFill(['archiveResponsibility' => 'cluster_administrator', 'archiveCluster' => (string) $this->cluster->getKey(),
+            'administrativeScopes' => []])->save();
+        $member = User::create(['fullName' => 'Cluster auditor without assignment', 'roleId' => 2, 'isActive' => true, 'archiveCluster' => (string) $this->cluster->getKey()]);
+        $otherCluster = IqaCluster::create(['code' => 'OTHER', 'name' => 'Other cluster', 'isActive' => true]);
+        $outsider = User::create(['fullName' => 'Outside auditor', 'roleId' => 2, 'isActive' => true, 'archiveCluster' => (string) $otherCluster->getKey()]);
+        $audit = Audit::create(['departmentId' => $this->unit->getKey(), 'auditorId' => $this->auditor->getKey(), 'status' => 'draft']);
+        $workspace = QmsCategory::create(['collegeId' => $this->unit->collegeId, 'departmentId' => $this->unit->getKey(),
+            'unitType' => $this->unit->unitType, 'name' => 'Synthetic Auditor', 'folderPolicy' => 'administration', 'workspaceArea' => true,
+            'auditorId' => $this->auditor->getKey(), 'isActive' => true]);
+        $folder = QmsCategory::create(['collegeId' => $this->unit->collegeId, 'departmentId' => $this->unit->getKey(),
+            'unitType' => $this->unit->unitType, 'name' => 'Assigned workspace', 'folderPolicy' => 'notes',
+            'auditAssignmentId' => $audit->getKey(), 'auditorId' => $this->auditor->getKey(), 'isActive' => true]);
+        $document = ArchiveDocument::create(['title' => 'Scoped auditor file', 'departmentId' => $this->unit->getKey(),
+            'collegeId' => $this->unit->collegeId, 'categoryId' => $folder->getKey(), 'uploadedByUserId' => $this->auditor->getKey(),
+            'ownershipVerified' => true, 'recordType' => 'file', 'visibility' => 'department']);
+        $this->actingAs($this->atl)->getJson('/api/v1/documents/tree')->assertOk()
+            ->assertJsonFragment(['_id' => (string) $this->auditor->getKey(), 'name' => 'Synthetic Auditor', 'assignmentIds' => [(string) $audit->getKey()]])
+            ->assertJsonFragment(['_id' => (string) $member->getKey(), 'name' => 'Cluster auditor without assignment', 'assignmentIds' => []])
+            ->assertJsonMissing(['name' => 'Outside auditor']);
+        $url = '/api/v1/documents?view=auditors&scope=current&workspaceAuditorId=';
+        $this->getJson($url.$this->auditor->getKey().'&categoryId='.$folder->getKey())->assertOk()->assertJsonPath('meta.total', 1)
+            ->assertJsonFragment(['_id' => (string) $document->getKey()]);
+        $rootDocument = ArchiveDocument::create(['title' => 'Auditor root file', 'departmentId' => $this->unit->getKey(),
+            'collegeId' => $this->unit->collegeId, 'categoryId' => $workspace->getKey(), 'uploadedByUserId' => $this->auditor->getKey(),
+            'ownershipVerified' => true, 'recordType' => 'file', 'visibility' => 'department']);
+        $secondWorkspace = QmsCategory::create(['collegeId' => $this->unit->collegeId, 'departmentId' => $this->unit->getKey(),
+            'unitType' => $this->unit->unitType, 'name' => 'Synthetic Auditor earlier cycle', 'folderPolicy' => 'administration', 'workspaceArea' => true,
+            'auditorId' => $this->auditor->getKey(), 'isActive' => true]);
+        $olderDocument = ArchiveDocument::create(['title' => 'Auditor earlier cycle file', 'departmentId' => $this->unit->getKey(),
+            'collegeId' => $this->unit->collegeId, 'categoryId' => $secondWorkspace->getKey(), 'uploadedByUserId' => $this->auditor->getKey(),
+            'ownershipVerified' => true, 'recordType' => 'file', 'visibility' => 'department']);
+        $this->getJson($url.$this->auditor->getKey().'&categoryId='.$workspace->getKey())->assertOk()->assertJsonPath('meta.total', 1)
+            ->assertJsonFragment(['_id' => (string) $rootDocument->getKey()]);
+        $this->getJson($url.$this->auditor->getKey())->assertOk()->assertJsonPath('meta.total', 2)
+            ->assertJsonFragment(['_id' => (string) $rootDocument->getKey()])->assertJsonFragment(['_id' => (string) $olderDocument->getKey()])
+            ->assertJsonMissing(['_id' => (string) $document->getKey()]);
+        $this->getJson($url.$member->getKey())->assertOk()->assertJsonPath('meta.total', 0);
+        $this->getJson($url.$member->getKey().'&categoryId='.$folder->getKey())->assertOk()->assertJsonPath('meta.total', 0);
+        $this->getJson($url.$outsider->getKey().'&categoryId='.$folder->getKey())->assertOk()->assertJsonPath('meta.total', 0);
+        $this->actingAs($this->auditor)->getJson($url.$this->auditor->getKey())->assertForbidden();
     }
 
     public function test_registry_records_versioned_unverified_relationships_inherits_children_and_supports_system_offices(): void

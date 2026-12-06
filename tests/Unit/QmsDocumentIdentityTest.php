@@ -10,6 +10,8 @@ use PHPUnit\Framework\TestCase;
 
 class QmsDocumentIdentityTest extends TestCase
 {
+    use \Tests\Support\UsesModelsWithoutDatabase;
+
     public function test_classes_are_explicit_and_independent_of_other_attributes(): void
     {
         $policy = new QmsDocumentIdentity();

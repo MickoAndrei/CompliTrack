@@ -9,6 +9,8 @@ use PHPUnit\Framework\TestCase;
 
 class QmsAuthorizationFoundationTest extends TestCase
 {
+    use \Tests\Support\UsesModelsWithoutDatabase;
+
     public function test_assignment_requires_an_active_auditor_and_is_revoked_with_the_audit(): void
     {
         $home = new ObjectId(); $other = new ObjectId(); $conflict = new ObjectId();

@@ -8,7 +8,7 @@ class QmsArchivePresenter
     {
         $data = Arr::only($document->toArray(), ['fileCode', 'originalName', 'title', 'description', 'referenceStandard', 'createdAt', 'updatedAt', 'fileSize', 'mimeType',
             'departmentId', 'collegeId', 'recordType', 'categoryId', 'documentReference', 'physicalLocation', 'signatureRequired', 'signatureStatus',
-            'visibility', 'versionNumber', 'versionGroupId', 'previousVersionId', 'documentClass', 'repositoryArea', 'revisionKind', 'revisionState', 'effectiveFrom', 'effectiveUntil', 'auditId', 'requestId', 'isEncrypted']);
+            'visibility', 'versionNumber', 'versionGroupId', 'previousVersionId', 'documentClass', 'repositoryArea', 'referenceKind', 'revisionKind', 'revisionState', 'effectiveFrom', 'effectiveUntil', 'auditId', 'requestId', 'isEncrypted', 'externalReferenceRegistration']);
         $data['_id'] = (string) $document->getKey();
         $identity = app(QmsDocumentIdentity::class);
         $data['canonicalDocumentId'] = $identity->documentId($document);

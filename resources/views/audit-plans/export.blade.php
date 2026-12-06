@@ -84,7 +84,7 @@
         $referencesById = collect($references)->keyBy('revisionId');
         $referenceLabel = function ($id) use ($referencesById) {
             $reference = $referencesById->get($id);
-            return $reference ? trim(($reference['reference'] ?? $reference['title'] ?? $id).(!empty($reference['revisionNumber']) ? ' · R'.$reference['revisionNumber'] : '')) : $id;
+            return $reference ? trim(($reference['reference'] ?? $reference['title'] ?? $id).(!empty($reference['revisionNumber']) ? ' · R'.$reference['revisionNumber'] : '').(($reference['revisionKind'] ?? null) === 'working' ? ' · Working draft' : '')) : $id;
         };
     @endphp
     @if($secretaryId)
@@ -125,7 +125,11 @@
     @else
         <table><thead><tr><th>Reference</th><th>Title</th><th>Canonical document</th><th>Exact revision</th></tr></thead><tbody>
         @foreach ($references as $reference)
-            <tr><td>{{ $reference['reference'] ?? 'Not recorded' }}</td><td>{{ $reference['title'] ?? 'Not recorded' }}</td><td><code>{{ $reference['documentId'] ?? 'Not recorded' }}</code></td><td><code>{{ $reference['revisionId'] ?? 'Not recorded' }}</code> (revision {{ $reference['revisionNumber'] ?? 'unknown' }})</td></tr>
+            <tr><td>{{ $reference['reference'] ?? 'Not recorded' }}@if (($reference['revisionKind'] ?? null) === 'working') <strong> — Working draft</strong>@endif
+                @if (!empty($reference['externalReferenceRegistration']))
+                    @php($registration = $reference['externalReferenceRegistration'])
+                    <br><strong>ATL-attested external approval</strong><br>Source: {{ $registration['source'] ?? '' }}; edition: {{ $registration['sourceRevision'] ?? '' }}<br>Authority: {{ $registration['approvalAuthority'] ?? '' }}; approval: {{ $registration['approvalReference'] ?? '' }} ({{ $registration['approvalDate'] ?? '' }}); effective: {{ $registration['effectiveDate'] ?? '' }}
+                @endif</td><td>{{ $reference['title'] ?? 'Not recorded' }}</td><td><code>{{ $reference['documentId'] ?? 'Not recorded' }}</code></td><td><code>{{ $reference['revisionId'] ?? 'Not recorded' }}</code> (revision {{ $reference['revisionNumber'] ?? 'unknown' }})</td></tr>
         @endforeach
         </tbody></table>
     @endif

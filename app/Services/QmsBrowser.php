@@ -61,9 +61,33 @@ class QmsBrowser
 
     public function assignments(User $actor)
     {
-        $ids = app(QmsArchiveAccess::class)->ids(app(QmsRepositoryPolicy::class)->units()->get(['_id'])->map(fn ($u) => $u->getKey())->all());
-        return Audit::whereIn('departmentId', array_merge($ids, array_map('strval', $ids)))->where('status', '!=', 'cancelled')->get()
-            ->filter(fn ($audit) => app(QmsArchiveAccess::class)->isAuditTeamLeader($actor) || app(QmsRepositoryPolicy::class)->assigned($actor, $audit))->values();
+        if (!$actor->isActive || !in_array((int) $actor->roleId, [1, 2], true)) { return collect(); }
+        $scope = app(OrganizationScope::class);
+        $units = (int) $actor->roleId === 1 ? $scope->administrativeIds($actor) : app(QmsRepositoryPolicy::class)->auditorUnitIds($actor);
+        return Audit::whereIn('departmentId', $scope->values($units))
+            ->whereIn('auditorId', $scope->values([$actor->getKey()]))
+            ->whereNotIn('status', ['cancelled', 'revoked'])->get()->values();
+    }
+
+    /** Auditor shortcuts are based on the ATL's current administrative units and existing assignments. */
+    public function auditorWorkspaces(User $actor): array
+    {
+        $policy = app(QmsRepositoryPolicy::class);
+        if (!$policy->leader($actor)) { return []; }
+        $scope = app(OrganizationScope::class);
+        $assignments = Audit::whereIn('departmentId', $scope->values($scope->administrativeIds($actor)))
+            ->whereNotIn('status', ['cancelled', 'revoked'])->get(['_id', 'auditorId']);
+        $ids = $assignments->pluck('auditorId')->filter()->map('strval')->unique()->values()->all();
+        $cluster = $actor->archiveCluster;
+        $people = User::where('roleId', 2)->where('isActive', true)->where(function ($query) use ($scope, $ids, $cluster) {
+            $query->whereIn('_id', $scope->values($ids));
+            if ($cluster && app(IqaClusterRegistry::class)->cluster($cluster)?->isActive) { $query->orWhere('archiveCluster', $cluster); }
+        })->get(['fullName', 'archiveCluster']);
+        return $people->map(fn ($person) => [
+            '_id' => (string) $person->getKey(), 'name' => $person->fullName ?: 'Auditor',
+            'assignmentIds' => $assignments->filter(fn ($audit) => (string) $audit->auditorId === (string) $person->getKey())
+                ->map(fn ($audit) => (string) $audit->getKey())->values()->all(),
+        ])->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)->values()->all();
     }
 
     public function latest($query)
@@ -73,6 +97,34 @@ class QmsBrowser
         $latest = (clone $query)->orderBy('versionNumber', 'desc')->orderBy('createdAt', 'desc')->orderBy('_id', 'desc')
             ->get(['_id', 'versionGroupId', 'versionNumber', 'createdAt'])->unique(fn ($doc) => (string) ($doc->versionGroupId ?: $doc->getKey()));
         return $query->whereIn('_id', $latest->map(fn ($doc) => $doc->getKey())->all());
+    }
+
+    /** Built-in categories are hidden in workspace browsing, so their records stay at the nearest visible folder. */
+    public function workspaceCategoryIds(Department $unit, ?string $parentId): array
+    {
+        if ($parentId && app(QmsRequestReferences::class)->find(QmsCategory::class, $parentId)?->folderPolicy) {
+            return [];
+        }
+        $collegeIds = app(QmsArchiveAccess::class)->ids([$unit->collegeId]);
+        $categories = QmsCategory::whereIn('collegeId', array_merge($collegeIds, [(string) $unit->collegeId]))
+            ->where('unitType', $unit->unitType)->where('isActive', true)->get(['_id', 'parentId', 'departmentId', 'userManaged', 'folderPolicy']);
+        $children = [];
+        foreach ($categories as $category) {
+            if ($category->userManaged || $category->folderPolicy
+                || ($category->departmentId && (string) $category->departmentId !== (string) $unit->getKey())) {
+                continue;
+            }
+            $children[(string) $category->parentId][] = (string) $category->getKey();
+        }
+        $ids = []; $pending = [(string) $parentId]; $seen = [(string) $parentId => true];
+        while ($pending !== []) {
+            $parent = array_pop($pending);
+            foreach ($children[$parent] ?? [] as $id) {
+                if (isset($seen[$id])) { continue; }
+                $seen[$id] = true; $ids[] = $id; $pending[] = $id;
+            }
+        }
+        return $ids;
     }
 
     public function starredGroups(User $actor): array

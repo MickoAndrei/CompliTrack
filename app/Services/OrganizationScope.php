@@ -43,7 +43,7 @@ class OrganizationScope
 
     public function colleges()
     {
-        $campusIds = $this->values(Campus::where('isActive', true)->where(fn ($q) => $q->whereNull('universityKey')->orWhere('universityKey', config('organization.universityKey')))->get(['_id'])->modelKeys());
+        $campusIds = $this->activeCampusIds();
         $query = College::where('isActive', true)->where(fn ($q) => $q->whereNull('universityKey')->orWhere('universityKey', config('organization.universityKey')))
             ->where(fn ($q) => $q->whereNull('campusId')->orWhereIn('campusId', $campusIds));
         if (!config('organization.institutionalGovernanceEnabled')) { return $query; }
@@ -58,11 +58,9 @@ class OrganizationScope
 
     public function units(bool $includeInactive = false)
     {
-        $colleges = $this->colleges()->get(['_id', 'campusId']);
+        $colleges = $this->eligibleColleges();
         $collegeIds = $this->values($colleges->modelKeys());
-        $campusIds = $this->values(Campus::where('isActive', true)
-            ->where(fn ($q) => $q->whereNull('universityKey')->orWhere('universityKey', config('organization.universityKey')))
-            ->get(['_id'])->modelKeys());
+        $campusIds = $this->activeCampusIds();
         $query = Department::where('unitType', '!=', 'legacy_unclassified')
             ->where(fn ($q) => $q->whereNull('universityKey')->orWhere('universityKey', config('organization.universityKey')))
             ->where(function ($q) use ($collegeIds, $campusIds, $colleges) {
@@ -92,7 +90,33 @@ class OrganizationScope
         return $includeInactive ? $query : $query->where('isActive', true);
     }
 
+    public function eligibleColleges()
+    {
+        return $this->qmsReadCache('qms.scope.eligibleColleges', fn () => $this->colleges()->get(['_id', 'campusId']));
+    }
+
+    private function activeCampusIds(): array
+    {
+        return $this->qmsReadCache('qms.scope.activeCampuses', fn () => $this->values(Campus::where('isActive', true)
+            ->where(fn ($q) => $q->whereNull('universityKey')->orWhere('universityKey', config('organization.universityKey')))
+            ->get(['_id'])->modelKeys()));
+    }
+
+    private function qmsReadCache(string $key, \Closure $resolve): mixed
+    {
+        $attributes = request()->attributes;
+        if (!$attributes->get('qms.cacheScopes', false)) { return $resolve(); }
+        if (!$attributes->has($key)) { $attributes->set($key, $resolve()); }
+        return $attributes->get($key);
+    }
+
     public function administrativeIds(User $actor, bool $includeInactive = false): array
+    {
+        return $this->qmsTreeScope('administrative', $actor, $includeInactive,
+            fn () => $this->resolveAdministrativeIds($actor, $includeInactive));
+    }
+
+    private function resolveAdministrativeIds(User $actor, bool $includeInactive): array
     {
         if (!$actor->isActive || !in_array((int) $actor->roleId, [0, 1], true)) { return []; }
         $scopes = $actor->administrativeScopes;
@@ -136,11 +160,31 @@ class OrganizationScope
 
     public function managesCollege(User $actor, mixed $collegeId): bool
     {
+        $attributes = request()->attributes;
+        $key = 'qms.scope.college.'.(string) $actor->getKey().'.'.(string) $collegeId;
+        if ($attributes->get('qms.cacheScopes', false) && $attributes->has($key)) { return $attributes->get($key); }
         $all = $this->units()->whereIn('collegeId', $this->values([$collegeId]))->get(['_id'])->modelKeys();
-        return $all !== [] && array_diff(array_map('strval', $all), array_map('strval', $this->administrativeIds($actor))) === [];
+        $allowed = $all !== [] && array_diff(array_map('strval', $all), array_map('strval', $this->administrativeIds($actor))) === [];
+        if ($attributes->get('qms.cacheScopes', false)) { $attributes->set($key, $allowed); }
+        return $allowed;
     }
 
     public function membershipIds(User $actor): array
+    {
+        return $this->qmsTreeScope('membership', $actor, false, fn () => $this->resolveMembershipIds($actor));
+    }
+
+    /** Cache only within read-only QMS listing requests; mutation requests always resolve fresh scope. */
+    private function qmsTreeScope(string $kind, User $actor, bool $includeInactive, \Closure $resolve): array
+    {
+        $attributes = request()->attributes;
+        if (!$attributes->get('qms.cacheScopes', false)) { return $resolve(); }
+        $key = 'qms.scope.'.$kind.'.'.(string) $actor->getKey().'.'.(int) $includeInactive;
+        if (!$attributes->has($key)) { $attributes->set($key, $resolve()); }
+        return $attributes->get($key);
+    }
+
+    private function resolveMembershipIds(User $actor): array
     {
         if ((int) $actor->roleId === 2 && $actor->archiveResponsibility !== 'department_head') { return []; }
         $ids = $actor->archiveResponsibility === 'department_head'

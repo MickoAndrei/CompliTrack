@@ -46,18 +46,19 @@
   border-radius: 50%;
 }
 
-#main-content .super-admin-profile-page .super-admin-profile-avatar .profile-photo-open {
+#main-content .super-admin-profile-page .super-admin-profile-card .super-admin-profile-avatar .profile-photo-open {
   display: block;
   width: 100%;
   height: 100%;
   padding: 0;
   border: 0;
   border-radius: 50%;
+  overflow: hidden;
   background: transparent;
   cursor: zoom-in;
 }
 
-#main-content .super-admin-profile-page .super-admin-profile-avatar .profile-photo-open:disabled { opacity: 1; cursor: default; }
+#main-content .super-admin-profile-page .super-admin-profile-card .super-admin-profile-avatar .profile-photo-open:disabled { opacity: 1; cursor: default; }
 .profile-photo-open > .profile-photo { display: block; object-fit: cover; }
 .profile-photo-open:focus-visible { outline: 3px solid #00205b; outline-offset: 4px; }
 
