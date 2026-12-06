@@ -13,7 +13,7 @@ class AuditLogFields
         'security' => ['Access denied', 'Authentication or rate limit rejected', 'Requested technical activity log export'],
         'role' => ['Granted audit_plans.approve', 'Revoked audit_plans.approve', 'Granted cars.verify', 'Revoked cars.verify', 'Granted cars.close', 'Revoked cars.close'],
         'user' => ['Created user', 'Updated user', 'Updated user permissions', 'Deactivated user', 'Reactivated user',
-            'Sent password reset link', 'Updated profile name', 'Changed account password', 'Reset account password',
+            'Sent password reset link', 'Sent account activation link', 'Updated profile name', 'Changed account password', 'Reset account password',
             'Requested password reset code', 'Reset password via web', 'Updated administrative organizational scope', 'Recorded designation metadata'],
         'department' => ['Created department', 'Updated department', 'Deactivated department', 'Reactivated department', 'Registered organization', 'Updated organization configuration'],
         'college' => ['Registered organization', 'Updated organization configuration'],

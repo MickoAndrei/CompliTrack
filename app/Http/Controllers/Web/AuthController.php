@@ -31,12 +31,12 @@ class AuthController extends Controller
         $user = User::where('email', $email)->where('isActive', true)->first();
 
         if ($user) {
-            $this->passwordResets->send($user);
+            $this->passwordResets->requestReset($user);
             $this->auditLogs->record($request, 'Requested password reset code', 'user', $user->getKey());
         }
 
         return redirect()->route('password.request')
-            ->with('status', 'If an active account exists for that email, a password reset link has been sent.');
+            ->with('status', 'If you already requested a reset link, check your email. Otherwise, a link will be sent if your account is active.');
     }
 
     public function showResetForm(Request $request)

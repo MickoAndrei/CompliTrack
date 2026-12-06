@@ -5,10 +5,10 @@
 @push('styles')<link rel="stylesheet" href="{{ asset('css/audit-plans.css') }}?v={{ filemtime(public_path('css/audit-plans.css')) }}">@endpush
 @section('content')
 <section class="plan-page attention-page" x-data="auditPlans" :aria-busy="loading">
-    <p x-page-notice role="alert" x-show="loadError" x-text="loadError"></p><button type="button" class="plan-secondary" x-show="loadError && !loading" @click="load()">Retry loading audit plans</button><p x-page-notice role="alert" x-show="error" x-text="error"></p><p x-page-notice x-show="notice" x-text="notice"></p>
-    <div class="attention-stats" aria-label="Audit plan summary" :class="{'is-loading': loading}">
+    <p x-page-notice role="alert" x-show="loadError" x-text="loadError"></p><button type="button" class="plan-secondary" x-show="loadError && !initialLoading" @click="load()">Retry loading audit plans</button><p x-page-notice role="alert" x-show="error" x-text="error"></p><p x-page-notice x-show="notice" x-text="notice"></p>
+    <div class="attention-stats" aria-label="Audit plan summary" :class="{'is-loading': initialLoading}">
         @foreach ([['', 'Total Plans', 'clipboard-list', 'blue'], ['submitted', 'Submitted', 'clock', 'purple'], ['published', 'Published', 'clipboard-check', 'blue'], ['returned', 'Returned', 'undo-2', 'danger']] as [$key, $label, $icon, $color])
-            <article class="metric-stat-card"><div class="metric-info"><span class="metric-label">{{ $label }}</span><strong class="metric-number color-dark" x-text="loading || loadError ? '—' : countStatus('{{ $key }}')"></strong></div><div class="metric-icon-box {{ $color }}"><i data-lucide="{{ $icon }}" aria-hidden="true"></i></div></article>
+            <article class="metric-stat-card"><div class="metric-info"><span class="metric-label">{{ $label }}</span><strong class="metric-number color-dark" x-text="initialLoading || loadError ? '—' : countStatus('{{ $key }}')"></strong></div><div class="metric-icon-box {{ $color }}"><i data-lucide="{{ $icon }}" aria-hidden="true"></i></div></article>
         @endforeach
     </div>
     <div class="plan-register">
@@ -28,17 +28,17 @@
         </div>
     </div>
     <div class="plan-results">
-    <p class="plan-loading-status" role="status" x-show="loading">Loading audit plans…</p>
-    <div class="attention-empty" x-cloak x-show="!loading && !loadError && !filteredPlans.length"><i data-lucide="search-x" aria-hidden="true"></i><h3>No matching audit plans</h3><p>Try another filter.</p></div>
-    <div class="attention-table-wrap" x-show="!loadError && (loading || filteredPlans.length)">
+    <p class="plan-loading-status" role="status" x-show="initialLoading">Loading audit plans…</p>
+    <div class="attention-empty" x-cloak x-show="!initialLoading && !loadError && !filteredPlans.length"><i data-lucide="search-x" aria-hidden="true"></i><h3>No matching audit plans</h3><p>Try another filter.</p></div>
+    <div class="attention-table-wrap" x-show="!loadError && (initialLoading || filteredPlans.length)">
         <table class="attention-log-table audit-plans-table"><thead><tr><th>IQA No.</th><th>Audit Title</th><th>Covered Units</th><th class="plan-schedule-heading">Schedule <small>(MM/DD/YYYY)</small></th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>
             @for ($row = 0; $row < 5; $row++)
-                <tr class="plan-skeleton-row" x-show="loading" aria-hidden="true">
+                <tr class="plan-skeleton-row" x-show="initialLoading" aria-hidden="true">
                     <td><span class="plan-skeleton"></span><span class="plan-skeleton plan-skeleton-short"></span></td>
                     <td><span class="plan-skeleton"></span></td><td><span class="plan-skeleton"></span></td><td><span class="plan-skeleton"></span></td><td><span class="plan-skeleton"></span></td><td><span class="plan-skeleton"></span></td>
                 </tr>
             @endfor
-            <template x-for="row in visiblePlans" :key="row.id"><tr x-show="!loading">
+            <template x-for="row in visiblePlans" :key="row.id"><tr x-show="!initialLoading">
                 <td data-label="IQA No." x-text="row.plan.header.iqaNumber || '—'"></td>
                 <td data-label="Audit Title"><strong x-text="planTitle(row)"></strong><small x-text="row.reference"></small></td>
                 <td data-label="Covered Units"><div class="plan-units" x-data="{ expanded: false }"><button type="button" class="plan-units-toggle" :title="unitNames(row)" :aria-label="'Covered units: ' + unitNames(row)" :aria-expanded="expanded" @click="expanded = !expanded"><span x-text="unitNames(row)"></span></button><div class="plan-units-expanded" x-cloak x-show="expanded" x-text="unitNames(row)"></div></div></td>
@@ -68,7 +68,7 @@
         </tbody></table>
     </div>
     </div>
-    <nav class="attention-pagination" aria-label="Audit plan pages" x-cloak x-show="!loadError && (loading || filteredPlans.length)" :style="loading ? 'visibility:hidden' : ''">
+    <nav class="attention-pagination" aria-label="Audit plan pages" x-cloak x-show="!loadError && (initialLoading || filteredPlans.length)" :style="initialLoading ? 'visibility:hidden' : ''">
         <span x-text="`${filteredPlans.length} record${filteredPlans.length === 1 ? '' : 's'} · Page ${page} of ${lastPage}`"></span>
         <div><x-page-size model="perPage" change="page = 1" /><button type="button" class="attention-button" @click="page--" :disabled="page <= 1">Previous</button><button type="button" class="attention-button" @click="page++" :disabled="page >= lastPage">Next</button></div>
     </nav>

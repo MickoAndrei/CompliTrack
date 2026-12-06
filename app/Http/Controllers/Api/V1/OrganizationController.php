@@ -34,19 +34,22 @@ class OrganizationController extends Controller
     public function search(Request $request)
     {
         $data = $request->validate(['level' => 'required|in:cluster,campus,college,unit', 'search' => 'nullable|string|max:100',
-            'parentId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i', 'parentLevel' => 'nullable|in:campus,college']);
+            'parentId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i', 'parentLevel' => 'nullable|in:campus,college',
+            'campusMode' => 'nullable|in:satellite,college_parent']);
         $level = $data['level'];
         $query = match ($level) { 'cluster' => IqaCluster::where('isActive', true), 'campus' => Campus::where('isActive', true), 'college' => College::where('isActive', true), default => Department::where('isActive', true) };
         $nameField = match ($level) { 'cluster' => 'name', 'campus' => 'campusName', 'college' => 'collegeName', default => 'departmentName' };
+        if ($level === 'campus' && ($data['campusMode'] ?? null) === 'satellite') $query->where('campusType', 'satellite');
+        if ($level === 'campus' && ($data['campusMode'] ?? null) === 'college_parent') $query->where('campusType', '!=', 'satellite');
         if (filled($data['search'] ?? null)) { $query->where($nameField, 'regex', '/'.preg_quote(trim($data['search']), '/').'/i'); }
         if (!empty($data['parentId'])) {
             $field = $level === 'college' || ($data['parentLevel'] ?? '') === 'campus' ? 'campusId' : 'collegeId';
             $query->whereIn($field, app(OrganizationScope::class)->values([$data['parentId']]));
         }
-        $rows = $query->orderBy($nameField)->limit(20)->get([$nameField, 'campusId', 'collegeId', 'unitType']);
+        $rows = $query->orderBy($nameField)->limit(20)->get([$nameField, 'campusId', 'collegeId', 'unitType', 'campusType']);
         return response()->json(['data' => $rows->map(fn ($row) => ['id' => (string) $row->getKey(), 'name' => $row->$nameField,
             'campusId' => $row->campusId ? (string) $row->campusId : null,
-            'collegeId' => $row->collegeId ? (string) $row->collegeId : null, 'unitType' => $row->unitType])->values()])->header('Cache-Control', 'no-store');
+            'collegeId' => $row->collegeId ? (string) $row->collegeId : null, 'unitType' => $row->unitType, 'campusType' => $row->campusType])->values()])->header('Cache-Control', 'no-store');
     }
 
     public function impact(Request $request, string $level, string $id)
@@ -67,6 +70,7 @@ class OrganizationController extends Controller
         abort_unless($request->user()->isActive && (int) $request->user()->roleId === 0, 403);
         $data = $request->validate(['level' => 'required|in:cluster,campus,college,unit', 'name' => 'required|string|max:255',
             'code' => 'required|string|max:50', 'parentId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i',
+            'campusType' => 'required_if:level,campus|nullable|in:main,major,satellite',
             'kind' => 'nullable|in:college,administrative_office,department_office,academic_department,college_office,office,system_office,organizational_unit',
             'parentLevel' => 'nullable|in:university,campus,college',
             'description' => 'nullable|string|max:3000', 'sourceReference' => 'nullable|string|max:1000',
@@ -75,6 +79,10 @@ class OrganizationController extends Controller
             'justification' => 'nullable|string|min:10|max:1000', 'verificationStatus' => 'prohibited', 'verifiedBy' => 'prohibited']);
         $code = strtoupper(trim($data['code'])); $name = trim($data['name']);
         abort_if($name === '' || $code === '', 422);
+        if ($data['level'] === 'unit') {
+            abort_unless(in_array($data['parentLevel'] ?? 'college', ['campus', 'college'], true), 422, 'Select a college or satellite campus.');
+            abort_if(($data['parentLevel'] ?? 'college') === 'campus' && ($data['kind'] ?? '') === 'college_office', 422, 'Choose a department or campus office.');
+        }
         try {
         return DB::connection('mongodb')->transaction(function () use ($request, $data, $code, $name) {
             $common = ['isActive' => true, 'universityKey' => config('organization.universityKey')];
@@ -89,24 +97,30 @@ class OrganizationController extends Controller
                 $record->setAttribute('_id', $clusterKey); $record->save();
             } elseif ($data['level'] === 'campus') {
                 abort_if(Campus::where('campusKey', mb_strtolower($code))->exists(), 422, 'Campus code already exists.');
-                $record = Campus::create($common + ['registryKey' => 'campus:'.mb_strtolower($code), 'campusKey' => mb_strtolower($code), 'campusName' => $name]);
+                $record = Campus::create($common + ['registryKey' => 'campus:'.mb_strtolower($code), 'campusKey' => mb_strtolower($code), 'campusName' => $name, 'campusType' => $data['campusType']]);
             } elseif ($data['level'] === 'college') {
                 $parent = Campus::where('isActive', true)->findOrFail(MongoId::parse($data['parentId'] ?? ''));
+                abort_if($parent->campusType === 'satellite', 422, 'Satellite campuses do not have colleges. Add departments or offices directly under the campus.');
                 abort_if(College::whereIn('campusId', app(OrganizationScope::class)->values([$parent->getKey()]))->where('collegeCode', $code)->exists(), 422, 'Organization code already exists in this campus.');
                 abort_unless(in_array($data['kind'] ?? 'college', ['college', 'administrative_office', 'department_office'], true), 422);
                 $record = College::create($common + ['registryKey' => 'college:'.$parent->getKey().':'.$code, 'collegeCode' => $code, 'collegeName' => $name,
                     'campusId' => MongoId::parse((string) $parent->getKey()), 'campusName' => $parent->campusName,
                     'organizationType' => $data['kind'] ?? 'college', 'pilotEnabled' => false]);
             } else {
-                abort_unless(($data['parentLevel'] ?? 'college') === 'college', 422, 'Departments and offices must belong to a college.');
-                $parent = College::where('isActive', true)->findOrFail(MongoId::parse($data['parentId'] ?? ''));
+                $campusParent = ($data['parentLevel'] ?? 'college') === 'campus';
+                abort_unless(in_array($data['parentLevel'] ?? 'college', ['campus', 'college'], true), 422, 'Select a college or satellite campus.');
+                $parent = $campusParent ? Campus::where('isActive', true)->findOrFail(MongoId::parse($data['parentId'] ?? ''))
+                    : College::where('isActive', true)->findOrFail(MongoId::parse($data['parentId'] ?? ''));
+                if ($campusParent) abort_unless($parent->campusType === 'satellite', 422, 'Only satellite campuses can directly contain departments or offices.');
                 abort_if(Department::where('departmentCode', $code)->exists(), 422, 'Unit code already exists.');
-                $siblings = Department::whereIn('collegeId', app(OrganizationScope::class)->values([$parent->getKey()]));
+                $siblings = Department::whereIn($campusParent ? 'campusId' : 'collegeId', app(OrganizationScope::class)->values([$parent->getKey()]));
+                if ($campusParent) $siblings->whereNull('collegeId');
                 abort_if($siblings->where('departmentName', $name)->exists(), 422, 'This unit already exists under the selected parent.');
                 abort_unless(in_array($data['kind'] ?? 'organizational_unit', ['academic_department', 'college_office', 'office', 'organizational_unit'], true), 422);
+                if ($campusParent) abort_unless(in_array($data['kind'] ?? 'organizational_unit', ['academic_department', 'office', 'organizational_unit'], true), 422, 'Choose a department or campus office.');
                 $record = Department::create($common + ['registryKey' => 'unit:'.$code, 'departmentCode' => $code, 'departmentName' => $name,
-                    'collegeId' => MongoId::parse((string) $parent->getKey()), 'collegeName' => $parent->collegeCode,
-                    'campusId' => $parent->campusId, 'campusName' => $parent->campusName,
+                    'collegeId' => $campusParent ? null : MongoId::parse((string) $parent->getKey()), 'collegeName' => $campusParent ? null : $parent->collegeCode,
+                    'campusId' => $campusParent ? $parent->getKey() : $parent->campusId, 'campusName' => $parent->campusName,
                     'unitType' => $data['kind'] ?? 'organizational_unit', 'ownershipVerified' => true]);
             }
             if (array_key_exists('clusterId', $data)) {
@@ -133,12 +147,19 @@ class OrganizationController extends Controller
         $record = $class::findOrFail(MongoId::parse($id));
         return DB::connection('mongodb')->transaction(function () use ($request, $level, $record) {
         $data = $request->validate(['name' => 'sometimes|required|string|max:255', 'isActive' => 'sometimes|boolean',
+            'campusType' => 'sometimes|required|in:main,major,satellite',
             'pilotEnabled' => 'sometimes|boolean', 'clusterId' => 'sometimes|nullable|string|regex:/^[a-f0-9]{24}$/i',
             'description' => 'sometimes|nullable|string|max:3000', 'sourceReference' => 'sometimes|nullable|string|max:1000',
             'effectiveDate' => 'nullable|date_format:Y-m-d', 'expirationDate' => 'nullable|date_format:Y-m-d',
             'justification' => 'nullable|string|min:10|max:1000', 'membershipReviewToken' => 'nullable|string',
             'verificationStatus' => 'prohibited', 'verifiedBy' => 'prohibited', 'iqaMembershipId' => 'prohibited']);
         abort_if(array_key_exists('pilotEnabled', $data) && $level !== 'college', 422);
+        abort_if(array_key_exists('campusType', $data) && $level !== 'campus', 422);
+        if ($level === 'campus' && isset($data['campusType']) && $data['campusType'] !== $record->campusType) {
+            $ids = app(OrganizationScope::class)->values([$record->getKey()]);
+            abort_if($data['campusType'] === 'satellite' && College::whereIn('campusId', $ids)->exists(), 422, 'Move or remove this campus’s colleges before changing it to Satellite Campus.');
+            abort_if($data['campusType'] !== 'satellite' && Department::whereIn('campusId', $ids)->whereNull('collegeId')->exists(), 422, 'Move or remove directly attached departments and offices before changing this campus type.');
+        }
         $membershipData = array_key_exists('clusterId', $data) ? $data : null;
         if ($level !== 'cluster') { foreach (['clusterId','sourceReference','effectiveDate','expirationDate','justification','membershipReviewToken'] as $key) { unset($data[$key]); } }
         else { unset($data['effectiveDate'], $data['expirationDate'], $data['justification'], $data['membershipReviewToken']); }

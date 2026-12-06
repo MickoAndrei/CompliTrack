@@ -1,7 +1,12 @@
-#main-content table th .table-sort-button { display:inline-flex; align-items:flex-start; justify-content:flex-start; gap:6px; max-width:100%; min-height:0; padding:0; border:0; border-radius:3px; background:transparent; box-shadow:none; color:inherit; font:inherit; letter-spacing:inherit; text-transform:inherit; text-align:left; cursor:pointer; }
+#main-content table th .table-sort-button { display:inline-flex; align-items:center; justify-content:flex-start; gap:6px; max-width:100%; min-height:0; padding:0; border:0; border-radius:3px; background:transparent; box-shadow:none; color:inherit; font:inherit; letter-spacing:inherit; text-transform:inherit; text-align:left; cursor:pointer; }
 .table-sort-label { min-width:0; }
-.table-sort-arrows { display:inline-flex; flex-direction:column; flex:none; line-height:7px; font-size:11px; margin-top:2px; color:#94a3b8; }
+.table-sort-arrows { display:inline-grid; grid-template-rows:repeat(2, 5px); gap:2px; flex:0 0 10px; width:10px; height:12px; margin:0; font-size:0; line-height:0; color:#94a3b8; }
+.table-sort-arrows > span { display:grid; place-items:center; width:10px; height:5px; }
+.table-sort-arrows > span::before { content:''; width:5px; height:5px; box-sizing:border-box; border-top:1.5px solid currentColor; border-left:1.5px solid currentColor; }
+.table-sort-arrows > [data-direction="asc"]::before { transform:translateY(1px) rotate(45deg); }
+.table-sort-arrows > [data-direction="desc"]::before { transform:translateY(-1px) rotate(225deg); }
 th[aria-sort="ascending"] .table-sort-arrows [data-direction="asc"], th[aria-sort="descending"] .table-sort-arrows [data-direction="desc"] { color:#00205b; }
+html[data-theme="dark"] th[aria-sort="ascending"] .table-sort-arrows [data-direction="asc"], html[data-theme="dark"] th[aria-sort="descending"] .table-sort-arrows [data-direction="desc"] { color:#e2e8f0; }
 #main-content table th .table-sort-button:hover { color:#00205b; }
 #main-content table th .table-sort-button:focus-visible { outline:2px solid #eab308; outline-offset:4px; }
 @media print { .table-sort-arrows { display:none; } }

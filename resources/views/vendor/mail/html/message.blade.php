@@ -21,7 +21,7 @@ CompliTrack
 {{-- Footer --}}
 <x-slot:footer>
 <x-mail::footer>
-CompliTrack — USTP Claveria<br>
+CompliTrack — USTP Quality Assurance<br>
 © {{ date('Y') }} CompliTrack. {{ __('All rights reserved.') }}<br>
 This is an automated message. Please do not reply.
 </x-mail::footer>

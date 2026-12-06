@@ -193,6 +193,7 @@ class UserController extends Controller
                     'fullName' => trim($data['fullName']),
                     'email' => $email,
                     'password' => Str::random(48), // The User model hashes using the configured password policy.
+                    'passwordChangeRequired' => true,
                     'roleId' => $roleId,
                     'roleSlug' => [0 => 'super_admin', 1 => 'admin', 2 => 'auditor', 3 => 'auditee'][$roleId],
                     'departmentId' => $departmentId,
@@ -422,10 +423,11 @@ class UserController extends Controller
         $user = $this->scopes->users($request->user())
             ->where('_id', MongoId::parse($id))
             ->firstOrFail();
-        $this->passwordResets->send($user);
-        $this->auditLogs->record($request, 'Sent password reset link', 'user', $user->getKey());
+        $invitation = (bool) $user->passwordChangeRequired && !$user->email_verified_at;
+        $this->passwordResets->send($user, null, $invitation);
+        $this->auditLogs->record($request, $invitation ? 'Sent account activation link' : 'Sent password reset link', 'user', $user->getKey());
 
-        return response()->json(['message' => 'A password reset link was sent.']);
+        return response()->json(['message' => $invitation ? 'A new account activation link was sent.' : 'A password reset link was sent.']);
     }
 
     private function validateDepartmentAssignment(

@@ -1,5 +1,5 @@
 @component('mail::message')
-# CompliTrack - USTP Claveria
+# CompliTrack - USTP Quality Assurance
 
 Hello {{ $user->fullName ?? $user->email }},
 
@@ -19,5 +19,5 @@ Or go to {{ config('app.url') }}/reset-password and paste:
 - New password: min 12 chars
 Localhost: This log is from MAIL_MAILER=log at storage/logs/laravel.log. For Mailpit UI use http://localhost:8025
 Thanks,<br>
-{{ config('app.name') }}
+{{ config('mail.from.name') }}
 @endcomponent

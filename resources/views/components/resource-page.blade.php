@@ -124,7 +124,7 @@
     @if ($endpoint === 'logs' && $roleId === 0)
     <div x-show="exportError" x-cloak class="mb-4"><x-alert-banner type="error"><span x-text="exportError"></span></x-alert-banner></div>
     @endif
-    <template x-if="loading">
+    <template x-if="initialLoading">
         @if ($skeletonLoading)
         <div class="content-card table-card-bordered {{ $adminDirectory ? 'admin-directory-loading' : '' }}" aria-busy="true">
             <span class="sr-only" role="status">Loading {{ strtolower($title) }}...</span>
@@ -146,14 +146,14 @@
             <button type="button" @click="load()" class="mt-4 rounded-xl bg-ustp-navy px-4 py-2 text-sm font-semibold text-white hover:bg-ustp-gold hover:text-ustp-navy">Retry</button>
         </div>
     </template>
-    <template x-if="!loading && !error && rows.length === 0">
+    <template x-if="!initialLoading && (!error || telemetryHasData) && rows.length === 0">
         <div class="{{ in_array($endpoint, ['documents', 'logs'], true) ? 'resource-empty-state resource-empty-state-centered' : 'resource-empty-state' }} rounded-2xl bg-white px-6 py-12 text-center shadow-sm">
             <span class="archive-empty-icon"><i data-lucide="inbox" aria-hidden="true"></i></span>
             <p class="archive-empty-title">No records yet</p>
             <p class="archive-empty-description">Records will appear here when available.</p>
         </div>
     </template>
-    <div x-show="!loading && !error && rows.length > 0" x-cloak class="{{ in_array($roleId, [0, 2, 3], true) ? 'content-card' : ($roleId === 1 ? 'table-card' : ($roleId === 2 ? 'card' : 'overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200/70')) }} {{ in_array($roleId, [0, 2], true) ? 'table-card-bordered' : '' }}">
+    <div x-show="!initialLoading && (!error || telemetryHasData) && rows.length > 0" x-cloak class="{{ in_array($roleId, [0, 2, 3], true) ? 'content-card' : ($roleId === 1 ? 'table-card' : ($roleId === 2 ? 'card' : 'overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200/70')) }} {{ in_array($roleId, [0, 2], true) ? 'table-card-bordered' : '' }}">
         @if($roleId === 1 && $endpoint === 'notifications')
         <div class="admin-notification-list"><template x-for="row in rows" :key="row._id"><article class="admin-notification-card" :class="{'is-unread': !row.isRead}"><span class="admin-notification-icon" aria-hidden="true"><i data-lucide="bell"></i></span><div class="admin-notification-copy"><div class="atl-section-heading"><h3 x-text="row.title"></h3><span class="atl-status" x-text="row.isRead ? 'Read' : 'Unread'"></span></div><p x-text="row.message"></p><div class="admin-notification-meta"><span x-text="formatValue(row.type)"></span><time :datetime="row.createdAt" x-text="formatValue(row.createdAt)"></time></div><div class="admin-notification-actions"><button type="button" x-show="!row.isRead" @click="markRead(row)">Mark as read</button><a x-show="row.destination && row.destination.startsWith('/') && !row.destination.startsWith('//')" :href="row.destination">View related record</a></div></div></article></template></div>
         @else

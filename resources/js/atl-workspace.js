@@ -29,7 +29,6 @@ onDocumentReady(() => {
     if (!form) return;
     const results = document.querySelector('[data-review-results]');
     const error = document.querySelector('[data-review-filter-error]');
-    const skeleton = document.querySelector('[data-review-skeleton]');
     let controller, timer, previousResults = results.innerHTML;
     const syncForm = url => {
         for (const control of form.querySelectorAll('input:not([type=hidden]),select')) {
@@ -40,7 +39,6 @@ onDocumentReady(() => {
         clearTimeout(timer); controller?.abort();
         const request = new AbortController(); controller = request;
         results.setAttribute('aria-busy', 'true'); error.hidden = true;
-        results.replaceChildren(skeleton.content.cloneNode(true));
         try {
             const response = await fetch(url, { signal: request.signal, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'text/html' } });
             if (!response.ok || response.redirected) throw Error('Unable to load audit reviews. Change a filter or use Reset Filter to retry.');
@@ -75,6 +73,11 @@ onDocumentReady(() => {
         syncForm(url); load(url, true, link.closest('.review-pagination') !== null);
     });
     window.addEventListener('popstate', () => { const url = new URL(location.href); syncForm(url); load(url, false); });
+    const refreshTimer = window.setInterval(() => {
+        if (!document.hidden && !document.querySelector('dialog[open]') &&
+            !document.activeElement?.matches('input, textarea, select') && results.getAttribute('aria-busy') !== 'true') load(new URL(location.href), false);
+    }, 30000);
+    window.addEventListener('pagehide', () => { clearInterval(refreshTimer); controller?.abort(); }, { once: true });
 });
 
 onDocumentReady(() => {

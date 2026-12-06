@@ -827,6 +827,42 @@ class UserManagementMongoTest extends TestCase
         $this->postJson('/api/v1/auth/password-reset-status', ['watch' => $watch])->assertOk()->assertJsonPath('status', 'completed');
     }
 
+    public function test_repeated_password_reset_requests_keep_the_original_link_and_track_both_devices(): void
+    {
+        $user = $this->account();
+        $first = $this->postJson('/api/v1/auth/forgot-password', ['email' => $user->email])->assertOk();
+        $originalHash = PasswordResetToken::where('email', $user->email)->firstOrFail()->token;
+        $second = $this->postJson('/api/v1/auth/forgot-password', ['email' => $user->email])->assertOk();
+        $this->post('/forgot-password', ['email' => $user->email])->assertRedirect('/forgot-password');
+        $this->assertSame($originalHash, PasswordResetToken::where('email', $user->email)->firstOrFail()->token);
+        Notification::assertSentOnDemandTimes(PasswordResetLink::class, 1);
+        $missing = $this->postJson('/api/v1/auth/forgot-password', ['email' => 'missing@example.test'])->assertOk();
+        $this->assertSame($first->json('message'), $missing->json('message'));
+        $this->assertSame($first->json('message'), $second->json('message'));
+
+        $query = [];
+        Notification::assertSentOnDemand(PasswordResetLink::class, function ($notification, $channels, $notifiable) use (&$query) {
+            parse_str(parse_url($notification->toMail($notifiable)->actionUrl, PHP_URL_QUERY), $query);
+            return true;
+        });
+        $this->postJson('/api/v1/auth/reset-password', $query + ['password' => 'Replacement-password!123', 'password_confirmation' => 'Replacement-password!123'])->assertOk();
+        foreach ([$first->json('watch'), $second->json('watch')] as $watch) {
+            $this->postJson('/api/v1/auth/password-reset-status', ['watch' => $watch])->assertOk()->assertJsonPath('status', 'completed');
+        }
+    }
+
+    public function test_expired_password_reset_link_can_be_requested_again(): void
+    {
+        $user = $this->account();
+        $this->postJson('/api/v1/auth/forgot-password', ['email' => $user->email])->assertOk();
+        $originalHash = PasswordResetToken::where('email', $user->email)->firstOrFail()->token;
+        $this->travel(11)->minutes();
+        $this->postJson('/api/v1/auth/forgot-password', ['email' => $user->email])->assertOk();
+        $this->assertNotSame($originalHash, PasswordResetToken::where('email', $user->email)->firstOrFail()->token);
+        Notification::assertSentOnDemandTimes(PasswordResetLink::class, 2);
+        $this->travelBack();
+    }
+
     public function test_reset_watch_does_not_disclose_accounts_or_authorize_password_changes(): void
     {
         $watch = $this->postJson('/api/v1/auth/forgot-password', ['email' => 'missing@example.test'])->assertOk()->json('watch');

@@ -30,7 +30,9 @@ class UseTabSession
                 }
             }
             $response->headers->set('Cache-Control', 'private, no-store');
-            $response->headers->set('Referrer-Policy', 'same-origin');
+            if (!$response->headers->has('Referrer-Policy')) {
+                $response->headers->set('Referrer-Policy', 'same-origin');
+            }
 
             return $response;
         } finally {

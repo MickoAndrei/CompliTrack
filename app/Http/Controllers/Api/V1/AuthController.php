@@ -179,11 +179,11 @@ class AuthController extends Controller
         $watch = $passwordResets->createWatch();
 
         if ($user) {
-            $passwordResets->send($user, $watch);
+            $passwordResets->requestReset($user, $watch);
         }
 
         return response()->json([
-            'message' => 'If an active account exists for that email, a reset link has been sent.',
+            'message' => 'If you already requested a reset link, check your email. Otherwise, a link will be sent if your account is active.',
             'watch' => $watch,
         ]);
     }

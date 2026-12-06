@@ -70,6 +70,9 @@ body:has(.plan-page dialog[open]) { overflow:hidden; }
 .plan-page .plan-details { width:min(920px,calc(100% - 24px)); }
 .plan-page .plan-details { padding:0; overflow:hidden; box-shadow:0 20px 70px #00205b40; }
 .plan-details > article { display:flex; flex-direction:column; max-height:90dvh; min-height:0; }
+.plan-page .plan-details[x-ref="details"] { height:90dvh; box-sizing:border-box; }
+.plan-details[x-ref="details"] > article { height:100%; }
+.plan-details[x-ref="details"] .plan-details-body { flex:1 1 0; }
 .plan-details .plan-toolbar { flex-shrink:0; align-items:flex-start; flex-direction:row; padding:24px 28px; background:#00205b; color:#fff; }
 .plan-details .plan-toolbar h2 { margin:0; color:#fff; font-size:20px; line-height:1.4; }
 .plan-details .plan-toolbar small { display:block; margin-top:4px; color:#e2e8f0; }
@@ -259,6 +262,8 @@ html[data-theme="dark"] .plan-page .audit-plans-table small { color:var(--appear
 html[data-theme="dark"] .plan-page .plan-editor small { color:var(--appearance-muted); }
 html[data-theme="dark"] .plan-page :is(.plan-required,.plan-field-error) { color:#fca5a5; }
 html[data-theme="dark"] .plan-page .plan-form-error { color:#fca5a5; background:var(--appearance-elevated); border-color:#fca5a5; }
+html[data-theme="dark"] .plan-page .plan-details .plan-evidence-form { background:var(--appearance-elevated); color:var(--appearance-text); border-color:var(--appearance-border); }
+html[data-theme="dark"] body .plan-page .plan-details .plan-evidence-form :is(input,select) { background:var(--appearance-surface); color:var(--appearance-text); border-color:var(--appearance-muted); }
 
 /* Validation must take precedence over the shared dark dialog input rule. */
 .plan-page .plan-selector input[aria-invalid="true"],

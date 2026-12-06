@@ -33,8 +33,8 @@ test('initial rendered audits make no request; filtering resets pagination and p
     assert.equal(app.requests[0].url.searchParams.get('_tab'), 'abc');
     assert.equal(app.requests[0].url.searchParams.get('search'), 'recorded title');
     assert.equal(app.requests[0].url.searchParams.get('status'), 'submitted');
-    assert.equal(app.loading.hidden, false);
-    assert.equal(app.content.hidden, true);
+    assert.equal(app.loading.hidden, true);
+    assert.equal(app.content.hidden, false);
     assert.notEqual(app.results.hidden, true);
     app.requests[0].resolve('filtered'); await request;
     assert.equal(app.results.busy, 'false');
@@ -103,7 +103,7 @@ test('typing cancels an outstanding response before the debounce can overwrite t
     app.component.dispose();
 });
 
-test('tab selection updates immediately, leads skeleton loading, and rolls back on failure', async () => {
+test('tab selection keeps results visible and rolls back on failure', async () => {
     const app = await setup();
     const link = { href: app.tabs[2].href, closest: () => ({}) };
     const request = app.handlers['root:click']({ button: 0, preventDefault() {},
@@ -114,8 +114,8 @@ test('tab selection updates immediately, leads skeleton loading, and rolls back 
     assert.equal(app.loading.hidden, true);
     assert.equal(app.content.hidden, false);
     await new Promise(resolve => setTimeout(resolve, 180));
-    assert.equal(app.loading.hidden, false);
-    assert.equal(app.content.hidden, true);
+    assert.equal(app.loading.hidden, true);
+    assert.equal(app.content.hidden, false);
     app.requests[0].reject(Error('Unavailable')); await request;
     assert.equal(app.tabs[0].current, true);
     assert.equal(app.tabs[2].current, false);

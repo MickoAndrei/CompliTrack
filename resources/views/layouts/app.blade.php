@@ -11,7 +11,7 @@
     @endunless @endauth
     <script src="{{ asset('js/tab-session.js') }}?v={{ filemtime(public_path('js/tab-session.js')) }}"></script>
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>@yield('title', 'CompliTrack') | USTP Claveria</title>
+    <title>@yield('title', 'CompliTrack') | USTP Quality Assurance</title>
     <link rel="preload" href="{{ asset('fonts/inter/inter-3100e775e861.woff2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="{{ asset('fonts/plusjakartasans/plusjakartasans-153fc85b7029.woff2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ asset('css/fonts.css') }}?v={{ filemtime(public_path('css/fonts.css')) }}">
@@ -55,6 +55,7 @@
     @auth @unless(request()->is('/', 'login', 'forgot-password', 'reset-password'))
         <link rel="stylesheet" href="{{ asset('css/appearance.css') }}?v={{ filemtime(public_path('css/appearance.css')) }}">
     @endunless @endauth
+    @auth<link rel="stylesheet" href="{{ asset('css/chevrons.css') }}?v={{ filemtime(public_path('css/chevrons.css')) }}">@endauth
 </head>
 <body class="min-h-screen @yield('body-class')" data-user-id="{{ auth()->id() }}" data-portal-role="{{ auth()->user()?->roleId }}">
     @auth

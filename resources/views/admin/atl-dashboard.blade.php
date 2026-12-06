@@ -1,9 +1,9 @@
 <section class="atl-workspace admin-dashboard" x-data="atlWorkspace" @atl-review-saved.window="load()" :aria-busy="loading">
     <p x-page-notice x-cloak x-show="error" class="atl-error" role="alert" x-text="error"></p>
 
-    <div class="stats-grid" :class="{'atl-stats-loading': loading}">
+    <div class="stats-grid" :class="{'atl-stats-loading': initialLoading}">
         @foreach([['activeAudits', 'Active Audits', 'clipboard-list'], ['pendingReviews', 'Pending Audit Reviews', 'clipboard-check'], ['openCars', 'Open CARs', 'triangle-alert'], ['overdueCars', 'Overdue Corrective Actions', 'clock-alert']] as [$key, $label, $icon])
-        <article class="stat-card"><div class="admin-stat-info"><span class="admin-stat-label">{{ $label }}</span><strong class="admin-stat-number" x-text="loading ? '—' : (data?.stats.{{ $key }} ?? '—')"></strong></div><span class="stat-icon {{ in_array($key, ['openCars', 'overdueCars']) ? 'danger' : 'blue' }}"><i data-lucide="{{ $icon }}" aria-hidden="true"></i></span></article>
+        <article class="stat-card"><div class="admin-stat-info"><span class="admin-stat-label">{{ $label }}</span><strong class="admin-stat-number" x-text="initialLoading ? '—' : (data?.stats.{{ $key }} ?? '—')"></strong></div><span class="stat-icon {{ in_array($key, ['openCars', 'overdueCars']) ? 'danger' : 'blue' }}"><i data-lucide="{{ $icon }}" aria-hidden="true"></i></span></article>
         @endforeach
     </div>
     <style>
@@ -72,14 +72,14 @@
     <section class="atl-card atl-compliance-card" aria-labelledby="atl-compliance-title" :aria-busy="loading"><div class="atl-section-heading atl-panel-header"><div><h2 id="atl-compliance-title">Department Compliance</h2><p class="atl-muted atl-compliance-note">Accepted audits · C ÷ (C + N)</p></div><a class="atl-secondary" href="/admin/reports">Reports</a></div>
 
         <div class="atl-loading-slot atl-compliance-slot">
-        <div class="atl-loading-placeholder atl-compliance-placeholder" x-show="loading" aria-hidden="true">
+        <div class="atl-loading-placeholder atl-compliance-placeholder" x-show="initialLoading" aria-hidden="true">
             @for($row = 0; $row < 5; $row++)
             <div><div class="atl-skeleton-heading"><span class="atl-skeleton atl-skeleton-name"></span><span class="atl-skeleton" style="width:3rem"></span></div><span class="atl-skeleton atl-skeleton-track"></span></div>
             @endfor
         </div>
-        <div class="atl-panel-content" :class="{'atl-content-hidden': loading}" :aria-hidden="loading" x-cloak>
+        <div class="atl-panel-content" :class="{'atl-content-hidden': initialLoading}" :aria-hidden="initialLoading" x-cloak>
         <template x-for="department in data?.departmentCompliance || []" :key="department.id"><article class="atl-compliance-row"><div class="atl-section-heading"><h3 x-text="department.name"></h3><strong x-text="department.percentage === null ? 'Not Yet Assessed' : `${department.percentage}%`"></strong></div><div class="atl-compliance-track" :class="{'is-unassessed': department.percentage === null}" role="img" :title="`${department.completedAudits} accepted audits · C ${department.counts.C} · N ${department.counts.N} · O ${department.counts.O}`" :aria-label="department.percentage === null ? 'Not Yet Assessed' : `${department.percentage}% compliance`"><span :style="`width:${department.percentage ?? 0}%`"></span></div></article></template>
-        <p x-cloak x-show="!loading && !error && !data?.departmentCompliance.length" class="atl-empty">No verified CET departments are available in your scope.</p>
+        <p x-cloak x-show="!initialLoading && !error && !data?.departmentCompliance.length" class="atl-empty">No verified CET departments are available in your scope.</p>
         </div>
         </div>
         <p class="atl-muted atl-compliance-note">CAR closure does not change the original evaluation.</p>
@@ -90,11 +90,11 @@
             <div class="atl-section-heading"><h2 id="atl-status-title">Audit Status</h2><a class="atl-secondary" href="/audit-plans">Audit Plans</a></div>
             <p class="atl-muted">All audit assignments within your scope</p>
             <div class="atl-loading-slot atl-chart-slot">
-            <div class="atl-loading-placeholder atl-chart-placeholder" x-show="loading" aria-hidden="true">
+            <div class="atl-loading-placeholder atl-chart-placeholder" x-show="initialLoading" aria-hidden="true">
                 <span class="atl-skeleton atl-skeleton-ring"></span>
                 <div class="atl-skeleton-legend"><span class="atl-skeleton"></span><span class="atl-skeleton"></span><span class="atl-skeleton"></span></div>
             </div>
-            <div class="atl-visual-chart" :class="{'atl-content-hidden': loading || !data}" :aria-hidden="loading || !data" x-cloak x-data="{ get total() { return Number(data?.assignmentTotal ?? 0) }, get active() { return Number(data?.stats.activeAudits ?? 0) }, get pending() { return Number(data?.stats.pendingReviews ?? 0) } }">
+            <div class="atl-visual-chart" :class="{'atl-content-hidden': initialLoading || !data}" :aria-hidden="initialLoading || !data" x-cloak x-data="{ get total() { return Number(data?.assignmentTotal ?? 0) }, get active() { return Number(data?.stats.activeAudits ?? 0) }, get pending() { return Number(data?.stats.pendingReviews ?? 0) } }">
                 <div class="atl-ring" aria-hidden="true" :style="total ? `background:conic-gradient(#d6ad48 0% ${pending/total*100}%, var(--atl-chart-blue, #254775) ${pending/total*100}% ${active/total*100}%, #94a3b8 ${active/total*100}% 100%)` : ''">
                     <div class="atl-ring-center"><strong x-text="total"></strong><small>Assignments</small></div>
                 </div>
@@ -111,11 +111,11 @@
             <div class="atl-section-heading"><h2 id="atl-team-title">Audit Team Overview</h2></div>
             <p class="atl-muted">Active accounts within CET</p>
             <div class="atl-loading-slot atl-chart-slot">
-            <div class="atl-loading-placeholder atl-chart-placeholder" x-show="loading" aria-hidden="true">
+            <div class="atl-loading-placeholder atl-chart-placeholder" x-show="initialLoading" aria-hidden="true">
                 <span class="atl-skeleton atl-skeleton-ring"></span>
                 <div class="atl-skeleton-legend"><span class="atl-skeleton"></span><span class="atl-skeleton"></span><span class="atl-skeleton"></span></div>
             </div>
-            <div class="atl-visual-chart" :class="{'atl-content-hidden': loading || !data}" :aria-hidden="loading || !data" x-cloak x-data="{ get auditors() { return Number(data?.people.auditors ?? 0) }, get auditees() { return Number(data?.people.auditees ?? 0) }, get total() { return this.auditors+this.auditees } }">
+            <div class="atl-visual-chart" :class="{'atl-content-hidden': initialLoading || !data}" :aria-hidden="initialLoading || !data" x-cloak x-data="{ get auditors() { return Number(data?.people.auditors ?? 0) }, get auditees() { return Number(data?.people.auditees ?? 0) }, get total() { return this.auditors+this.auditees } }">
                 <div class="atl-ring" aria-hidden="true" :style="total ? `background:conic-gradient(var(--atl-chart-blue, #254775) 0% ${auditors/total*100}%, #d6ad48 ${auditors/total*100}% 100%)` : ''">
                     <div class="atl-ring-center"><strong x-text="total"></strong><small>Active accounts</small></div>
                 </div>
@@ -131,12 +131,12 @@
         <section class="atl-card atl-attention-wide" aria-labelledby="atl-attention-title" :aria-busy="loading">
             <div class="atl-section-heading"><h2 id="atl-attention-title">Requires Attention</h2></div>
             <div class="atl-loading-slot atl-attention-slot">
-            <div class="atl-loading-placeholder atl-attention-placeholder" x-show="loading" aria-hidden="true">
+            <div class="atl-loading-placeholder atl-attention-placeholder" x-show="initialLoading" aria-hidden="true">
                 @for($row = 0; $row < 3; $row++)
                 <div><span class="atl-skeleton" style="width:2rem;height:1.35rem"></span><span class="atl-skeleton" style="width:10rem"></span><span class="atl-skeleton" style="width:3rem;margin-left:auto"></span></div>
                 @endfor
             </div>
-            <div :class="{'atl-content-hidden': loading || !data}" :aria-hidden="loading || !data" x-cloak>
+            <div :class="{'atl-content-hidden': initialLoading || !data}" :aria-hidden="initialLoading || !data" x-cloak>
                 <div class="atl-quick-action"><strong style="color:var(--atl-attention-amber, #b6852f)" x-text="data?.stats.pendingReviews ?? 0"></strong><span>Pending audit reviews</span><a class="atl-secondary" href="/audits?view=reviews">View</a></div>
                 <div class="atl-quick-action"><strong style="color:var(--atl-attention-red, #b84e4b)" x-text="data?.stats.overdueCars ?? 0"></strong><span>Overdue CARs</span><a class="atl-secondary" href="/admin/compliance-records?monitor=1&overdue=1">View</a></div>
                 <div class="atl-quick-action"><strong style="color:var(--atl-attention-blue, #254775)" x-text="Math.max(0,(data?.stats.openCars ?? 0)-(data?.stats.overdueCars ?? 0))"></strong><span>Other open CARs</span><a class="atl-secondary" href="/admin/compliance-records?monitor=1">View</a></div>

@@ -5,7 +5,7 @@
 <tr>
 <td class="brand-heading" align="center" bgcolor="#00205B">
 <a href="{{ $url }}" style="color:#ffffff; font-size:26px; font-weight:bold; text-decoration:none;">CompliTrack</a>
-<div style="color:#FFC72C; font-size:12px; font-weight:bold; margin-top:6px;">USTP CLAVERIA</div>
+<div style="color:#FFC72C; font-size:12px; font-weight:bold; margin-top:6px;">USTP QUALITY ASSURANCE</div>
 <div style="color:#E2E8F0; font-size:12px; margin-top:8px;">Internal Quality Audit Management System</div>
 </td>
 </tr>

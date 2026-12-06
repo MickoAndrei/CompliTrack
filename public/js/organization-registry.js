@@ -1,9 +1,9 @@
-window.organizationRegistry = function () {
+window.organizationRegistry = function ({readOnly = false} = {}) {
     return {
-        data: {campuses: [], colleges: [], units: [], clusters: []}, users: [], selectedUser: '', selectedScopes: [], message: '', busy: false,
+        readOnly, data: {campuses: [], colleges: [], units: [], clusters: []}, users: [], selectedUser: '', selectedScopes: [], message: '', busy: false,
         loading: true, loadError: '', error: '', page: 1, perPage: 5, sortBy: 'label', sortDirection: 'asc', levelFilter: '', campusFilter: '', clusterFilter: '', editName: '', editDescription: '', editSource: '',
         membership: {clusterId:'', sourceReference:'', effectiveDate:'', expirationDate:'', justification:''}, membershipOriginal:'', membershipImpact:null, membershipReviewFor:'',
-        form: {level: 'campus', name: '', code: '', parentId: '', parentLevel: 'college', kind: ''},
+        form: {level: 'campus', name: '', code: '', campusType: '', parentId: '', parentLevel: 'college', kind: ''}, editCampusType: '',
         menuTarget: null, menuTrigger: null,
         search: '', statusFilter: '', parentSearch: '', parentResults: [], parentLoading: false, parentOpen: false, parentIndex: 0, parentRequest: 0, selectedDetail: null,
         ref(value) { return value && typeof value === 'object' ? (value.$oid || value.oid || String(value)) : String(value || ''); },
@@ -18,7 +18,7 @@ window.organizationRegistry = function () {
         },
         destroy() { this.toolbarObserver?.disconnect(); },
         levelName(level) { return ({cluster: 'IQA Cluster', campus: 'Campus', college: 'College / administrative office', unit: 'Department / Office unit'})[level] || level; },
-        typeName(row) { const type = row.unitType || row.organizationType || ''; return ({administrative_office: 'Administrator Office', department_office: 'Department Office'})[type] || type.replaceAll('_', ' '); },
+        typeName(row) { const type = row.campusType || row.unitType || row.organizationType || ''; return ({main: 'Main Campus', major: 'Major Campus', satellite: 'Satellite Campus', administrative_office: 'Administrator Office', department_office: 'Department Office'})[type] || type.replaceAll('_', ' '); },
         statusLabel(row) { return !row.isActive ? 'Inactive' : this.data.governanceEnforced && row.level === 'college' && row.pilotEnabled === false ? 'Scope disabled' : 'Active'; },
         summary() { const rows = this.filteredRows(); return {total: rows.length, active: rows.filter(row => row.isActive).length, inactive: rows.filter(row => !row.isActive).length}; },
         pageCount() { return Math.max(1, Math.ceil(this.filteredRows().length / Number(this.perPage))); },
@@ -66,11 +66,12 @@ window.organizationRegistry = function () {
             else if (action === 'status') this.update(row, {isActive: !row.isActive});
             else if (action === 'scope') this.update(row, {pilotEnabled: !row.pilotEnabled});
         },
-        openCreate() { this.error = ''; this.selectedDetail = null; const level = ['campus', 'college', 'unit'].includes(this.levelFilter) ? this.levelFilter : 'unit'; this.form = {level, name: '', code: '', parentId: '', parentLevel: 'college', kind: level === 'college' ? 'administrative_office' : level === 'unit' ? 'academic_department' : ''}; this.resetParent(); this.resetMembership(); this.$refs.organizationEditor.showModal(); },
+        openCreate() { this.error = ''; this.selectedDetail = null; const level = ['campus', 'college', 'unit'].includes(this.levelFilter) ? this.levelFilter : 'unit'; this.form = {level, name: '', code: '', campusType: '', parentId: '', parentLevel: 'college', kind: level === 'college' ? 'administrative_office' : level === 'unit' ? 'academic_department' : ''}; this.resetParent(); this.resetMembership(); this.$refs.organizationEditor.showModal(); },
         openDetails(row) { this.selectedDetail = row; this.error = ''; this.$refs.organizationDetails.showModal(); },
-        openEdit(row) { this.selectedDetail = row; this.editName = row.label; this.error = ''; this.editDescription=row.description || ''; this.editSource=row.sourceReference || ''; this.resetMembership(row.iqaCluster?.recorded); this.$refs.organizationRename.showModal(); },
+        openEdit(row) { this.selectedDetail = row; this.editName = row.label; this.editCampusType = row.campusType || ''; this.error = ''; this.editDescription=row.description || ''; this.editSource=row.sourceReference || ''; this.resetMembership(row.iqaCluster?.recorded); this.$refs.organizationRename.showModal(); },
         async saveName() {
             const fields={name:this.editName};
+            if (this.selectedDetail.level === 'campus' && this.editCampusType && this.editCampusType !== (this.selectedDetail.campusType || '')) fields.campusType = this.editCampusType;
             if (this.selectedDetail.level==='cluster') Object.assign(fields,{description:this.editDescription,...(this.data.governanceEnforced ? {sourceReference:this.editSource} : {})});
             if (this.membershipChanged && this.selectedDetail.level==='campus') {
                 Object.assign(fields,this.data.governanceEnforced ? this.membership : {},{clusterId:this.membership.clusterId || null});
@@ -109,24 +110,57 @@ window.organizationRegistry = function () {
             if (this.loadingRequest) return false;
             this.loadingRequest = true; this.loading = true; this.loadError = '';
             try {
-                const [data, users] = await Promise.all([this.api('organizations'), this.api('users?roleId=1&perPage=100')]);
-                const accounts = [...users.data];
-                for (let page = 2; page <= (users.meta?.lastPage || 1); page++) {
-                    const next = await this.api('users?roleId=1&perPage=100&page=' + page);
-                    accounts.push(...next.data);
+                const [data, users] = await Promise.all([
+                    this.api('organizations'),
+                    this.readOnly ? Promise.resolve(null) : this.api('users?roleId=1&perPage=100'),
+                ]);
+                const accounts = [];
+                if (users) {
+                    accounts.push(...users.data);
+                    for (let page = 2; page <= (users.meta?.lastPage || 1); page++) {
+                        const next = await this.api('users?roleId=1&perPage=100&page=' + page);
+                        accounts.push(...next.data);
+                    }
                 }
                 this.data = data; this.users = accounts; this.page = Math.min(this.page, this.pageCount());
                 return true;
             } catch (error) { this.loadError = (afterSave ? 'The change was saved, but the registry could not be refreshed. ' : '') + (error.message || 'The registry could not be loaded.'); return false; }
             finally { this.loading = false; this.loadingRequest = false; }
         },
-        parentLevel() { return this.form.level === 'college' ? 'campus' : 'college'; },
+        parentLevel() { return this.form.level === 'college' ? 'campus' : this.form.parentLevel; },
         resetParent() { this.form.parentId = ''; this.parentSearch = ''; this.parentResults = []; this.parentRequest++; this.parentLoading = false; this.parentOpen = false; },
+        syncParentPanel(open) {
+            this.$nextTick(() => {
+                const panel = this.$refs.parentResults;
+                if (!panel) return;
+                if (open && this.parentOpen && !this.parentLoading) {
+                    if (!panel.matches(':popover-open')) panel.showPopover();
+                    this.positionParentResults();
+                } else if (panel.matches(':popover-open')) panel.hidePopover();
+            });
+        },
+        positionParentResults() {
+            const panel = this.$refs?.parentResults;
+            const control = panel?.parentElement;
+            if (!panel || !control || !this.parentOpen || !panel.matches(':popover-open')) return;
+            const bounds = control.getBoundingClientRect();
+            const below = window.innerHeight - bounds.bottom - 8;
+            const above = bounds.top - 8;
+            const desired = Math.min(panel.scrollHeight, 180, window.innerHeight * 0.35);
+            const opensAbove = below < desired && above > below;
+            const height = Math.max(44, Math.min(desired, opensAbove ? above : below));
+            const width = Math.min(bounds.width, window.innerWidth - 16);
+            panel.style.maxHeight = `${height}px`;
+            panel.style.width = `${width}px`;
+            panel.style.left = `${Math.max(8, Math.min(bounds.left, window.innerWidth - width - 8))}px`;
+            panel.style.top = `${opensAbove ? Math.max(8, bounds.top - height - 6) : bounds.bottom + 6}px`;
+        },
         async searchParents() {
             const request = ++this.parentRequest;
             this.parentLoading = true; this.parentOpen = true;
             try {
-                const result = await this.api('organizations/search?level=' + this.parentLevel() + '&search=' + encodeURIComponent(this.parentSearch));
+                const campusMode = this.parentLevel() === 'campus' ? '&campusMode=' + (this.form.level === 'college' ? 'college_parent' : 'satellite') : '';
+                const result = await this.api('organizations/search?level=' + this.parentLevel() + campusMode + '&search=' + encodeURIComponent(this.parentSearch));
                 if (request === this.parentRequest) { this.parentResults = result.data; this.parentIndex = 0; }
             } catch (error) { if (request === this.parentRequest) { this.parentResults = []; this.message = error.message; } }
             finally { if (request === this.parentRequest) this.parentLoading = false; }
@@ -182,6 +216,7 @@ window.organizationRegistry = function () {
             await this.action(async () => {
                 if (this.form.level !== 'campus' && !this.form.parentId) throw new Error('Choose a registered parent organization.');
                 const payload = {...this.form};
+                if (payload.level !== 'campus') delete payload.campusType;
                 if (this.membershipChanged && payload.level==='campus') Object.assign(payload,this.data.governanceEnforced ? this.membership : {},{clusterId:this.membership.clusterId || null});
                 if (!payload.parentId) delete payload.parentId;
                 if (!payload.kind) delete payload.kind;

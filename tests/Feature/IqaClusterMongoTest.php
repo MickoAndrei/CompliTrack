@@ -213,7 +213,7 @@ class IqaClusterMongoTest extends TestCase
     public function test_simple_assignment_records_time_without_inventing_dates_or_authority_and_unchanged_edits_do_not_version(): void
     {
         $this->actingAs($this->super);
-        $response=$this->postJson('/api/v1/organizations', ['level'=>'campus','name'=>'Simple Campus','code'=>'SIMPLE','clusterId'=>(string)$this->cluster->getKey()])->assertCreated();
+        $response=$this->postJson('/api/v1/organizations', ['level'=>'campus','name'=>'Simple Campus','code'=>'SIMPLE','campusType'=>'major','clusterId'=>(string)$this->cluster->getKey()])->assertCreated();
         $campus=Campus::findOrFail($response->json('data.id') ?: $response->json('data._id'));
         $membership=IqaClusterMembership::findOrFail($campus->iqaMembershipId);
         $this->assertNull($membership->effectiveDate);

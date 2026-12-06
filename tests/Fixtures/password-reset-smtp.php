@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Notification;
 require __DIR__.'/../../vendor/autoload.php';
 $app = require __DIR__.'/../../bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
-config(['mail.default' => 'log', 'mail.from.address' => 'sender@example.test', 'mail.mailers.password_reset' => [
+config(['app.name' => 'Laravel', 'mail.default' => 'log', 'mail.from.name' => 'CompliTrack', 'mail.from.address' => 'sender@example.test', 'mail.mailers.password_reset' => [
     'transport' => 'phpmailer', 'host' => '127.0.0.1', 'port' => (int) $argv[1], 'encryption' => '', 'auth_type' => '',
 ]]);
 Log::shouldReceive('debug')->never();

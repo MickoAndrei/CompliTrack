@@ -13,4 +13,15 @@
 .storage-list { display: grid; gap: 12px; margin: 0; }
 .storage-list dt { color: var(--text-secondary, #475569); }
 .storage-list dd { margin: 4px 0 0; }
+html[data-theme="dark"] .storage-page {
+    --text-primary: var(--appearance-text, #e5edf8);
+    --text-secondary: var(--appearance-muted, #9aaac0);
+    --surface: var(--appearance-surface, #182337);
+    --border-subtle: var(--appearance-border, #2c3b51);
+    --border-control: var(--appearance-muted, #9aaac0);
+    --info-subtle: var(--appearance-elevated, #202d42);
+    --accent: var(--appearance-link, #93c5fd);
+    --focus-ring: var(--appearance-link, #93c5fd);
+}
+html[data-theme="dark"] .storage-button:hover { background: var(--appearance-hover, #29384f); }
 @media (max-width: 640px) { .storage-grid { grid-template-columns: 1fr; } .storage-heading { align-items: flex-start; } }

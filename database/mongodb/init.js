@@ -69,6 +69,6 @@ database.audit_logs.createIndex({ category: 1, outcome: 1, createdAt: -1, _id: -
 database.personal_access_tokens.createIndex({ token: 1 }, { unique: true, name: "personal_access_tokens_token_unique" });
 database.personal_access_tokens.createIndex({ tokenable_id: 1 }, { name: "personal_access_tokens_tokenable_id" });
 database.password_reset_tokens.createIndex({ email: 1 }, { unique: true, name: "password_reset_tokens_email_unique" });
-database.password_reset_tokens.createIndex({ createdAt: 1 }, { expireAfterSeconds: 600, name: "password_reset_tokens_created_ttl" });
+database.password_reset_tokens.createIndex({ createdAt: 1 }, { expireAfterSeconds: 86400, name: "password_reset_tokens_created_ttl" });
 
 print(`Initialized ${database.getName()} with ${collections.length} collections and indexes.`);

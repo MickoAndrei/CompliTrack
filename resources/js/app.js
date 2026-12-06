@@ -8,8 +8,10 @@ import { onDocumentReady } from './dom-ready';
 import { markPerformance, pageInitialized } from './page-work';
 import { clearNotificationRequests } from './notification-data';
 import './pages';
+import { installTelemetry, startFragmentTelemetry } from './telemetry';
 
 window.Alpine = Alpine;
+installTelemetry(Alpine);
 markPerformance('entry');
 
 const renderIcons = () => createIcons({ icons });
@@ -43,6 +45,7 @@ async function start() {
     markPerformance('modules-ready');
     markPerformance('alpine-start');
     Alpine.start();
+    startFragmentTelemetry();
     pageInitialized();
 }
 

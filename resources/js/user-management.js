@@ -44,7 +44,10 @@ export function enhancedUserManagement(config) {
             if (!this.originalUser?.isAuditTeamLeader && Number(this.userForm.roleId) !== 2) this.userForm.departmentId = '';
         },
         responsibilityName(value) { return ({ department_head: 'Department Head', college_dean: 'College Dean', college_secretary: 'College Secretary', cluster_administrator: 'Cluster Administrator', faculty_staff: 'Faculty / Staff' })[value] || 'Not assigned'; },
-        filteredUnits(units) { return units.filter(unit => (!this.orgCampusFilter || unit.campusId === this.orgCampusFilter) && (!this.orgCollegeFilter || unit.collegeId === this.orgCollegeFilter)); },
+        unitCampusId(unit) {
+            return unit.campusId || this.options.colleges.find(college => college._id === unit.collegeId)?.campusId || '';
+        },
+        filteredUnits(units) { return units.filter(unit => (!this.orgCampusFilter || this.unitCampusId(unit) === this.orgCampusFilter) && (!this.orgCollegeFilter || unit.collegeId === this.orgCollegeFilter)); },
         resetOrganizationFilters() { this.orgCampusFilter = ''; this.orgCollegeFilter = ''; },
         headUnits() { return this.options.departments.filter(unit => unit.authorizedCet || this.originalUser?.archiveUnitIds?.includes(unit._id)); },
         assignmentNames(row) { return row.clusterName || [...(row.organizationalColleges || []), ...(row.organizationalUnits || [])].join(', ') || row.departmentName || 'Not assigned'; },
@@ -90,7 +93,7 @@ export function enhancedUserManagement(config) {
                 this.options = data.options; this.optionsLoadedAt = Date.now();
                 if (!this.orgFiltersInitialized && this.originalUser?.departmentId) {
                     const home = this.options.departments.find(unit => unit._id === this.originalUser.departmentId);
-                    if (home) { this.orgCampusFilter = home.campusId || ''; this.orgCollegeFilter = home.collegeId || ''; }
+                    if (home) { this.orgCampusFilter = this.unitCampusId(home); this.orgCollegeFilter = home.collegeId || ''; }
                     this.orgFiltersInitialized = true;
                 }
             } catch (error) {
@@ -262,9 +265,10 @@ export function enhancedUserManagement(config) {
             this.saving = true; this.actionError = '';
             try {
                 const url = `${endpoint}/${encodeURIComponent(this.actionTarget._id)}`;
-                if (this.action === 'deactivate') await axios.delete(url);
-                else await axios.post(`${url}/${this.action === 'reset' ? 'reset-password' : 'reactivate'}`);
-                this.$refs.userAction.close(); this.showSuccessPopup(this.action === 'reset' ? 'Password reset link sent.' : 'Account status updated.');
+                let result;
+                if (this.action === 'deactivate') result = await axios.delete(url);
+                else result = await axios.post(`${url}/${this.action === 'reset' ? 'reset-password' : 'reactivate'}`);
+                this.$refs.userAction.close(); this.showSuccessPopup(this.action === 'reset' ? (result.data?.message || 'Account link sent.') : 'Account status updated.');
                 await this.load(this.page, { refreshOptions: true });
             } catch (error) { this.actionError = message(error, 'This action could not be completed.'); }
             finally { this.saving = false; }

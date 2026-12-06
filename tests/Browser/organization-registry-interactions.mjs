@@ -3,10 +3,13 @@ globalThis.window = { confirm: () => false };
 await import('../../public/js/organization-registry.js');
 const vm = window.organizationRegistry();
 vm.form.level = 'unit'; vm.form.parentLevel = 'campus';
-assert.equal(vm.parentLevel(), 'college');
+assert.equal(vm.parentLevel(), 'campus');
 vm.form.level = 'college'; assert.equal(vm.parentLevel(), 'campus'); vm.form.level = 'unit';
-vm.api = async path => path.startsWith('organizations/search?') ? {data:[{id:'123',name:'Test campus'}]} : {data:{affectedAccounts:1,dependentOrganizations:0}};
+const searches=[];
+vm.api = async path => { if (path.startsWith('organizations/search?')) { searches.push(path); return {data:[{id:'123',name:'Test campus'}]}; } return {data:{affectedAccounts:1,dependentOrganizations:0}}; };
 vm.parentSearch='test'; await vm.searchParents(); assert.equal(vm.parentResults.length,1);
+assert.match(searches.at(-1), /level=campus&campusMode=satellite/);
+vm.form.level='college'; await vm.searchParents(); assert.match(searches.at(-1), /campusMode=college_parent/); vm.form.level='unit';
 vm.chooseParent(vm.parentResults[0]); assert.equal(vm.form.parentId,'123'); assert.equal(vm.parentSearch,'Test campus');
 vm.resetParent(); assert.equal(vm.form.parentId,'');
 vm.data = {university:{name:'University'},campuses:[{_id:'123',campusName:'Test campus',isActive:true}],colleges:[],units:[]};
@@ -46,8 +49,10 @@ membershipVm.api=async(path,method,payload)=>{writes.push({path,method,payload})
 await membershipVm.saveName();assert.equal(writes.at(-1).payload.membershipReviewToken,'token');
 membershipVm.membership.effectiveDate='2026-02-01';assert.equal(membershipVm.membershipNeedsConfirmation,false);
 await membershipVm.saveName();assert.equal(writes.at(-1).payload.membershipReviewToken,undefined);
-membershipVm.openCreate();membershipVm.form.level='campus';membershipVm.changeMembership('cluster-b');
+membershipVm.openCreate();membershipVm.form.level='campus';membershipVm.form.campusType='satellite';membershipVm.changeMembership('cluster-b');
 await membershipVm.create();assert.equal(writes.at(-1).payload.clusterId,'cluster-b');assert.equal(writes.at(-1).payload.effectiveDate,'');
+assert.equal(writes.at(-1).payload.campusType,'satellite');
+membershipVm.openEdit(campus); membershipVm.editCampusType='major'; await membershipVm.saveName(); assert.equal(writes.at(-1).payload.campusType,'major');
 console.log('Initial assignment, unchanged membership, name-only edit, automatic confirmation and stale-token invalidation passed.');
 
 const hierarchyVm = window.organizationRegistry();

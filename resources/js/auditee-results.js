@@ -5,7 +5,7 @@ async function updateResults(url, focusValue) {
     const card = document.querySelector('#auditee-results-card');
     if (!card || card.getAttribute('aria-busy') === 'true') return;
     card.querySelector('[data-results-error]').hidden = true;
-    // Reserve the current card/table space before swapping rows for skeletons.
+    // Reserve the current card/table space while the next results are fetched.
     // Shorter results must not collapse the page or move the surrounding cards.
     card.style.minHeight = `${card.getBoundingClientRect().height}px`;
     const tableWrapper = card.querySelector('.results-table-wrapper');
@@ -13,8 +13,6 @@ async function updateResults(url, focusValue) {
     tableWrapper.style.setProperty('--results-head-height', `${card.querySelector('thead').getBoundingClientRect().height}px`);
     pendingUrl = url;
     card.setAttribute('aria-busy', 'true');
-    card.querySelector('[data-results-loading]').hidden = false;
-    card.querySelector('[data-results-rows]').hidden = true;
     card.querySelector('[data-results-status]').textContent = 'Loading results';
     card.querySelectorAll('button').forEach(button => { button.disabled = true; });
     try {
@@ -72,3 +70,11 @@ document.addEventListener('click', event => {
     event.preventDefault();
     updateResults(link.href);
 });
+
+if (document.querySelector('#auditee-results-card')) {
+    const timer = window.setInterval(() => {
+        if (!document.hidden && !document.querySelector('dialog[open]') &&
+            !document.activeElement?.matches('input, textarea, select')) updateResults(pendingUrl || window.location.href);
+    }, 30000);
+    window.addEventListener('pagehide', () => window.clearInterval(timer), { once: true });
+}

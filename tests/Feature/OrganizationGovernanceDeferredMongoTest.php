@@ -30,7 +30,7 @@ class OrganizationGovernanceDeferredMongoTest extends TestCase
             $this->postJson('/api/v1/organizations', ['level'=>'cluster', 'name'=>'Synthetic '.$key, 'code'=>'SYN-'.$key])->assertCreated();
             $this->$key = IqaCluster::where('code', 'SYN-'.strtoupper($key))->firstOrFail();
         }
-        $this->postJson('/api/v1/organizations', ['level'=>'campus', 'name'=>'Synthetic campus', 'code'=>'SYN-CAMPUS', 'clusterId'=>(string)$this->alpha->getKey()])->assertCreated();
+        $this->postJson('/api/v1/organizations', ['level'=>'campus', 'name'=>'Synthetic campus', 'code'=>'SYN-CAMPUS', 'campusType'=>'major', 'clusterId'=>(string)$this->alpha->getKey()])->assertCreated();
         $this->campus = Campus::firstOrFail();
         $this->postJson('/api/v1/organizations', ['level'=>'college', 'name'=>'Synthetic college', 'code'=>'SYN-COLLEGE', 'parentId'=>(string)$this->campus->getKey()])->assertCreated();
         $college = College::firstOrFail();
@@ -134,8 +134,8 @@ class OrganizationGovernanceDeferredMongoTest extends TestCase
         $this->patchJson($this->campusUrl(), ['isActive'=>false])->assertUnprocessable();
         $this->patchJson('/api/v1/organizations/cluster/'.$this->alpha->getKey(), ['isActive'=>false])->assertUnprocessable();
         $this->postJson('/api/v1/organizations', ['level'=>'cluster','name'=>'Duplicate','code'=>'SYN-alpha'])->assertUnprocessable();
-        $this->postJson('/api/v1/organizations', ['level'=>'campus','name'=>'Duplicate','code'=>'SYN-CAMPUS'])->assertUnprocessable();
-        $this->postJson('/api/v1/organizations', ['level'=>'campus','name'=>'Empty campus','code'=>'EMPTY'])->assertCreated();
+        $this->postJson('/api/v1/organizations', ['level'=>'campus','name'=>'Duplicate','code'=>'SYN-CAMPUS','campusType'=>'major'])->assertUnprocessable();
+        $this->postJson('/api/v1/organizations', ['level'=>'campus','name'=>'Empty campus','code'=>'EMPTY','campusType'=>'major'])->assertCreated();
         $empty = Campus::where('campusKey','empty')->firstOrFail();
         $this->patchJson('/api/v1/organizations/campus/'.$empty->getKey(), ['isActive'=>false])->assertOk();
         $this->assertFalse($empty->fresh()->isActive);

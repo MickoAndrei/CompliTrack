@@ -19,8 +19,8 @@
         <article class="sa-stat metric-stat-card" title="{{ $hint }}">
             <div class="metric-info">
                 <span class="metric-label">{{ $label }}</span>
-                <span class="sa-skeleton sa-skeleton-value" x-show="{{ $key === 'health' ? 'healthLoading' : 'loading' }}" aria-hidden="true"></span>
-                <strong class="metric-number color-dark" x-show="!{{ $key === 'health' ? 'healthLoading' : 'loading' }}" x-cloak x-text="{{ $key === 'health' ? 'overallStatus' : ($key === 'pendingActivation' ? "'Unavailable'" : "data?.stats?.$key ?? 'Unknown'") }}"></strong>
+                <span class="sa-skeleton sa-skeleton-value" x-show="{{ $key === 'health' ? 'initialHealthLoading' : 'initialLoading' }}" aria-hidden="true"></span>
+                <strong class="metric-number color-dark" x-show="!{{ $key === 'health' ? 'initialHealthLoading' : 'initialLoading' }}" x-cloak x-text="{{ $key === 'health' ? 'overallStatus' : ($key === 'pendingActivation' ? "'Unavailable'" : "data?.stats?.$key ?? 'Unknown'") }}"></strong>
             </div>
             <div class="metric-icon-box {{ $color }}"><i data-lucide="{{ $icon }}" aria-hidden="true"></i></div>
         </article>
@@ -29,9 +29,9 @@
     <div class="sa-panel-columns">
     <div class="sa-panel-column">
     <article class="sa-panel sa-growth-panel"><header><div><h3 id="sa-user-growth-title">User Growth Trend</h3><p>Cumulative included accounts · month end (UTC), current month to now</p></div><a href="/super-admin/users">Manage users</a></header>
-        <x-dashboard-skeleton type="chart" x-show="loading" />
-        <p x-show="!loading && data && !data.userGrowth.length" x-cloak>User growth unavailable: account creation dates are incomplete.</p>
-        <figure class="sa-user-growth" aria-labelledby="sa-user-growth-title" x-show="!loading && data?.userGrowth?.length" x-cloak>
+        <x-dashboard-skeleton type="chart" x-show="initialLoading" />
+        <p x-show="!initialLoading && data && !data.userGrowth.length" x-cloak>User growth unavailable: account creation dates are incomplete.</p>
+        <figure class="sa-user-growth" aria-labelledby="sa-user-growth-title" x-show="!initialLoading && data?.userGrowth?.length" x-cloak>
             <div class="sa-trend-axis" aria-hidden="true"><template x-for="tick in [0, 1, 2, 3, 4]" :key="tick"><span :style="`top:${trendY(trendMax() * tick / 4) / 2}%`" x-text="trendMax() * tick / 4"></span></template></div>
             <div class="sa-trend-plot">
                 <svg class="sa-trend-svg" viewBox="0 0 600 200" preserveAspectRatio="none" role="img" :aria-label="`User growth: ${(data?.userGrowth || []).map(month => `${month.month}: ${month.count} users`).join(', ')}`">
@@ -75,9 +75,9 @@
     </div>
     <div class="sa-panel-column">
     <article class="sa-panel sa-attention" aria-labelledby="sa-attention-title" :aria-busy="healthLoading">
-        <header><div class="sa-attention-heading-copy"><div class="sa-attention-heading"><h3 id="sa-attention-title">Requires Attention</h3><span class="sa-attention-count" x-show="!healthLoading" x-cloak x-text="`${attention.length} ${attention.length === 1 ? 'item' : 'items'}`"></span></div><p>Service issues and monitoring gaps</p></div><a class="sa-attention-settings" href="/super-admin/settings">System settings</a></header>
-        <x-dashboard-skeleton type="activity" x-show="healthLoading" />
-        <ul class="sa-attention-list" x-show="!healthLoading && attention.length" x-cloak x-effect="attention; $nextTick(() => window.renderIcons?.())">
+        <header><div class="sa-attention-heading-copy"><div class="sa-attention-heading"><h3 id="sa-attention-title">Requires Attention</h3><span class="sa-attention-count" x-show="!initialHealthLoading" x-cloak x-text="`${attention.length} ${attention.length === 1 ? 'item' : 'items'}`"></span></div><p>Service issues and monitoring gaps</p></div><a class="sa-attention-settings" href="/super-admin/settings">System settings</a></header>
+        <x-dashboard-skeleton type="activity" x-show="initialHealthLoading" />
+        <ul class="sa-attention-list" x-show="!initialHealthLoading && attention.length" x-cloak x-effect="attention; $nextTick(() => window.renderIcons?.())">
             <template x-for="(item, index) in attention" :key="index"><li :class="{'is-warning': item.severity === 'warning'}">
                 <a class="sa-attention-link" :href="item.href" :aria-label="`${item.label}. ${item.action}`">
                     <span class="sa-attention-icon" aria-hidden="true"><i data-lucide="circle-alert" x-show="item.severity === 'warning'"></i><i data-lucide="info" x-show="item.severity !== 'warning'"></i></span>
@@ -86,14 +86,14 @@
                 </a>
             </li></template>
         </ul>
-        <div class="sa-attention-empty" x-show="!healthLoading && !attention.length" x-cloak><i data-lucide="circle-check" aria-hidden="true"></i><div><strong>No attention items reported</strong><p>See System Health for current service status.</p><a href="#system-health">View system health</a></div></div>
+        <div class="sa-attention-empty" x-show="!initialHealthLoading && !attention.length" x-cloak><i data-lucide="circle-check" aria-hidden="true"></i><div><strong>No attention items reported</strong><p>See System Health for current service status.</p><a href="#system-health">View system health</a></div></div>
     </article>
     <article id="system-health" class="sa-panel sa-health" :aria-busy="healthLoading"><header><div><h3>System Health</h3><p>Refreshes automatically every minute</p></div><button type="button" class="sa-health-refresh" @click="loadHealth()" :disabled="healthLoading" aria-label="Refresh system health"><i data-lucide="refresh-cw" :class="{'is-spinning': healthLoading}" aria-hidden="true"></i></button></header>
         <p x-page-notice class="sa-error" role="alert" x-show="healthError" x-cloak x-text="healthError"></p>
-        <x-dashboard-skeleton type="health" x-show="healthLoading" />
-        <dl class="system-health-list" x-show="!healthLoading" x-cloak><template x-for="service in health?.components || []" :key="service.name"><div class="system-health-row"><dt><span x-text="service.name"></span><small x-text="service.detail"></small></dt><dd class="system-health-status" :class="{'is-operational': serviceStatus(service.status) === 'Operational', 'is-unavailable': serviceStatus(service.status) === 'Unavailable', 'is-degraded': serviceStatus(service.status) === 'Degraded'}"><span class="system-health-dot" aria-hidden="true"></span><span x-text="serviceStatus(service.status)"></span></dd></div></template></dl>
-        <p class="sr-only" role="status" x-show="healthLoading">Checking system services…</p>
-        <p class="sa-health-message" x-show="!healthLoading && !healthError && !health?.components?.length" x-cloak>System health: Unknown. Use Refresh system health to retry.</p>
+        <x-dashboard-skeleton type="health" x-show="initialHealthLoading" />
+        <dl class="system-health-list" x-show="!initialHealthLoading" x-cloak><template x-for="service in health?.components || []" :key="service.name"><div class="system-health-row"><dt><span x-text="service.name"></span><small x-text="service.detail"></small></dt><dd class="system-health-status" :class="{'is-operational': serviceStatus(service.status) === 'Operational', 'is-unavailable': serviceStatus(service.status) === 'Unavailable', 'is-degraded': serviceStatus(service.status) === 'Degraded'}"><span class="system-health-dot" aria-hidden="true"></span><span x-text="serviceStatus(service.status)"></span></dd></div></template></dl>
+        <p class="sr-only" role="status" x-show="initialHealthLoading">Checking system services…</p>
+        <p class="sa-health-message" x-show="!initialHealthLoading && !healthError && !health?.components?.length" x-cloak>System health: Unknown. Use Refresh system health to retry.</p>
         <div class="sa-health-foot">
             <p class="sa-health-updated" x-show="health?.checkedAt" x-cloak x-text="health?.checkedAt ? `Updated ${date(health.checkedAt)}` : ''"></p>
         </div>
@@ -101,9 +101,9 @@
     </div>
     </div>
     <article class="sa-panel sa-technical-activity"><header><div><h3>Recent Technical Activity</h3><p>Latest authorized account, administration and security events</p></div><a href="/super-admin/logs">View system logs</a></header>
-        <x-dashboard-skeleton type="activity" x-show="loading" />
-        <p x-show="!loading && data && !data.recentTechnicalActivity?.length" x-cloak>No recorded technical activity.</p>
-        <ul class="sa-activity" x-show="!loading && data" x-cloak><template x-for="(event, index) in data?.recentTechnicalActivity || []" :key="index"><li><strong x-text="event.label"></strong><time :datetime="event.at" x-text="date(event.at)"></time></li></template></ul>
+        <x-dashboard-skeleton type="activity" x-show="initialLoading" />
+        <p x-show="!initialLoading && data && !data.recentTechnicalActivity?.length" x-cloak>No recorded technical activity.</p>
+        <ul class="sa-activity" x-show="!initialLoading && data" x-cloak><template x-for="(event, index) in data?.recentTechnicalActivity || []" :key="index"><li><strong x-text="event.label"></strong><time :datetime="event.at" x-text="date(event.at)"></time></li></template></ul>
     </article>
 </section>
 @endsection

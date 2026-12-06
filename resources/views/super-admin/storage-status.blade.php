@@ -3,7 +3,7 @@
 @section('heading', 'Storage status')
 @section('subtitle', 'Technical administration · authorized metadata only')
 @push('styles')
-<link rel="stylesheet" href="{{ asset('css/document-storage.css') }}">
+<link rel="stylesheet" href="{{ asset('css/document-storage.css') }}?v={{ filemtime(public_path('css/document-storage.css')) }}">
 @endpush
 @section('content')
 <section class="storage-page" aria-label="Storage status">

@@ -86,7 +86,8 @@ document.addEventListener('alpine:init', () => {
         markingRead: false,
         error: null,
         notifications: [],
-        refreshTimer: null,
+        refreshTimer: null, notificationLoaded: false,
+        get initialNotificationLoading() { return this.loading && !this.notificationLoaded; },
         async toggle() {
             this.open = !this.open;
             this.previewPage = 1;
@@ -112,6 +113,7 @@ document.addEventListener('alpine:init', () => {
                 const { data } = await readNotifications({ perPage: 8, excludeCleared: true });
                 if (this.notificationDisposed) return;
                 this.notifications = data.data || [];
+                this.notificationLoaded = true;
                 this.$nextTick(() => window.renderIcons?.());
             } catch (error) {
                 this.error = responseMessage(error, 'Unable to load notifications.');
@@ -239,6 +241,17 @@ document.addEventListener('alpine:init', () => {
         remember: false,
         loading: false,
         error: null,
+        greeting: 'Welcome',
+        init() {
+            try {
+                if (window.localStorage.getItem('complitrack.login.visited')) {
+                    this.greeting = 'Welcome Back!';
+                }
+                window.localStorage.setItem('complitrack.login.visited', 'true');
+            } catch {
+                // Keep the default greeting when browser storage is unavailable.
+            }
+        },
         async submit() {
             this.loading = true;
             this.error = null;
@@ -336,9 +349,6 @@ document.addEventListener('alpine:init', () => {
             this.refreshOnFocus = () => {
                 if (!document.hidden && !this.loading) this.load(this.page, { refreshOptions: true });
             };
-            window.addEventListener('focus', this.refreshOnFocus);
-            document.addEventListener('visibilitychange', this.refreshOnFocus);
-            if (this.endpoint === 'notifications') this.notificationTimer = window.setInterval(this.refreshOnFocus, 10000);
             this.notificationFeedChanged = () => { if (this.endpoint === 'notifications' && !document.hidden) this.load(this.page); };
             window.addEventListener('complitrack:notifications-changed', this.notificationFeedChanged);
             this.clearResourceState = () => {
@@ -957,7 +967,7 @@ document.addEventListener('alpine:init', () => {
                     ],
                     actions: [
                         ['Manage Users', '/admin/users', 'users'],
-                        ['Departments', '/admin/departments', 'building-2'],
+                        ['Organization Registry', '/admin/organizations', 'building-2'],
                         ['Archives', '/admin/documents', 'archive'],
                         ['Reports', '/admin/reports', 'chart-no-axes-combined'],
                     ],
@@ -1080,6 +1090,7 @@ document.addEventListener('alpine:init', () => {
                 await axios.get('/sanctum/csrf-cookie');
                 const { data } = await axios.post(apiPath('auth/forgot-password'), { email: this.email });
                 this.submitted = true;
+                window.notify?.(data.message, 'info');
                 this.watch = data.watch;
                 this.resetStatus = 'pending';
                 window.clearInterval(this.watchTimer);

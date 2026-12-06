@@ -10,7 +10,8 @@ export function formatDashboardBytes(value) {
 document.addEventListener('alpine:init', () => {
     window.Alpine.data('databaseSwitchControl', databaseSwitchControl);
     window.Alpine.data('superAdminDashboard', () => ({
-        loading: true, error: '', data: null, health: null, healthError: '', healthLoading: false, healthRefreshTimer: null,
+        loading: true, error: '', data: null, health: null, healthError: '', healthLoading: false, healthRefreshTimer: null, healthLoaded: false,
+        get initialHealthLoading() { return this.healthLoading && !this.healthLoaded; },
         summaryRequest: null, healthRequest: null, disposed: false, clock: Date.now(),
         init() {
             this.load(); this.loadHealth();
@@ -22,16 +23,16 @@ document.addEventListener('alpine:init', () => {
             this.summaryRequest = new AbortController();
             this.loading = true; this.error = '';
             try { const data = (await window.axios.get('/api/v1/system/dashboard', {timeout: 15000, signal: this.summaryRequest.signal})).data.data; if (!this.disposed) this.data = data; }
-            catch { if (!this.disposed) { this.data = null; this.error = 'Dashboard records could not be loaded. Retry to get current data.'; } }
+            catch { if (!this.disposed) { this.error = 'Dashboard records could not be loaded. Retry to get current data.'; } }
             finally { this.summaryRequest = null; this.loading = false; if (!this.disposed) this.$nextTick(() => window.renderIcons?.()); }
         },
         async loadHealth() {
             if (this.healthLoading || this.disposed) return;
             this.healthRequest = new AbortController();
-            this.healthLoading = true; this.healthError = ''; this.health = null;
+            this.healthLoading = true; this.healthError = '';
             try { const health = (await window.axios.get('/api/v1/system/dashboard/health', {timeout: 15000, signal: this.healthRequest.signal})).data.data; if (!this.disposed) { this.health = health; this.clock = Date.now(); } }
             catch { if (!this.disposed) this.healthError = 'Health checks could not be completed. Use Refresh system health to retry.'; }
-            finally { this.healthRequest = null; this.healthLoading = false; }
+            finally { this.healthRequest = null; this.healthLoading = false; this.healthLoaded = true; }
         },
         get healthFresh() { const checked = Date.parse(this.health?.checkedAt); return Number.isFinite(checked) && this.clock >= checked - 30000 && this.clock - checked <= 120000; },
         serviceStatus(value) { return this.healthFresh && ['Operational', 'Degraded', 'Unavailable', 'Unknown', 'Not monitored'].includes(value) ? value : 'Unknown'; },

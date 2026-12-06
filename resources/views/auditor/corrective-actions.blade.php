@@ -22,8 +22,8 @@
         <p class="car-summary-note">Summary totals follow your search and department filter across all pages.</p>
         <p x-page-notice="'success'" role="status" x-show="notice" x-cloak x-text="notice"></p>
         <div x-page-notice role="alert" x-show="error" x-cloak><p x-text="error"></p><button type="button" class="car-secondary" @click="load()">Retry</button></div>
-        <div x-show="loading"><span class="sr-only" role="status">Loading corrective actions</span><x-dashboard-skeleton type="activity" /></div>
-        <div class="car-list" x-show="!loading && !error" x-cloak>
+        <div x-show="initialLoading"><span class="sr-only" role="status">Loading corrective actions</span><x-dashboard-skeleton type="activity" /></div>
+        <div class="car-list" x-show="!initialLoading && (!error || telemetryHasData)" x-cloak>
             <template x-for="row in rows" :key="row._id"><article class="car-record">
                 <div class="car-section-heading"><div><p class="car-eyebrow">Audit Item</p><h3 x-text="row.auditItem"></h3><p class="car-reference" x-text="`Reference: ${row.checkCode}`"></p></div><x-status-badge status="" class="car-status" ::data-status="row.displayStatus" x-text="row.statusLabel" /></div>
                 <p class="car-assignment"><span><i data-lucide="building-2" aria-hidden="true"></i><span x-text="row.departmentName"></span></span><span><i data-lucide="user-round" aria-hidden="true"></i><span x-text="row.auditeeName"></span></span></p>

@@ -124,7 +124,8 @@ body[data-portal-role] .sidebar.app-sidebar {
 .app-sidebar .sidebar-nav .sidebar-resources-toggle { gap: 16px; }
 .app-sidebar .sidebar-resources-toggle .nav-icon { width: 22px; height: 22px; flex: 0 0 22px; stroke-width: 2; }
 .app-sidebar .sidebar-resources-toggle.is-open .nav-icon, .app-sidebar .sidebar-resources-toggle.has-active .nav-icon { color: #ffc928; }
-.app-sidebar .sidebar-chevron { width: 16px; height: 16px; flex-shrink: 0; margin-left: auto; transition: transform 200ms ease, width var(--sidebar-duration) ease, opacity var(--sidebar-duration) ease; }
+.app-sidebar .sidebar-group-toggle .nav-label { flex: 1 1 auto; min-width: 0; }
+.app-sidebar .sidebar-chevron { display: block; width: 16px; height: 16px; flex: 0 0 16px; margin: 0; transition: transform 200ms ease, width var(--sidebar-duration) ease, opacity var(--sidebar-duration) ease; }
 .app-sidebar .sidebar-group-toggle.is-open .sidebar-chevron { transform: rotate(90deg); }
 .app-sidebar .super-admin-brand-copy, .app-sidebar .nav-label { max-width: 200px; opacity: 1; visibility: visible; white-space: nowrap; overflow: hidden; transition: opacity var(--sidebar-duration) ease, max-width var(--sidebar-duration) ease, visibility 0s; }
 .app-sidebar .sidebar-submenu { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 200ms ease-in-out; visibility: hidden; }
@@ -142,7 +143,7 @@ body[data-portal-role] .app-container > .main-wrapper { margin-left: var(--porta
   html[data-sidebar-collapsed="true"] .app-sidebar .sidebar-header { top: 12px; left: 8px; width: 40px; }
   html[data-sidebar-collapsed="true"] .app-sidebar .sidebar-brand-row { flex-basis: 64px; }
   html[data-sidebar-collapsed="true"] .app-sidebar .nav-label { max-width: 0; opacity: 0; visibility: hidden; transition-delay: 0s, 0s, var(--sidebar-duration); }
-  html[data-sidebar-collapsed="true"] .app-sidebar .sidebar-chevron { width: 0; opacity: 0; }
+  html[data-sidebar-collapsed="true"] .app-sidebar .sidebar-chevron { width: 0; flex-basis: 0; opacity: 0; }
   html[data-sidebar-collapsed="true"] .app-sidebar .sidebar-nav > .nav-link-item,
   html[data-sidebar-collapsed="true"] .app-sidebar .sidebar-group-toggle { padding-left: calc((100% - 26px) / 2); padding-right: 0; gap: 0; }
   html[data-sidebar-collapsed="true"] .app-sidebar .sidebar-nav .sidebar-resources-toggle { padding-left: calc((100% - 28px) / 2); }

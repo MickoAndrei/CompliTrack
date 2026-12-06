@@ -81,6 +81,10 @@ class OrganizationScope
                 $q->whereNull('collegeId')->where('unitType', 'office')->whereIn('campusId', $campusIds)
                     ->where(fn ($q) => $q->whereNull('universityKey')->orWhere('universityKey', config('organization.universityKey')));
                 });
+                $satelliteIds = $this->values(Campus::where('isActive', true)->where('campusType', 'satellite')
+                    ->where(fn ($campus) => $campus->whereNull('universityKey')->orWhere('universityKey', config('organization.universityKey')))->get(['_id'])->modelKeys());
+                $q->orWhere(fn ($q) => $q->whereNull('collegeId')->whereIn('campusId', $satelliteIds)
+                    ->whereIn('unitType', ['academic_department', 'office', 'organizational_unit']));
                 if (!config('organization.institutionalGovernanceEnabled')) {
                     $q->orWhere(fn ($q) => $q->whereNull('collegeId')->whereNull('campusId')
                         ->where('unitType', 'system_office')->where('universityKey', config('organization.universityKey')));

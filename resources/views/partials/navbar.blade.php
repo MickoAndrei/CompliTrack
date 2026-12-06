@@ -9,7 +9,7 @@
         </button>
         <div>
             <h1 class="header-page-title">@yield('heading', 'CompliTrack')</h1>
-            <p class="header-page-subtitle">@hasSection('subtitle') @yield('subtitle') @elseif ($roleId === 2){{ request()->is('profile', 'auditor/profile') ? 'Account details & security' : 'My assigned audits, checklists, and findings' }}@else USTP Claveria · Compliance Management @endif</p>
+            <p class="header-page-subtitle">@hasSection('subtitle') @yield('subtitle') @elseif ($roleId === 2){{ request()->is('profile', 'auditor/profile') ? 'Account details & security' : 'My assigned audits, checklists, and findings' }}@else USTP · Quality Assurance @endif</p>
         </div>
     </div>
     <div class="header-right">

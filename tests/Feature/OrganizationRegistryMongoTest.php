@@ -49,7 +49,7 @@ class OrganizationRegistryMongoTest extends TestCase
         $campus = Campus::create(['campusName' => 'Parent Campus', 'campusKey' => 'parent', 'isActive' => true]);
         $college = College::create(['collegeName' => 'Parent College', 'collegeCode' => 'PARENT', 'campusId' => $campus->getKey(), 'isActive' => true]);
         $payloads = [
-            ['level' => 'campus', 'name' => 'New Campus', 'code' => 'NEW-CAMPUS'],
+            ['level' => 'campus', 'name' => 'New Campus', 'code' => 'NEW-CAMPUS', 'campusType' => 'major'],
             ['level' => 'college', 'name' => 'New College', 'code' => 'NEW-COLLEGE', 'parentId' => (string) $campus->getKey()],
             ['level' => 'unit', 'name' => 'New Department', 'code' => 'NEW-UNIT', 'parentId' => (string) $college->getKey(), 'kind' => 'academic_department'],
         ];
@@ -88,7 +88,25 @@ class OrganizationRegistryMongoTest extends TestCase
         $this->get('/super-admin/departments?_tab='.$tab)->assertRedirect('/super-admin/organizations?_tab='.$tab);
         $this->get('/super-admin/organizations')->assertOk()->assertSee('Organization Registry')->assertSee('Departments / Office units')
             ->assertSee('Rows per page')->assertSee('Administrative scope')->assertDontSee('href="/super-admin/departments"', false);
-        $this->actingAs($this->actor(1))->get('/admin/departments')->assertOk();
+        $this->actingAs($this->actor(1))->get('/admin/departments')->assertRedirect('/admin/organizations');
+        $this->get('/admin/organizations')->assertOk()->assertSee('Organization Registry')->assertDontSee('Register organization')->assertDontSee('Administrative scope');
+    }
+
+    public function test_admin_registry_data_remains_within_authorized_scope(): void
+    {
+        $campus = Campus::create(['campusName' => 'Campus', 'campusKey' => 'campus', 'isActive' => true]);
+        $college = College::create(['collegeName' => 'College', 'collegeCode' => 'COL', 'campusId' => $campus->getKey(), 'isActive' => true, 'pilotEnabled' => true]);
+        $units = [];
+        foreach (['Allowed', 'Outside'] as $name) {
+            $units[] = Department::create(['departmentName' => $name, 'departmentCode' => strtoupper($name),
+                'campusId' => $campus->getKey(), 'collegeId' => $college->getKey(),
+                'unitType' => 'academic_department', 'ownershipVerified' => true, 'isActive' => true]);
+        }
+        $admin = User::create(['fullName' => 'Scoped admin', 'roleId' => 1, 'isActive' => true,
+            'administrativeScopes' => [['level' => 'unit', 'organizationId' => (string) $units[0]->getKey()]]]);
+        $this->actingAs($admin)->getJson('/api/v1/organizations')->assertOk()
+            ->assertJsonPath('canManage', false)->assertJsonCount(1, 'units')
+            ->assertJsonPath('units.0.departmentName', 'Allowed')->assertJsonMissing(['departmentName' => 'Outside']);
     }
 
     public function test_registration_enforces_college_parent_for_departments_and_offices(): void

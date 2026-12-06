@@ -17,6 +17,14 @@ html[data-theme="dark"] :is(.ad-v2 th,.ad-v2 td,.ad-v2 .ad-chart-footer,.oversig
 html[data-theme="dark"] :is(.ad-v2 .ad-small-row:hover,.header-profile-dropdown :is(a,button):hover,.oversight-table tbody tr:nth-child(even)){background:var(--appearance-hover)}
 html[data-theme="dark"] :is(.view-content-container,.content-area,.auth-container,.header-profile-dropdown,.header-notification-panel,dialog) :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea){background:var(--appearance-elevated);color:var(--appearance-text);border-color:var(--appearance-border)}
 html[data-theme="dark"] :is(.ad-v2 .ad-skeleton,.header-notification-skeleton span){background:var(--appearance-hover)}
+/* Notification actions and message details need contrast on the dark panel. */
+html[data-theme="dark"] .header-notification-panel > :is(header,footer) button,
+html[data-theme="dark"] .header-notification-panel > footer a{color:var(--appearance-link)}
+html[data-theme="dark"] .header-notification-panel > :is(header,footer) button:disabled{color:var(--appearance-muted);opacity:1}
+html[data-theme="dark"] .header-notification-panel :is(.header-notification-item-copy > span,.header-notification-item time){color:var(--appearance-muted)}
+html[data-theme="dark"] .header-notification-panel :is(button:not(:disabled),a):focus-visible{outline:2px solid var(--appearance-link);outline-offset:2px}
+html[data-theme="dark"] .header-notification-panel > :is(header,footer) :is(button:not(:disabled),a):hover{color:var(--appearance-text)}
+html[data-theme="dark"] .header-notification-panel .header-notification-error{color:#fca5a5}
 html[data-theme="dark"] .ad-v2 .ad-action.ad-primary{background:#ffc52e;color:#142b4d}
 html[data-theme="dark"] .ad-v2 .ad-action:not(.ad-primary){background:var(--appearance-elevated);color:var(--appearance-text);border-color:var(--appearance-border)}
 html[data-theme="dark"] :is(.ad-v2 .ad-success,.ad-v2 .ad-text-green){color:#4ade80}html[data-theme="dark"] .ad-v2 .ad-text-red{color:#fca5a5}html[data-theme="dark"] .ad-v2 .ad-text-amber{color:#fbbf24}html[data-theme="dark"] .ad-v2 .ad-text-blue{color:#93c5fd}

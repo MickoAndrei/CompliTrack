@@ -28,6 +28,14 @@ class SystemAccess
             return redirect('/login')->withErrors(['email' => $message]);
         }
 
+        if ($user && $user->passwordChangeRequired
+            && ! $request->is('account/setup', 'account/setup/password', 'logout', 'api/v1/auth/logout')) {
+            if ($request->is('api/*') || $request->expectsJson()) {
+                return response()->json(['message' => 'Set your password before continuing.'], 403);
+            }
+            return redirect()->route('account.setup');
+        }
+
         if (! $request->is('api/v1/auth/login', 'api/v1/auth/logout', 'logout')
             && $user && (int) $user->roleId !== 0
             && (app(SystemSettingsService::class)->read()['maintenanceEnabled'] ?? false)) {

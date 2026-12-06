@@ -29,7 +29,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
             const names=['Agricultural and Biosystem Engineering','Environmental Engineering','Food Processing and Technology','Hospitality Management','Information Technology'];
             const units=names.map((name,i)=>({_id:id(100+i),name,code:['CET-ABE','CET-ENV','CET-FPT','CET-HM','CET-IT'][i],collegeId:id(200),campusId:id(300),unitType:'academic_department',active:true,verified:true,authorizedCet:true,auditEligible:true}));
             units.push({_id:id(110),name:'Office of the Dean',code:'CET-DEAN',collegeId:id(200),unitType:'college_office',active:true,verified:true,authorizedCet:false});
-            const options={clusters:[{id:'cluster_a',name:'Cluster A (Claveria Group)'},{id:'cluster_b',name:'Cluster B (Cagayan de Oro/Main Group)'}],campuses:[{_id:id(300),name:'Claveria'}],departments:units,colleges:[{_id:id(200),name:'College of Engineering and Technology',code:'CET',campusId:id(300)}],responsibilities:['department_head','college_dean','college_secretary','cluster_administrator','faculty_staff']};
+            const options={clusters:[{id:'cluster_a',name:'Cluster A (Claveria Group)'},{id:'cluster_b',name:'Cluster B (Cagayan de Oro/Main Group)'}],campuses:[{_id:id(300),name:'Claveria'},{_id:id(301),name:'Other Campus'}],departments:units,colleges:[{_id:id(200),name:'College of Engineering and Technology',code:'CET',campusId:id(300)},{_id:id(201),name:'Other College',code:'OTHER',campusId:id(301)}],responsibilities:['department_head','college_dean','college_secretary','cluster_administrator','faculty_staff']};
             window.fixturePicker=label=>[...document.querySelectorAll('[x-ref=userEditor] .um-org-picker')].find(node=>node.querySelector('label > span').textContent.replaceAll('*','').trim()===label);
             window.fixturePickerInput=label=>window.fixturePicker(label).querySelector('input');
             const users=Array.from({length:12},(_,i)=>({_id:id(i+1),fullName:'Test Person '+i,email:'person'+i+'@example.test',userCode:'ATE-'+i,roleId:i%4,isActive:i!==11,departmentId:units[i%5]._id,departmentName:units[i%5].name,assignedDepartmentIds:[],archiveResponsibility:i%4===3?'department_head':null,archiveUnitIds:i%4===3?[units[i%5]._id]:[],archiveCollegeIds:[],organizationalUnits:i%4===3?[units[i%5].name]:[],organizationalColleges:[],isAuditTeamLeader:i===1,canDeactivate:i%4!==0&&i!==1}));
@@ -145,6 +145,27 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
             await evaluate(`${state}.startUserCreate()`);await waitFor('document.querySelector("[x-ref=userEditor]").open');
             await waitFor(`[...document.querySelectorAll('[x-ref=userEditor] fieldset')].filter(node=>getComputedStyle(node).display!=='none').length===3`);
             await waitFor(`!${state}.userOptionsLoading`);
+            if (width === 1440) {
+                const choose = async (label, name) => {
+                    await evaluate(`window.fixturePickerInput(${JSON.stringify(label)}).focus()`);
+                    await waitFor(`[...window.fixturePicker(${JSON.stringify(label)}).querySelectorAll('button[role=option]')].some(node => node.textContent === ${JSON.stringify(name)} && node.getClientRects().length)`);
+                    await evaluate(`[...window.fixturePicker(${JSON.stringify(label)}).querySelectorAll('button[role=option]')].find(node => node.textContent === ${JSON.stringify(name)}).click()`);
+                };
+                await choose('Campus', 'Claveria');
+                await choose('College (if applicable)', 'College of Engineering and Technology');
+                await choose('Home department / office', 'Office of the Dean');
+                assert.equal(await evaluate(`${state}.userForm.departmentId`), '000000000000000000000110', 'College office inherits its parent campus');
+                await evaluate(`(()=>{const input=window.fixturePickerInput('Campus');input.value='Other';input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+                await waitFor(`${state}.orgCampusFilter === '' && ${state}.orgCollegeFilter === '' && ${state}.userForm.departmentId === ''`);
+                assert.equal(await evaluate(`window.fixturePickerInput('College (if applicable)').value`), '', 'Editing a campus clears the previous college');
+                await waitFor(`[...window.fixturePicker('Campus').querySelectorAll('button[role=option]')].some(node => node.textContent === 'Other Campus' && node.getClientRects().length)`);
+                await evaluate(`[...window.fixturePicker('Campus').querySelectorAll('button[role=option]')].find(node => node.textContent === 'Other Campus').click()`);
+                await choose('College (if applicable)', 'Other College');
+                await evaluate(`window.fixturePickerInput('Home department / office').focus()`);
+                assert.equal(await evaluate(`Alpine.$data(window.fixturePicker('Home department / office')).results().length`), 0, 'Another campus cannot display the first college’s units');
+                assert.equal(await evaluate(`window.fixturePicker('Home department / office').textContent.includes('Check the selected campus and college.')`), true);
+                await evaluate(`${state}.resetOrganizationFilters(); window.fixturePickerInput('Home department / office').blur()`);
+            }
             await delay(250); // Let native dialog autofocus and the shared scroll lock finish before measuring wheel movement.
             assert.equal(await evaluate('(()=>{const el=document.querySelector("[x-ref=userEditor]");return el.getBoundingClientRect().width<=innerWidth&&el.scrollWidth<=el.clientWidth;})()'),true,'Responsive modal');
             const wheelTarget=await evaluate(`(()=>{const body=document.querySelector('[x-ref=userEditor] .um-dialog-body');body.scrollTop=body.scrollHeight;const role=[...body.querySelectorAll('select')].find(el=>el.getAttribute('x-model.number')==='userForm.roleId').getBoundingClientRect();return {x:role.x+role.width/2,y:role.y+role.height/2,pageY:scrollY,tableTop:document.querySelector('.um-table').getBoundingClientRect().top};})()`);

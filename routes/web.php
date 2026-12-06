@@ -19,6 +19,7 @@ Route::get('/logout', function (\Illuminate\Http\Request $request) {
 });
 
 Route::middleware('throttle:5,1')->group(function () {
+    Route::get('/activate-account', [\App\Http\Controllers\Web\AccountActivationController::class, 'activate'])->name('account.activate');
     Route::get('/forgot-password', [AuthController::class, 'showForgotForm'])->name('password.request');
     Route::post('/forgot-password', [AuthController::class, 'sendCode'])->name('password.email');
     Route::get('/reset-password', [AuthController::class, 'showResetForm'])->name('password.reset.form');
@@ -26,6 +27,8 @@ Route::middleware('throttle:5,1')->group(function () {
 });
 
 Route::middleware(['auth', \App\Http\Middleware\SystemAccess::class])->group(function () {
+    Route::get('/account/setup', [\App\Http\Controllers\Web\AccountActivationController::class, 'show'])->name('account.setup');
+    Route::post('/account/setup/password', [\App\Http\Controllers\Web\AccountActivationController::class, 'setPassword'])->middleware('throttle:5,1')->name('account.setup.password');
     Route::get('/audit-plans', function (\Illuminate\Http\Request $request) {
         abort_unless($request->user()->isActive && ((int) $request->user()->roleId === 1
             || app(\App\Services\AuditPlanPermissions::class)->allows($request->user())), 403);
@@ -73,7 +76,8 @@ Route::middleware(['auth', \App\Http\Middleware\SystemAccess::class])->group(fun
         Route::view('/help', 'help.index');
         Route::view('/profile', 'auth.profile')->name('admin.profile');
         Route::view('/dashboard', 'admin.dashboard');
-        Route::view('/departments', 'admin.departments');
+        Route::get('/departments', fn (\Illuminate\Http\Request $request) => redirect('/admin/organizations'.($request->query('_tab') ? '?'.http_build_query(['_tab' => $request->query('_tab')]) : '')));
+        Route::view('/organizations', 'super-admin.organizations');
         Route::view('/users', 'admin.users');
         Route::get('/compliance-records', [\App\Http\Controllers\Web\AtlWorkspaceController::class, 'records']);
         Route::post('/compliance-records/{id}/concurrence', [\App\Http\Controllers\Web\AtlWorkspaceController::class, 'concur']);

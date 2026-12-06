@@ -126,7 +126,7 @@
 <section class="annual-report attention-page" x-data="annualReport" :aria-busy="loading">
     <div class="ar-metrics">
         @foreach ([['planned','Planned Audits','clipboard-list'],['accepted','ATL-Accepted Results','clipboard-check'],['rate','Working Compliance Rate','shield-check'],['openCars','Open CARs','triangle-alert']] as [$key,$label,$icon])
-        <article class="ar-card ar-metric" data-metric="{{ $key }}"><div class="ar-metric-copy"><small>{{ $label }}</small><strong x-text="loading || error || !current ? '—' : {{ $key === 'rate' ? 'rate' : 'totals.'.$key }}"></strong></div><span class="ar-metric-icon"><i data-lucide="{{ $icon }}" aria-hidden="true"></i></span></article>
+        <article class="ar-card ar-metric" data-metric="{{ $key }}"><div class="ar-metric-copy"><small>{{ $label }}</small><strong x-text="initialLoading || error || (!current && !loading) ? '—' : {{ $key === 'rate' ? 'rate' : 'totals.'.$key }}"></strong></div><span class="ar-metric-icon"><i data-lucide="{{ $icon }}" aria-hidden="true"></i></span></article>
         @endforeach
     </div>
     <div class="attention-tabs ar-tabs" role="group" aria-label="Report sections">
@@ -143,10 +143,10 @@
             <a class="ar-button ar-export" :href="!loading && !error && current ? csvUrl : null" :aria-disabled="loading || !!error || !current" :tabindex="loading || error || !current ? -1 : 0" @click="if (loading || error || !current) $event.preventDefault()"><i data-lucide="download" aria-hidden="true"></i>Export CSV</a>
         </div>
     </form>
-    <div class="ar-status ar-grid" x-show="loading" role="status" aria-label="Loading annual report"><div class="ar-skeleton"></div><div class="ar-skeleton"></div></div>
-    <p class="ar-status ar-muted" x-cloak x-show="!current && !loading && !error">Change or confirm the audit year to refresh the report.</p>
+    <div class="ar-status ar-grid" x-show="initialLoading" role="status" aria-label="Loading annual report"><div class="ar-skeleton"></div><div class="ar-skeleton"></div></div>
+    <p class="ar-status ar-muted" x-cloak x-show="!current && !initialLoading && !error">Change or confirm the audit year to refresh the report.</p>
     <div class="ar-status" role="alert" x-cloak x-show="error"><span x-text="error"></span> <button class="ar-button" type="button" @click="load()">Retry</button></div>
-    <template x-if="report && !loading && !error && current"><div style="display:grid;gap:8px">
+    <template x-if="report && !initialLoading && !error && (current || loading)"><div style="display:grid;gap:8px">
         <div class="ar-meta ar-report-meta"><strong x-text="`Annual IQA working analytics · ${report.year}`"></strong><span x-text="`Generated ${date(report.generatedAt)}`"></span><span x-text="report.planId ? 'Audit plan: ' + (report.plans.find(plan => plan.id === report.planId)?.title || report.planId) : 'Audit plan: All authorized plans'"></span><details class="ar-method"><summary>Report methodology</summary><div class="ar-method-copy" x-text="report.scope"></div><p>ATL acceptance is a review decision, not official report issuance. Verifier pass and ATL concurrence do not officially close a CAR. Observations are excluded from the working compliance-rate denominator.</p></details><div class="ar-print-method" x-text="report.scope"></div></div>
         <div class="ar-grid ar-overview" x-show="tab === 'overview'">
             <article class="ar-card"><h2>Audit Completion</h2><div class="ar-chart"><div class="ar-ring" :style="`background:conic-gradient(#16a34a ${Math.min(100,Number(completion))}%,#e2e8f0 0)`"><div class="ar-ring-center"><strong x-text="completion+'%'"></strong><small class="ar-muted">Completed</small></div></div><div class="ar-legend"><div><span class="ar-dot" style="background:#16a34a"></span>Accepted<strong x-text="totals.accepted"></strong></div><div><span class="ar-dot" style="background:#e2e8f0"></span>Remaining<strong x-text="Math.max(0,totals.assigned-totals.accepted)"></strong></div></div></div><p class="ar-muted">Accepted ÷ assigned audits</p></article>

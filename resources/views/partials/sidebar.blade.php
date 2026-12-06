@@ -16,7 +16,7 @@
             ['Dashboard', '/admin/dashboard', 'layout-dashboard'],
             ['Audit Reviews', '/audits?view=reviews', 'clipboard-check'],
             ['Corrective Monitoring', '/admin/compliance-records?monitor=1', 'triangle-alert'],
-            ['Departments', '/admin/departments', 'building-2'],
+            ['Organization Registry', '/admin/organizations', 'building-2'],
             ['Users', '/admin/users', 'users'],
             ['Documents', '/admin/documents', 'archive'],
             ['Reports', '/admin/reports', 'chart-no-axes-combined'],
@@ -67,7 +67,7 @@
                         aria-label="Open sidebar" title="Open sidebar" aria-controls="app-sidebar" aria-expanded="false"></button>
                 </template>
                 <template x-if="sidebarExpanded">
-                    <span class="super-admin-brand-copy"><span class="brand-title">Compli<span class="track-highlight">Track</span></span><span class="brand-subtitle">CLAVERIA CAMPUS</span></span>
+                    <span class="super-admin-brand-copy"><span class="brand-title">Compli<span class="track-highlight">Track</span></span><span class="brand-subtitle">USTP QUALITY ASSURANCE</span></span>
                 </template>
             </div>
             <template x-if="sidebarExpanded">

@@ -1,0 +1,23 @@
+/* Keep the disclosure indicator inside the control regardless of portal or theme. */
+body[data-portal-role]:not([data-portal-role=""]) :is(#main-content, dialog) select:not([multiple]):not([size]) {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-inline-end: 2.25rem !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
+    background-repeat: no-repeat !important;
+    background-position: right 0.75rem center !important;
+    background-size: 1rem 1rem !important;
+}
+body[data-portal-role]:not([data-portal-role=""]) :is(#main-content, dialog) .app-page-size select:not([multiple]):not([size]) {
+    min-width: 72px;
+}
+html[data-theme="dark"] body[data-portal-role]:not([data-portal-role=""]) :is(#main-content, dialog) select:not([multiple]):not([size]) {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
+}
+@media (forced-colors: active) {
+    body[data-portal-role]:not([data-portal-role=""]) :is(#main-content, dialog) select:not([multiple]):not([size]) {
+        appearance: auto;
+        -webkit-appearance: auto;
+        background-image: none !important;
+    }
+}

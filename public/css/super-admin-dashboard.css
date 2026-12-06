@@ -114,8 +114,12 @@ table.sa-skeleton-table td .sa-skeleton { width: 90%; }
 .sa-panel h3 { margin: 0; font-size: 15px; font-weight: 750; }
 .sa-panel > header a { flex-shrink: 0; }
 .sa-panel .sa-note { margin-top: 18px; font-size: 11px; }
-.sa-panel-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: start; }
-.sa-panel-column { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.sa-panel-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.sa-panel-column { display: contents; }
+.sa-panel-columns .sa-growth-panel { order: 1; }
+.sa-panel-columns .sa-attention { order: 2; }
+.sa-panel-columns .sa-db-panel { order: 3; }
+.sa-panel-columns .sa-health { order: 4; }
 .sa-activity { list-style: none; padding: 0; margin: 0; }
 .sa-activity li { padding: 12px 0; border-top: 1px solid #edf2f7; }
 .sa-activity li > div { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
@@ -164,10 +168,9 @@ body.super-admin-dashboard-page #main-content { padding-top: 8px; }
 .sa-health .sa-health-foot .sa-health-note { margin: 0; overflow-wrap: anywhere; }
 .sa-health .sa-health-foot .sa-health-updated { margin: 0; text-align: left; overflow-wrap: anywhere; }
 
-/* --- Independent panel columns; priority order on narrow screens --- */
+/* --- Stack panels by priority on narrow screens --- */
 @media (max-width: 900px) {
   .sa-panel-columns { grid-template-columns: minmax(0, 1fr); }
-  .sa-panel-column { display: contents; }
   .sa-panel-columns .sa-attention { order: 1; }
   .sa-panel-columns .sa-growth-panel { order: 2; }
   .sa-panel-columns .sa-db-panel { order: 3; }
