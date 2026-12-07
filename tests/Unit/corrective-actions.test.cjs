@@ -20,13 +20,25 @@ function fixture() {
 test('CAR filtering sends the server all filters and discards stale results', async () => {
     const f = fixture(), pending = [];
     f.axios.get = (url, config) => { f.calls.push(config); return new Promise(resolve => pending.push(resolve)); };
-    f.app.search = 'inspection'; f.app.departmentId = 'department'; f.app.status = 'awaiting_verification';
+    f.app.search = 'inspection'; f.app.departmentId = 'department'; f.app.status = 'awaiting_verification'; f.app.sort = 'due';
     const first = f.app.load(2); f.app.search = 'register'; const second = f.app.load(1);
     assert.equal(f.calls[0].params.page, 2); assert.equal(f.calls[0].params.status, 'awaiting_verification');
     assert.equal(f.calls[0].params.departmentId, 'department'); assert.equal(f.calls[1].params.search, 'register');
+    assert.equal(f.calls[0].params.sort, 'due');
     const result = name => ({ data: { data: [{ _id: name }], summary: {}, departments: [], meta: { currentPage: 1, lastPage: 1 } } });
     pending[1](result('current')); await second; pending[0](result('old')); await first;
     assert.equal(f.app.rows[0]._id, 'current');
+});
+
+test('clearing filters restores the default sort and first page', async () => {
+    const f = fixture();
+    f.app.search = 'inspection'; f.app.departmentId = 'department'; f.app.status = 'open'; f.app.sort = 'reference';
+    await f.app.clearFilters();
+    assert.equal(f.calls[0].params.page, 1);
+    assert.equal(f.calls[0].params.sort, 'newest');
+    assert.equal(f.calls[0].params.search, '');
+    assert.equal(f.calls[0].params.departmentId, '');
+    assert.equal(f.calls[0].params.status, '');
 });
 
 test('closing CAR details prevents a delayed response from restoring the record', async () => {

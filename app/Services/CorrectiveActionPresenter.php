@@ -24,6 +24,7 @@ class CorrectiveActionPresenter
     {
         $request->validate(['search' => 'nullable|string|max:255', 'departmentId' => 'nullable|regex:/^[a-f0-9]{24}$/i',
             'status' => 'nullable|in:proposed,open,in_progress,awaiting_verification,closure_recommended,atl_endorsed,pending_official_closure,officially_closed,closed,returned_for_revision',
+            'sort' => 'sometimes|in:newest,oldest,due,reference',
             'page' => 'sometimes|integer|min:1', 'perPage' => 'sometimes|integer|min:1|max:100']);
         $checks = $this->scope($request->user())->orderBy('createdAt', 'desc')->orderBy('_id')->get();
         $context = $this->context($checks, $request->user());
@@ -38,6 +39,12 @@ class CorrectiveActionPresenter
             'awaitingVerification' => $rows->where('displayStatus', 'awaiting_verification')->count(),
             'closed' => $rows->whereIn('correctiveStatus', ['officially_closed', 'closed'])->count()];
         if ($request->filled('status')) { $rows = $rows->where('displayStatus', $request->query('status')); }
+        $rows = match ($request->query('sort', 'newest')) {
+            'oldest' => $rows->sortBy(fn ($row) => $row['createdAt'] ?? '9999'),
+            'due' => $rows->sortBy(fn ($row) => $row['dueDate'] ?? '9999'),
+            'reference' => $rows->sortBy('checkCode', SORT_NATURAL | SORT_FLAG_CASE),
+            default => $rows,
+        };
         $perPage = (int) $request->query('perPage', 10);
         $lastPage = max(1, (int) ceil($rows->count() / $perPage));
         $page = min((int) $request->query('page', 1), $lastPage);

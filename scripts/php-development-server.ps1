@@ -18,7 +18,7 @@ function Start-CompliTrackPhpServer {
             Write-Host 'PHP OPcache enabled for this server; PHP file changes are checked on every request.'
         } else { Write-Warning 'OPcache is unavailable; starting without it. Global php.ini was not changed.' }
     }
-    $router = Join-Path $RepoRoot 'vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php'
+    $router = Join-Path $RepoRoot 'scripts/development-router.php'
     $savedToken = $env:COMPLITRACK_DIAGNOSTIC_TOKEN
     try {
         $env:COMPLITRACK_DIAGNOSTIC_TOKEN = $null

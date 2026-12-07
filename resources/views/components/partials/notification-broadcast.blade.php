@@ -4,12 +4,12 @@
         <header class="broadcast-header">
             <div class="broadcast-brand"><i data-lucide="megaphone" aria-hidden="true"></i><div>
                 <span class="broadcast-eyebrow">ANNOUNCEMENT</span>
-                <h2 id="broadcast-heading">Broadcast Notification (4W &amp; 1H)</h2>
+                <h2 id="broadcast-heading">Broadcast Notification</h2>
             </div></div>
             <button type="button" class="broadcast-close" @click="closeBroadcast()" :disabled="saving" aria-label="Close broadcast"><i data-lucide="x"></i></button>
         </header>
         <div class="broadcast-body" :inert="saving">
-            <p>Send an announcement using the 4W and 1H framework to provide clear, complete, and actionable information.</p>
+            <p>Share an announcement with the selected recipients, including any schedule, location, and actions they need to know.</p>
             <div class="broadcast-grid">
                 <label class="broadcast-wide">Announcement Title *<input autofocus required maxlength="160" x-model="broadcastForm.title" placeholder="Enter announcement title"></label>
                 <label>Department *
@@ -23,7 +23,7 @@
                     <select x-model="broadcastForm.priority"><option>Low</option><option>Medium</option><option>High</option></select>
                 </label>
             </div>
-            <section class="broadcast-framework"><h3>4W &amp; 1H Details</h3>
+            <section class="broadcast-framework"><h3>Announcement Information</h3>
             @foreach([
                 'who' => ['users', 'Target Recipients', 'The people or target audience involved.'],
                 'what' => ['clipboard-list', 'Announcement Details', 'The main event, task, issue, or goal.'],
@@ -33,7 +33,7 @@
             ] as $key => [$icon, $label, $hint])
                 <section class="broadcast-field" aria-labelledby="broadcast-{{ $key }}">
                     <div class="broadcast-field-heading"><i data-lucide="{{ $icon }}" aria-hidden="true"></i>
-                        <div><h4 id="broadcast-{{ $key }}">{{ strtoupper($key) }} &mdash; {{ $label }}</h4><p>{{ $hint }}</p></div>
+                        <div><h4 id="broadcast-{{ $key }}">{{ $label }}</h4><p>{{ $hint }}</p></div>
                     </div>
                     @switch($key)
                         @case('who')

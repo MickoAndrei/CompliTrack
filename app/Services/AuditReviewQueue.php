@@ -31,7 +31,7 @@ class AuditReviewQueue
         $departments = $records->mapWithKeys(fn ($a) => [(string) $a->departmentId => $a->departmentName])->all();
         $departmentRows = Department::whereIn('_id', app(QmsArchiveAccess::class)->ids($records->pluck('departmentId')->map('strval')->all()))
             ->get(['campusName'])->keyBy(fn ($unit) => (string) $unit->getKey());
-        $consolidation = $records->where('status', 'accepted')->map(function ($audit) use ($departmentRows) {
+        $consolidationRows = $records->where('status', 'accepted')->map(function ($audit) use ($departmentRows) {
             $snapshot = app(AuditResultWorkflow::class)->current($audit);
             $progress = AuditChecklist::progress($snapshot['items'] ?? []);
             return [
@@ -41,12 +41,8 @@ class AuditReviewQueue
                 'process' => $audit->process ?: 'Process not recorded',
                 'audits' => 1, 'N' => $progress['N'], 'C' => $progress['C'], 'O' => $progress['O'],
             ];
-        })->groupBy(fn ($row) => implode('|', [$row['cycle'], $row['campus'], $row['unit'], $row['process']]))
-            ->map(function ($rows) {
-                $first = $rows->first();
-                return $first + ['audits' => $rows->sum('audits'), 'N' => $rows->sum('N'),
-                    'C' => $rows->sum('C'), 'O' => $rows->sum('O')];
-            })->sortBy(fn ($row) => implode('|', [$row['cycle'], $row['campus'], $row['unit'], $row['process']]))->values();
+        });
+        $consolidation = self::consolidateRows($consolidationRows);
         $plans = app(AtlWorkspace::class)->evidence($request->user(), $records->pluck('planId')->filter()->map('strval')->all());
         $filtered = $records->filter(function ($audit) use ($request, $status) {
             if ($audit->status !== $status) { return false; }
@@ -60,5 +56,15 @@ class AuditReviewQueue
         $audits = new LengthAwarePaginator($filtered->forPage($request->integer('page', 1), $perPage), $filtered->count(), $perPage,
             $request->integer('page', 1), ['path' => $request->url(), 'query' => $request->query()]);
         return compact('audits', 'counts', 'status', 'people', 'departments', 'plans', 'consolidation');
+    }
+
+    public static function consolidateRows(\Illuminate\Support\Collection $rows): \Illuminate\Support\Collection
+    {
+        return $rows->groupBy(fn ($row) => json_encode([$row['cycle'], $row['campus'], $row['unit'], $row['process']], JSON_THROW_ON_ERROR))
+            ->map(function ($rows) {
+                $first = $rows->first();
+                return array_replace($first, ['audits' => $rows->sum('audits'), 'N' => $rows->sum('N'),
+                    'C' => $rows->sum('C'), 'O' => $rows->sum('O')]);
+            })->sortBy(fn ($row) => implode('|', [$row['cycle'], $row['campus'], $row['unit'], $row['process']]))->values();
     }
 }

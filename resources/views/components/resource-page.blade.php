@@ -52,6 +52,7 @@
         @endforeach
     </div>
     @endif
+    @if($roleId === 1 && $endpoint === 'users') <div class="admin-user-register"> @endif
     <div x-page-notice="successPopupType" x-cloak x-show="successPopupVisible" x-transition class="fixed right-6 top-6 z-[100] flex min-h-[52px] w-[calc(100%-3rem)] max-w-sm items-center rounded-lg border-l-4 bg-ustp-navy pr-5 py-4 text-[13px] font-medium leading-5 text-white shadow-[0_10px_25px_rgba(5,27,68,0.18)]" :class="successPopupType === 'error' ? 'border-red-500' : 'border-ustp-gold'" style="padding-left: 24px" :role="successPopupType === 'error' ? 'alert' : 'status'" aria-live="polite">
         <span class="min-w-0 flex-1" x-text="successPopupMessage"></span>
     </div>
@@ -231,6 +232,7 @@
         @endif
     </div>
     <template x-if="message"><div class="mt-4"><x-alert-banner type="success"><span x-text="message"></span></x-alert-banner></div></template>
+    @if($roleId === 1 && $endpoint === 'users') </div> @endif
     @if(!$adminDirectory)
     <div x-cloak x-show="userModalOpen" class="user-modal-overlay fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ustp-dark/50 p-4" @keydown.escape.window="userModalOpen = false" @click.self="userModalOpen = false" role="dialog" aria-modal="true" aria-labelledby="userModalTitle">
         <form @submit.prevent="saveUser()" class="user-modal-form my-auto w-full max-w-2xl rounded-2xl bg-white shadow-xl">

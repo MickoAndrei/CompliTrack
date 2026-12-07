@@ -157,10 +157,7 @@ class UserController extends Controller
             ...$this->organizationRules(),
         ]);
 
-        $email = strtolower(trim($data['email']));
-        if (User::where('email', 'regex', '/^'.preg_quote($email, '/').'$/i')->exists()) {
-            return $this->duplicateEmailResponse();
-        }
+        $email = $data['email']; // Normalized and checked by checkEmail above.
 
         $actor = $request->user();
         $roleId = (int) $data['roleId'];

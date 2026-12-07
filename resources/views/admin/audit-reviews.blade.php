@@ -18,14 +18,6 @@
         @endforeach
     </div>
     <div class="review-panel">
-        <details class="review-consolidation">
-            <summary>Scoped accepted-result consolidation</summary>
-            <p class="atl-muted">Working analytics use each accepted audit's exact submitted result version. They are grouped by cycle, campus, unit and process and do not constitute an official report.</p>
-            <div class="review-table-wrap"><table class="review-table"><thead><tr><th>Cycle</th><th>Campus</th><th>Unit</th><th>Process</th><th>Audits</th><th>N</th><th>C</th><th>O</th></tr></thead><tbody>
-                @forelse($consolidation as $row)<tr><td data-label="Cycle">{{ $row['cycle'] }}</td><td data-label="Campus">{{ $row['campus'] }}</td><td data-label="Unit">{{ $row['unit'] }}</td><td data-label="Process">{{ $row['process'] }}</td><td data-label="Audits">{{ $row['audits'] }}</td><td data-label="N">{{ $row['N'] }}</td><td data-label="C">{{ $row['C'] }}</td><td data-label="O">{{ $row['O'] }}</td></tr>
-                @empty<tr><td colspan="8" class="review-empty">No accepted result versions are available in your authorized scope.</td></tr>@endforelse
-            </tbody></table></div>
-        </details>
         <form method="GET" action="/audits" class="review-filters ct-filter-toolbar" aria-label="Filter review queue" data-review-filters>
             <input type="hidden" name="view" value="reviews">
             <label class="review-search ct-filter-search"><span class="sr-only">Search</span><input name="search" value="{{ request('search') }}" placeholder="Audit reference, title or department" maxlength="160"></label>
@@ -55,6 +47,14 @@
         <footer class="review-pagination"><nav class="app-pagination" aria-label="Audit review pages"><span class="app-pagination-total">{{ $audits->total() }} {{ $audits->total() === 1 ? 'record' : 'records' }} · Page {{ $audits->currentPage() }} of {{ $audits->lastPage() }}</span><x-server-page-size :paginator="$audits" />@if($audits->onFirstPage())<span class="app-pagination-button" aria-disabled="true">Previous</span>@else<a class="app-pagination-button" href="{{ $audits->previousPageUrl() }}" rel="prev">Previous</a>@endif @if($audits->hasMorePages())<a class="app-pagination-button" href="{{ $audits->nextPageUrl() }}" rel="next">Next</a>@else<span class="app-pagination-button" aria-disabled="true">Next</span>@endif</nav></footer>
         </div>
         <template data-review-skeleton><div class="review-loading" role="status"><span class="sr-only">Loading audit reviews</span>@for($row = 0; $row < 5; $row++)<div class="review-loading-row" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>@endfor</div></template>
+        <details class="review-consolidation">
+            <summary>Scoped accepted-result consolidation</summary>
+            <p class="atl-muted">Working analytics use each accepted audit's submitted result version when available. They are grouped by cycle, campus, unit and process and do not constitute an official report. Audits without a submitted result version contribute no checklist results.</p>
+            <div class="review-table-wrap"><table class="review-table"><thead><tr><th>Cycle</th><th>Campus</th><th>Unit</th><th>Process</th><th>Audits</th><th>N</th><th>C</th><th>O</th></tr></thead><tbody>
+                @forelse($consolidation as $row)<tr><td data-label="Cycle">{{ $row['cycle'] }}</td><td data-label="Campus">{{ $row['campus'] }}</td><td data-label="Unit">{{ $row['unit'] }}</td><td data-label="Process">{{ $row['process'] }}</td><td data-label="Audits">{{ $row['audits'] }}</td><td data-label="N">{{ $row['N'] }}</td><td data-label="C">{{ $row['C'] }}</td><td data-label="O">{{ $row['O'] }}</td></tr>
+                @empty<tr><td colspan="8" class="review-empty">No accepted audits are available in your authorized scope.</td></tr>@endforelse
+            </tbody></table></div>
+        </details>
     </div>
     @endif
 </div>

@@ -131,6 +131,20 @@ class CorrectiveActionsMongoTest extends TestCase
         $this->getJson('/api/v1/compliance-checks?correctiveActions=1&status=invalid')->assertUnprocessable();
     }
 
+    public function test_sorting_happens_before_pagination_and_keeps_missing_due_dates_last(): void
+    {
+        $later = $this->car(['checkCode' => 'CAR-10', 'dueDate' => now()->addDays(10)]);
+        $earlier = $this->car(['checkCode' => 'CAR-2', 'dueDate' => now()->addDays(2)]);
+        $missing = $this->car(['checkCode' => 'CAR-1']);
+        $this->actingAs($this->auditor)->getJson('/api/v1/compliance-checks?correctiveActions=1&sort=due&perPage=1&page=1')
+            ->assertOk()->assertJsonPath('data.0._id', (string) $earlier->getKey());
+        $this->getJson('/api/v1/compliance-checks?correctiveActions=1&sort=due&perPage=1&page=3')
+            ->assertOk()->assertJsonPath('data.0._id', (string) $missing->getKey());
+        $this->getJson('/api/v1/compliance-checks?correctiveActions=1&sort=reference&perPage=1&page=3')
+            ->assertOk()->assertJsonPath('data.0._id', (string) $later->getKey());
+        $this->getJson('/api/v1/compliance-checks?correctiveActions=1&sort=invalid')->assertUnprocessable();
+    }
+
     public function test_details_reuse_source_finding_history_and_permitted_evidence(): void
     {
         $audit = Audit::create(['auditorId' => $this->auditor->getKey(), 'departmentId' => $this->department->getKey(), 'items' => [

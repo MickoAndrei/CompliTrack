@@ -29,6 +29,7 @@ body[data-portal-role="0"] #main-content:has(.plan-page) { min-height:0; overflo
 body[data-portal-role="0"] #main-content:has(.plan-page dialog[open]) { overflow-y:hidden; }
 #main-content:has(.plan-page) { padding:8px 16px 16px; }
 .plan-page.attention-page { gap:8px; padding:0; border:0; border-radius:0; background:transparent; }
+html[data-theme="dark"] body #main-content > .plan-page.attention-page { background:transparent; }
 .plan-page .attention-stats { grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:0; }
 .plan-page .plan-register { display:grid; gap:12px; min-width:0; padding:16px; border:1px solid #e2e8f0; border-radius:12px; background:#fff; }
 .plan-page .plan-register > .plan-note { margin-top:0; }
@@ -37,10 +38,10 @@ body[data-portal-role="0"] #main-content:has(.plan-page dialog[open]) { overflow
 .plan-page .plan-skeleton { display:block; width:85%; height:14px; border-radius:5px; background:linear-gradient(90deg,#eef2f7 25%,#f8fafc 50%,#eef2f7 75%); background-size:200% 100%; animation:plan-loading 1.5s ease-in-out infinite; }
 .plan-page .plan-skeleton-short { width:55%; height:10px; margin-top:8px; }
 .plan-page .plan-skeleton-row { height:66px; }
-.plan-page .attention-stats.is-loading .metric-number { color:transparent; width:48px; border-radius:5px; background:#eef2f7; animation:plan-loading-count 1.5s ease-in-out infinite; }
+.plan-page .attention-stats.plan-stats-loading .metric-number { color:transparent; width:48px; border-radius:5px; background:#eef2f7; animation:plan-loading-count 1.5s ease-in-out infinite; }
 @keyframes plan-loading { to { background-position:-200% 0; } }
 @keyframes plan-loading-count { 50% { opacity:.5; } }
-@media(prefers-reduced-motion:reduce){.plan-page .plan-skeleton,.plan-page .attention-stats.is-loading .metric-number{animation:none;}}
+@media(prefers-reduced-motion:reduce){.plan-page .plan-skeleton,.plan-page .attention-stats.plan-stats-loading .metric-number{animation:none;}}
 @media(max-width:600px){#main-content:has(.plan-page){padding:8px;}.plan-page .plan-register{padding:12px;}}
 /* Shared card styling keeps ATL and Super Admin audit plans consistent. */
 .plan-page .metric-stat-card { display:flex; align-items:center; justify-content:space-between; background:#fff; border:1px solid #edf2f7; border-radius:14px; min-height:90px; padding:12px 14px; box-shadow:0 1px 3px rgba(15,23,42,.03),0 1px 2px rgba(15,23,42,.02); }

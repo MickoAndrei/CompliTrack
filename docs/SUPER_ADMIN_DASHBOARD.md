@@ -4,6 +4,8 @@ The existing Laravel / MongoDB / Blade / Alpine architecture supplies all displa
 
 ## Definitions and access
 
+The current technical dashboard shows **Accounts not active** as included total accounts minus active accounts. It includes pending, suspended, inactive, and other records that do not meet the active-account definition; it is not a count of pending activations. Test and archived accounts are excluded from both totals. The health panel names services needing attention and explains that missing or stale checks cannot confirm health; its checks do not diagnose the underlying cause.
+
 `GET /api/v1/system/dashboard` and `GET /api/v1/system/dashboard/health` require authenticated Super Admin role `0`, behind the existing active-account middleware. The dashboard service also checks its actor. Responses are not cached. Other roles cannot use these endpoints or the existing organizational assignment endpoints.
 
 - Total Users counts registered MongoDB user records, including inactive accounts.

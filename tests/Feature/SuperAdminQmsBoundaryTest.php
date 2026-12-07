@@ -54,7 +54,7 @@ class SuperAdminQmsBoundaryTest extends TestCase
         $this->get('/super-admin/documents')->assertOk()->assertSee('Document Storage')->assertSee('Not monitored')->assertDontSee('Browse authorized records');
         $this->get('/super-admin/documents/storage-status')->assertOk()->assertSee('Capacity and utilization')->assertSee('Not monitored');
         $this->get('/super-admin/documents/integrity')->assertOk()->assertSee('Checksum verification')->assertSee('Not recorded');
-        $this->get('/super-admin/dashboard')->assertOk()->assertSee('Active accounts')->assertSee('Pending technical activation')
+        $this->get('/super-admin/dashboard')->assertOk()->assertSee('Active accounts')->assertSee('Accounts not active')
             ->assertDontSee('Active Audits')
             ->assertDontSee('Department Compliance')->assertDontSee('Open CARs');
         $this->actingAs($this->actor(1))->get('/super-admin/documents/integrity')->assertForbidden();

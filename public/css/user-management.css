@@ -1,4 +1,10 @@
 .um-page { display:grid; min-width:0; gap:20px; color:#0f2345; }
+body.admin-users-page #main-content > .admin-resource-page.directory-page { display:grid; gap:14px; padding:0; border:0; border-radius:0; background:transparent; box-shadow:none; }
+body.admin-users-page #main-content .admin-resource-page > .attention-stats { gap:12px; margin:0; padding:0; background:transparent; }
+body.admin-users-page #main-content .attention-stats > .metric-stat-card { min-height:0; height:auto; padding:14px 16px; border:1px solid #d9e2ee; border-radius:10px; }
+body.admin-users-page .admin-user-register { min-width:0; padding:20px; border:1px solid var(--appearance-border, #e2e8f0); border-radius:12px; background:var(--appearance-surface, #fff); }
+@media(max-width:640px) { body.admin-users-page .admin-user-register { padding:16px; } body.admin-users-page #main-content .attention-stats > .metric-stat-card { padding:12px; } }
+html[data-theme="dark"] body #main-content > .attention-page.directory-page:has(> .um-page) { background:transparent; }
 body[data-portal-role="0"] .main-wrapper:has(.um-page) { height:100dvh; overflow:hidden; }
 body[data-portal-role="0"] #main-content:has(.um-page) { min-height:0; padding-top:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
 body[data-portal-role="0"] #main-content:has(.um-page):has(.um-dialog[open]) { overflow-y:hidden; }
@@ -50,6 +56,7 @@ body[data-portal-role="0"] .um-page > .um-summary { margin-top:12px; }
 .um-table { width:100%; border-collapse:collapse; font-size:12px; }
 .um-table th { text-align:left; font-size:11px; letter-spacing:.02em; color:#64748b; background:#f8fafc; padding:14px; }
 .um-table td { padding:16px 14px; border-top:1px solid #edf2f7; vertical-align:middle; overflow-wrap:anywhere; }
+.attention-page.directory-page .um-page .um-table tbody tr:last-of-type > td { border-bottom:0; }
 .um-email { display:block; min-width:0; max-width:200px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .um-table strong { display:block; min-width:110px; color:#00205b; font-size:13px; }
 .um-table small { display:block; margin-top:5px; font-size:10px; color:#64748b; }

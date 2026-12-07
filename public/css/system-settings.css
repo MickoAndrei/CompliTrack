@@ -64,3 +64,248 @@
 .app-settings-page .settings-dialog input { width: 100%; border: 1px solid #cbd5e1; border-radius: 7px; padding: 9px 12px; font-size: 14px; }
 .app-settings-page input:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
 
+/* ---- Dark mode v2 - matched to Super Admin Dashboard ---- */
+/* Dashboard sampled: page #0f172a, card #182339, border #2a3a55, muted text #a3aec4 */
+/* Previous fix used too-blue #1a2c4e and gold Switch button. This version uses Dashboard slate. */
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page {
+  color: #e8edf7;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-card {
+  background: #182339;
+  border-color: #2a3a55;
+  color: #e8edf7;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.30);
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-card h2,
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-card h3,
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-card .settings-control-label {
+  color: #ffffff;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-card p,
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-card .settings-muted,
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-danger-card ul,
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-availability {
+  color: #a3aec4;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-card-footer,
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .database-switch-footer {
+  border-top-color: #2a3a55;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .database-switch-icon {
+  color: #a3aec4;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .database-switch-summary .database-switch-active {
+  color: #ffffff;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .database-health-badge.is-connected {
+  background: rgba(34, 197, 94, 0.16);
+  color: #86efac;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .database-health-badge.is-unavailable {
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+}
+
+/* Switch button - Dashboard uses muted slate, NOT gold. Match Dashboard. */
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .database-switch-action {
+  background: #2b3a55;
+  border-color: #2b3a55;
+  color: #ffffff;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .database-switch-action:hover {
+  background: #334155;
+  border-color: #334155;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .database-switch-action:disabled {
+  background: #2b3a55;
+  color: #7c8aa5;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-switch {
+  background: #475569;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-switch[aria-checked="true"] {
+  background: #10b981;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-button-outline {
+  border-color: #2a3a55;
+  background: #182339;
+  color: #e8edf7;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-button-gold {
+  background: #ffbf24;
+  color: #071b3d;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-button-danger {
+  background: #e5484d;
+  color: #ffffff;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-text-button {
+  color: #7cc4ff;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page button:focus-visible,
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page input:focus-visible {
+  outline-color: #7cc4ff;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-danger-card {
+  border-color: #4a2a2e;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-danger-card h2 {
+  color: #ff6b6b;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-feedback {
+  background: #182339;
+  border-color: #2a3a55;
+  color: #e8edf7;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-success {
+  background: rgba(34, 197, 94, 0.14);
+  border-color: rgba(34, 197, 94, 0.35);
+  color: #86efac;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-error {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.35);
+  color: #fca5a5;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-card .settings-warning {
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: 7px;
+  padding: 8px 10px;
+  color: #fcd34d;
+}
+
+/* Dialog - same Dashboard slate, not blue */
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-dialog {
+  background: #182339;
+  border-color: #2a3a55;
+  color: #e8edf7;
+  box-shadow: 0 20px 70px rgba(0, 0, 0, 0.55);
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.7);
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-dialog h2 {
+  color: #ffffff;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-dialog p {
+  color: #a3aec4;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-dialog label {
+  color: #e8edf7;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-dialog input {
+  background: #0f172a;
+  border-color: #2a3a55;
+  color: #ffffff;
+}
+
+:is(html[data-theme="dark"], html.dark, html[data-appearance="dark"], html.theme-dark, html.dark-mode,
+     body[data-theme="dark"], body.dark, body[data-appearance="dark"], body.theme-dark, body.dark-mode,
+     [data-theme="dark"], .dark, .theme-dark) .app-settings-page .settings-dialog input::placeholder {
+  color: #7c8aa5;
+}

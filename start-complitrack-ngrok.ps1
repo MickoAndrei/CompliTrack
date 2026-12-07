@@ -1,4 +1,7 @@
-param([string]$Domain = 'undercook-ecosystem-detract.ngrok-free.dev', [switch]$EnableOpcache = $true, [switch]$SkipFrontendBuild)
+# SuppressAlreadyRunningWarning: set by start-complitrack.ps1. The main starter already started Laravel
+# with the requested OPcache setting, so reusing that server is expected and should not warn.
+# Standalone runs leave it off, so the warning still appears if you reuse an unknown server.
+param([string]$Domain = 'undercook-ecosystem-detract.ngrok-free.dev', [switch]$EnableOpcache = $true, [switch]$SkipFrontendBuild, [switch]$SuppressAlreadyRunningWarning)
 $ErrorActionPreference = 'Stop'
 if ($Domain -notmatch '^[a-z0-9-]+\.(ngrok-free\.dev|ngrok\.app)$') { throw 'Use the hostname assigned to your ngrok account.' }
 $repoRoot = $PSScriptRoot
@@ -27,7 +30,11 @@ try {
         $appProcess = Start-CompliTrackPhpServer -RepoRoot $repoRoot -EnableOpcache ([bool]$EnableOpcache)
         $appProcess.Id | Set-Content -LiteralPath (Join-Path $privateDir 'laravel.pid')
     } elseif ($EnableOpcache) {
-        Write-Warning 'Port 8000 is already running; its PHP settings were not changed. OPcache applies when this script starts a new server.'
+        if ($SuppressAlreadyRunningWarning) {
+            Write-Host 'Laravel already running on port 8000; reusing it.'
+        } else {
+            Write-Warning 'Port 8000 is already running; its PHP settings were not changed. OPcache applies when this script starts a new server.'
+        }
     }
     if (-not (Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue)) {
         $savedAppUpstream = $env:COMPLITRACK_APP_UPSTREAM

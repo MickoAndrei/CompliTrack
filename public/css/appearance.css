@@ -47,8 +47,9 @@ html[data-theme="dark"] body .dashboard-action{background:#37301e;border-color:#
 html[data-theme="dark"] body .auth-container .link-forgot{color:var(--appearance-link)}
 @media(prefers-reduced-motion:no-preference){.appearance-controls button,.app-header.top-header-bar,.ad-v2 .ad-card,.workflow-card,.metric-stat-card{transition:background-color .2s ease,border-color .2s ease,color .2s ease}}
 /* Keep the auditor dashboard's existing components aligned and responsive. */
-body[data-portal-role="2"] #main-content > .ad-v2{gap:16px}
-.ad-v2 .ad-kpis,.ad-v2 .ad-grid{gap:16px}
+body[data-portal-role="2"] #main-content:has(> .auditor-dashboard.ad-v2){padding-top:12px}
+body[data-portal-role="2"] #main-content > .auditor-dashboard.ad-v2{gap:12px}
+body[data-portal-role="2"] .auditor-dashboard.ad-v2 :is(.ad-kpis,.ad-grid){gap:12px}
 .ad-v2 .ad-card{padding:16px 20px}
 .ad-v2 .ad-table-card{padding:0}
 @container (max-width:720px){.ad-v2 .ad-card{padding:16px}.ad-v2 .ad-table-card{padding:0}}
@@ -88,6 +89,20 @@ html[data-theme="dark"] body :is(.attention-page,.um-page,.um-dialog) :is(.atten
 html[data-theme="dark"] body :is(.attention-page,.um-page,.um-dialog) :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea){background:var(--appearance-elevated);color:var(--appearance-text);border-color:var(--appearance-border)}
 html[data-theme="dark"] body .attention-page .attention-search input{background:transparent}
 html[data-theme="dark"] body .attention-page .attention-skeleton span{background:var(--appearance-hover)}
+/* Broadcast composer, confirmation and announcement details. */
+html[data-theme="dark"] body .notification-inbox :is(.broadcast-dialog,.attention-broadcast,.attention-broadcast > footer){background:var(--appearance-surface);color:var(--appearance-text);border-color:var(--appearance-border)}
+html[data-theme="dark"] body .notification-inbox .broadcast-dialog .broadcast-header{background:#00205b;color:#fff;border-color:var(--appearance-border)}
+html[data-theme="dark"] body .notification-inbox .broadcast-close{background:var(--appearance-elevated);color:var(--appearance-text);border-color:var(--appearance-muted)}
+html[data-theme="dark"] body .notification-inbox .broadcast-close:hover{background:var(--appearance-hover)}
+html[data-theme="dark"] body .notification-inbox .attention-broadcast :is(label,h4){color:var(--appearance-text)}
+html[data-theme="dark"] body .notification-inbox .attention-broadcast :is(.broadcast-body > p,.broadcast-field p,.broadcast-field small){color:var(--appearance-muted)}
+html[data-theme="dark"] body .notification-inbox .attention-broadcast :is(input,textarea)::placeholder{color:var(--appearance-muted);opacity:1}
+html[data-theme="dark"] body .notification-inbox .attention-broadcast :is(.broadcast-framework,.broadcast-field + .broadcast-field){border-color:var(--appearance-border)}
+html[data-theme="dark"] body .notification-inbox .broadcast-field-heading > svg{background:var(--appearance-elevated);color:var(--appearance-link)}
+html[data-theme="dark"] body .notification-inbox :is(.broadcast-preview,.broadcast-details){background:var(--appearance-elevated);color:var(--appearance-text)}
+html[data-theme="dark"] body .notification-inbox .broadcast-alert,html[data-theme="dark"] body .notification-inbox .broadcast-field .attention-error{color:#fca5a5}
+html[data-theme="dark"] body .notification-inbox .broadcast-confirmation :is(header,footer){border-color:var(--appearance-border)}
+html[data-theme="dark"] body .notification-inbox .broadcast-confirm-audience{color:var(--appearance-muted)}
 
 /* Audit workspace and its dialogs. */
 html[data-theme="dark"] body .audit-workspace{--aw-border:var(--appearance-border);color:var(--appearance-text)}
@@ -97,8 +112,35 @@ html[data-theme="dark"] body .audit-workspace :is(.aw-audit-identity h2,.aw-back
 html[data-theme="dark"] body .audit-workspace :is(.aw-audit-title,.aw-meta span,.aw-stat span,.aw-counts,.aw-muted,.aw-section-heading p,.aw-request-context span,.aw-create-context span,.aw-create-help,.aw-request-count){color:var(--appearance-muted)}
 html[data-theme="dark"] body .audit-workspace :is(.aw-button:not(.aw-button-primary):not(.aw-button-gold),.aw-subtabs button[aria-selected="true"]){background:var(--appearance-elevated);color:var(--appearance-text);border-color:var(--appearance-border)}
 html[data-theme="dark"] body .audit-workspace .aw-tabs button[aria-selected="true"]{background:#295487;color:#fff}
+html[data-theme="dark"] body .audit-workspace #aw-panel-overview .aw-button-primary{background:#295487;color:#fff;border-color:#295487}
+html[data-theme="dark"] body .audit-workspace #aw-panel-overview .aw-button-primary:hover{background:#35679e;border-color:#35679e}
 html[data-theme="dark"] body .audit-workspace :is(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),select,textarea){background:var(--appearance-elevated);color:var(--appearance-text);border-color:var(--appearance-border)}
-html[data-theme="dark"] body .audit-workspace :is(.aw-overview-card a,.aw-back){color:var(--appearance-link)}
+html[data-theme="dark"] body[data-portal-role="2"] #main-content .audit-workspace form :is(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),select,textarea){background:var(--appearance-elevated);color:var(--appearance-text);border-color:var(--appearance-border)}
+html[data-theme="dark"] body[data-portal-role="2"] #main-content .audit-workspace form :is(input,textarea)::placeholder{color:var(--appearance-muted);opacity:1}
+html[data-theme="dark"] body[data-portal-role="2"] #main-content .audit-workspace form label{color:var(--appearance-text)}
+html[data-theme="dark"] body .audit-workspace :is(.aw-item-meta,.aw-subtabs button:not([aria-selected="true"])){color:var(--appearance-muted)}
+html[data-theme="dark"] body .audit-workspace .aw-panel-empty{color:var(--appearance-muted)}
+html[data-theme="dark"] body .audit-workspace .aw-panel-empty h4{color:var(--appearance-text)}
+html[data-theme="dark"] body .audit-workspace #aw-panel-checklist .aw-button-primary{background:#295487;color:#fff;border-color:#295487}
+html[data-theme="dark"] body .audit-workspace #aw-panel-checklist .aw-button-primary:hover:not(:disabled){background:#35679e;border-color:#35679e}
+html[data-theme="dark"] body .audit-workspace .aw-overview-card a{color:var(--appearance-link)}
+html[data-theme="dark"] body .audit-workspace .aw-back{background:var(--appearance-elevated);color:var(--appearance-text);border-color:var(--appearance-border)}
+html[data-theme="dark"] body .audit-workspace .aw-back:hover{background:var(--appearance-hover)}
+html[data-theme="dark"] body .audit-workspace :is(.aw-meta,.aw-meta > div,.aw-stat,.aw-summary-details){border-color:var(--appearance-border)}
+html[data-theme="dark"] body .audit-workspace .aw-phase{background:#37301e;color:#f7e5b1;border-color:#705b27}
+html[data-theme="dark"] body .audit-workspace .aw-progress{background:var(--appearance-border)}
+html[data-theme="dark"] body .audit-workspace .aw-progress::-webkit-progress-bar{background:var(--appearance-border)}
+html[data-theme="dark"] body .audit-workspace .aw-badge:not(.aw-badge-C):not(.aw-badge-N):not(.aw-badge-O):not(.aw-badge-pending):not(.aw-status){background:var(--appearance-elevated);color:var(--appearance-text)}
+html[data-theme="dark"] body .audit-workspace .aw-badge-C{background:#153b32;color:#a7f3d0}
+html[data-theme="dark"] body .audit-workspace .aw-badge-N{background:#4a2429;color:#fecaca}
+html[data-theme="dark"] body .audit-workspace .aw-badge-O{background:#49351c;color:#fde68a}
+html[data-theme="dark"] body .audit-workspace .aw-badge-pending{background:#334155;color:#e2e8f0}
+html[data-theme="dark"] body .audit-workspace .aw-counts .aw-count-pending::before{background:#94a3b8}
+html[data-theme="dark"] body .audit-workspace .aw-item[aria-current="true"]{background:var(--appearance-hover);border-color:#7296c1;box-shadow:inset 3px 0 #93c5fd}
+html[data-theme="dark"] body .audit-workspace .aw-choice:has(input:checked){background:var(--appearance-hover);border-color:#7296c1}
+html[data-theme="dark"] body .audit-workspace .aw-choice-N:has(input:checked){background:#4a2429;color:#fecaca;border-color:#f87171}
+html[data-theme="dark"] body .audit-workspace .aw-choice-C:has(input:checked){background:#153b32;color:#a7f3d0;border-color:#34d399}
+html[data-theme="dark"] body .audit-workspace .aw-choice-O:has(input:checked){background:#49351c;color:#fde68a;border-color:#fbbf24}
 
 /* Document library surfaces and controls. */
 html[data-theme="dark"] body .qms-explorer{--qms-navy:var(--appearance-text);--qms-border:var(--appearance-border);color:var(--appearance-text)}
@@ -186,6 +228,8 @@ html[data-theme="dark"] body #main-content .qms-explorer .qms-upload-button{back
 
 /* Assigned audits: filters, context and progress details. */
 html[data-theme="dark"] body #main-content .maa-page .maa-filters :is(input:not([type="checkbox"]),select){background:var(--appearance-elevated);color:var(--appearance-text);border-color:var(--appearance-border)}
+html[data-theme="dark"] body[data-portal-role="2"] #main-content:not(:has(> .qms-explorer)) .maa-page form.maa-filters > label.maa-search > input[type="search"]{background:var(--appearance-elevated);color:var(--appearance-text);border-color:var(--appearance-border)}
+html[data-theme="dark"] body #main-content .maa-page .maa-search svg{color:var(--appearance-muted)}
 html[data-theme="dark"] body #main-content .maa-page .maa-filters input::placeholder{color:var(--appearance-muted);opacity:1}
 html[data-theme="dark"] body #main-content .maa-page :is(.maa-assignment-context,.maa-review-note,.maa-skeleton-card,.maa-record-count){background:var(--appearance-elevated);color:var(--appearance-text);border-color:var(--appearance-border)}
 html[data-theme="dark"] body #main-content .maa-page :is(.maa-reference,.maa-meta,.maa-progress-heading,.maa-progress-heading strong,.maa-completion-note,.maa-review-note p,.maa-pills a,.maa-history-link){color:var(--appearance-muted)}
@@ -225,6 +269,24 @@ html[data-theme="dark"] body #main-content .super-admin-profile-card .profile-pa
 html[data-theme="dark"] body #main-content .super-admin-profile-card :is(.profile-field-error,.profile-form-error){color:#fca5a5}
 
 /* User and department directories. */
+@media (min-width:641px){html[data-theme="dark"] body[data-portal-role="0"] #main-content .attention-page.directory-page .um-page > .um-filters{background:var(--appearance-surface);color:var(--appearance-text);border-color:var(--appearance-border);box-shadow:none}}
+html[data-theme="dark"] body #main-content .um-page .um-role.text-ustp-purple{background:#332455;color:#dfc2ff}
+html[data-theme="dark"] body #main-content .um-page .um-role.text-ustp-gray{background:#29384f;color:#c2d0e1}
+html[data-theme="dark"] body #main-content .um-page .um-role.text-info{background:#203a60;color:#a5d7ff}
+html[data-theme="dark"] body #main-content .um-page .um-role.text-ustp-muted{background:var(--appearance-hover);color:var(--appearance-text)}
+html[data-theme="dark"] body #main-content .um-page .um-table small{color:var(--appearance-muted)}
+html[data-theme="dark"] body #main-content .um-page .um-status.is-inactive{background:var(--appearance-hover);color:#c2d0e1}
+html[data-theme="dark"] body #main-content .um-menu button{background:transparent;color:var(--appearance-text)}
+html[data-theme="dark"] body #main-content .um-menu button:is(:hover,:focus-visible){background:var(--appearance-hover)}
+html[data-theme="dark"] body #main-content .um-menu button.um-danger{color:#fca5a5}
+html[data-theme="dark"] body #main-content .um-dialog :is(label,h3,legend,.um-detail-grid dd,.um-activity strong){color:var(--appearance-text)}
+html[data-theme="dark"] body #main-content .um-dialog :is(p,.um-field-hint,.um-detail-grid dt,.um-activity span,.um-activity time){color:var(--appearance-muted)}
+html[data-theme="dark"] body #main-content .um-dialog :is(fieldset,footer,.um-details-content section,.um-activity li){border-color:var(--appearance-border)}
+html[data-theme="dark"] body #main-content .um-dialog :is(.um-audit-assignment,.um-account-note,.um-selected-unit){background:var(--appearance-elevated);color:var(--appearance-text);border-color:var(--appearance-border)}
+html[data-theme="dark"] body #main-content .um-dialog .um-selected-unit button{color:var(--appearance-text)}
+html[data-theme="dark"] body #main-content .um-dialog:is([x-ref="userEditor"],[x-ref="userDetails"]) .um-close{background:var(--appearance-elevated);color:var(--appearance-text);border-color:var(--appearance-border)}
+html[data-theme="dark"] body #main-content .um-dialog:is([x-ref="userEditor"],[x-ref="userDetails"]) .um-close:hover:not(:disabled){background:var(--appearance-hover)}
+html[data-theme="dark"] body[data-portal-role="0"] #main-content :is(.um-password-reset,.um-deactivate) .um-dialog-body > p:first-child{color:var(--appearance-text)}
 html[data-theme="dark"] body #main-content .directory-page :is(.search-box,.search-input-wrapper){background:var(--appearance-elevated);color:var(--appearance-text);border-color:var(--appearance-border)}
 html[data-theme="dark"] body #main-content .directory-page :is(.search-box,.search-input-wrapper) input[type="search"]{background:transparent;color:var(--appearance-text)}
 html[data-theme="dark"] body #main-content .directory-page :is(.search-box,.search-input-wrapper) input::placeholder{color:var(--appearance-muted);opacity:1}

@@ -359,7 +359,7 @@ if ($DatabaseSwitchRestart) {
 
 if (-not $DatabaseSwitchRestart -and -not $DisableNgrok) {
     Write-Host "Starting ngrok tunnel..."
-    & (Join-Path $repoRoot 'start-complitrack-ngrok.ps1') -Domain $NgrokDomain -SkipFrontendBuild -EnableOpcache:(-not $DisableOpcache)
+    & (Join-Path $repoRoot 'start-complitrack-ngrok.ps1') -Domain $NgrokDomain -SkipFrontendBuild -EnableOpcache:(-not $DisableOpcache) -SuppressAlreadyRunningWarning
 }
 
 Write-Host ""

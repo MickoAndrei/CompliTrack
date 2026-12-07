@@ -14,10 +14,14 @@
     </div>
     <div class="car-records">
         <header class="car-section-heading"><h2>Corrective Action Records</h2><span x-text="`${meta.total || 0} records`"></span></header>
-        <div class="car-filters">
-            <label class="car-search"><span class="sr-only">Search corrective actions</span><i data-lucide="search" aria-hidden="true"></i><input type="search" x-model="search" @input.debounce.350ms="load(1)" maxlength="255" placeholder="Search audit item, department, auditee, or reference..."></label>
-            <label><span class="sr-only">Department</span><select aria-label="Filter by department" x-model="departmentId" @change="load(1)"><option value="">All departments</option><template x-for="unit in departments" :key="unit.id"><option :value="unit.id" x-text="unit.name"></option></template></select></label>
-            <label><span class="sr-only">Status</span><select aria-label="Filter by status" x-model="status" @change="load(1)"><option value="">All statuses</option><option value="open">Issued / Open</option><option value="in_progress">In Progress</option><option value="awaiting_verification">Awaiting Verification</option><option value="returned_for_revision">Returned for Further Action</option><option value="closure_recommended">Closure Recommended</option><option value="atl_endorsed">ATL Concurrence Recorded</option><option value="pending_official_closure">Official Closure Pending</option><option value="officially_closed">Officially Closed</option><option value="closed">Legacy Closed</option></select></label>
+        <div class="car-filters ct-filter-toolbar">
+            <label class="car-search ct-filter-search"><span class="sr-only">Search corrective actions</span><i data-lucide="search" aria-hidden="true"></i><input type="search" x-model="search" @input.debounce.350ms="load(1)" maxlength="255" placeholder="Search audit item, department, auditee, or reference..."></label>
+            <x-filter-popover>
+            <label>Department<select aria-label="Filter by department" x-model="departmentId" @change="load(1)"><option value="">All departments</option><template x-for="unit in departments" :key="unit.id"><option :value="unit.id" x-text="unit.name"></option></template></select></label>
+            <label>Status<select aria-label="Filter by status" x-model="status" @change="load(1)"><option value="">All statuses</option><option value="open">Issued / Open</option><option value="in_progress">In Progress</option><option value="awaiting_verification">Awaiting Verification</option><option value="returned_for_revision">Returned for Further Action</option><option value="closure_recommended">Closure Recommended</option><option value="atl_endorsed">ATL Concurrence Recorded</option><option value="pending_official_closure">Official Closure Pending</option><option value="officially_closed">Officially Closed</option><option value="closed">Legacy Closed</option></select></label>
+            <label>Sort by<select x-model="sort" @change="load(1)"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="due">Due date</option><option value="reference">Reference</option></select></label>
+            <button type="button" class="car-secondary" @click="clearFilters()">Clear filters</button>
+            </x-filter-popover>
         </div>
         <p class="car-summary-note">Summary totals follow your search and department filter across all pages.</p>
         <p x-page-notice="'success'" role="status" x-show="notice" x-cloak x-text="notice"></p>

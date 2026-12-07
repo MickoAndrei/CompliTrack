@@ -50,6 +50,17 @@ class AdminPortalViewTest extends TestCase
             ->assertSee('css/profile.css')->assertSee('header-user-badge');
     }
 
+    public function test_admin_user_summary_and_register_render_as_separate_sections(): void
+    {
+        $response = $this->get('/admin/users')->assertOk()->assertSee('admin-users-page');
+        $document = new \DOMDocument();
+        @$document->loadHTML($response->getContent());
+        $xpath = new \DOMXPath($document);
+        $this->assertSame(1, $xpath->query('//*[contains(concat(" ", normalize-space(@class), " "), " admin-resource-page ")]/*[contains(concat(" ", normalize-space(@class), " "), " attention-stats ")]')->length);
+        $this->assertSame(1, $xpath->query('//*[contains(concat(" ", normalize-space(@class), " "), " admin-resource-page ")]/*[contains(concat(" ", normalize-space(@class), " "), " admin-user-register ")]')->length);
+        $this->assertSame(0, $xpath->query('//*[contains(concat(" ", normalize-space(@class), " "), " admin-user-register ")]//*[contains(concat(" ", normalize-space(@class), " "), " attention-stats ")]')->length);
+    }
+
     public function test_other_admin_sections_have_scoped_styling_and_readable_notifications(): void
     {
         foreach (['users', 'departments', 'compliance-records', 'notifications'] as $page) {

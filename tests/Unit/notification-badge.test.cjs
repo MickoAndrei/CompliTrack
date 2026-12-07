@@ -80,7 +80,7 @@ for (const name of ['notificationBadge', 'auditeeNotifications']) {
         f.app.previewHeight = 400;
         assert.equal(f.app.previewLimit(), 2, 'Short viewports show fewer items');
         assert.equal(f.calls[0].url, '/api/v1/notifications');
-        assert.equal(f.calls[0].unread, true); assert.equal(f.calls[0].perPage, 1);
+        assert.equal(f.calls[0].unread, true); assert.equal(f.calls[0].countOnly, 1);
         f.setTotal(0); f.tick();
         await new Promise(setImmediate);
         assert.equal(f.app.unreadCount, 0);

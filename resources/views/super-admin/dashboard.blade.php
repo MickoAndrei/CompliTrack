@@ -13,14 +13,15 @@
         @foreach ([
             ['totalUsers', 'Total accounts', 'users', 'purple', 'Registered accounts including inactive; excludes flagged test and archived identities.'],
             ['activeUsers', 'Active accounts', 'users', 'blue', 'Enabled accounts, not currently online users.'],
-            ['pendingActivation', 'Pending technical activation', 'clock', 'slate', 'Unavailable: technical activation is not reliably tracked. Audit assignment is excluded.'],
+            ['inactiveAccounts', 'Accounts not active', 'users', 'slate', 'Included accounts not counted as active, including inactive, suspended, pending and accounts with incomplete activation data.'],
             ['health', 'System health', 'activity', 'amber', 'Measured technical service status. Missing or stale evidence is Unknown.']
         ] as [$key, $label, $icon, $color, $hint])
-        <article class="sa-stat metric-stat-card" title="{{ $hint }}">
+        <article class="sa-stat metric-stat-card" @if (!in_array($key, ['inactiveAccounts', 'health'])) title="{{ $hint }}" @endif>
+            @if ($key === 'inactiveAccounts') <a class="sa-stat-card-link" href="/super-admin/users" aria-label="Review accounts not active"></a> @endif
             <div class="metric-info">
-                <span class="metric-label">{{ $label }}</span>
+                <div class="metric-label"><span>{{ $label }}</span>@if (in_array($key, ['inactiveAccounts', 'health'])) <details class="sa-stat-info"><summary aria-label="About {{ strtolower($label) }}">i</summary><div class="sa-stat-info-popup">@if ($key === 'health')<span x-text="healthExplanation"></span> <a href="#system-health">View service details</a>@else{{ $hint }}@endif</div></details> @endif</div>
                 <span class="sa-skeleton sa-skeleton-value" x-show="{{ $key === 'health' ? 'initialHealthLoading' : 'initialLoading' }}" aria-hidden="true"></span>
-                <strong class="metric-number color-dark" x-show="!{{ $key === 'health' ? 'initialHealthLoading' : 'initialLoading' }}" x-cloak x-text="{{ $key === 'health' ? 'overallStatus' : ($key === 'pendingActivation' ? "'Unavailable'" : "data?.stats?.$key ?? 'Unknown'") }}"></strong>
+                <strong class="metric-number color-dark" x-show="!{{ $key === 'health' ? 'initialHealthLoading' : 'initialLoading' }}" x-cloak x-text="{{ $key === 'health' ? 'overallStatus' : ($key === 'inactiveAccounts' ? 'inactiveAccounts' : "data?.stats?.$key ?? 'Unknown'") }}"></strong>
             </div>
             <div class="metric-icon-box {{ $color }}"><i data-lucide="{{ $icon }}" aria-hidden="true"></i></div>
         </article>
@@ -91,7 +92,9 @@
     <article id="system-health" class="sa-panel sa-health" :aria-busy="healthLoading"><header><div><h3>System Health</h3><p>Refreshes automatically every minute</p></div><button type="button" class="sa-health-refresh" @click="loadHealth()" :disabled="healthLoading" aria-label="Refresh system health"><i data-lucide="refresh-cw" :class="{'is-spinning': healthLoading}" aria-hidden="true"></i></button></header>
         <p x-page-notice class="sa-error" role="alert" x-show="healthError" x-cloak x-text="healthError"></p>
         <x-dashboard-skeleton type="health" x-show="initialHealthLoading" />
-        <dl class="system-health-list" x-show="!initialHealthLoading" x-cloak><template x-for="service in health?.components || []" :key="service.name"><div class="system-health-row"><dt><span x-text="service.name"></span><small x-text="service.detail"></small></dt><dd class="system-health-status" :class="{'is-operational': serviceStatus(service.status) === 'Operational', 'is-unavailable': serviceStatus(service.status) === 'Unavailable', 'is-degraded': serviceStatus(service.status) === 'Degraded'}"><span class="system-health-dot" aria-hidden="true"></span><span x-text="serviceStatus(service.status)"></span></dd></div></template></dl>
+        <p class="sa-health-explanation" x-show="!initialHealthLoading" x-cloak x-text="healthExplanation"></p>
+        <p class="sa-health-legend">Operational: check passed. Degraded: a check found a problem. Unavailable: the service failed its check or could not be reached. Unknown or Not monitored: its status cannot be confirmed.</p>
+        <dl class="system-health-list" x-show="!initialHealthLoading" x-cloak><template x-for="service in health?.components || []" :key="service.name"><div class="system-health-row"><dt><span x-text="service.name"></span><small x-text="serviceExplanation(service)"></small></dt><dd class="system-health-status" :class="{'is-operational': serviceStatus(service.status) === 'Operational', 'is-unavailable': serviceStatus(service.status) === 'Unavailable', 'is-degraded': serviceStatus(service.status) === 'Degraded'}"><span class="system-health-dot" aria-hidden="true"></span><span x-text="serviceStatus(service.status)"></span></dd></div></template></dl>
         <p class="sr-only" role="status" x-show="initialHealthLoading">Checking system services…</p>
         <p class="sa-health-message" x-show="!initialHealthLoading && !healthError && !health?.components?.length" x-cloak>System health: Unknown. Use Refresh system health to retry.</p>
         <div class="sa-health-foot">

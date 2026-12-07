@@ -38,9 +38,20 @@ ${['super-admin-portal','auditor-ui','my-assigned-audits','auditee-help','profil
 <div class="help-center"><header class="help-hero"><h2>How can we help?</h2><div class="help-search"><svg></svg><input placeholder="Search help topics"></div></header><div class="help-layout"><aside class="help-topics"><h2>Explore topics</h2><p class="help-result-count">5 topics</p><nav class="help-desktop"><button class="is-active">Prepare Assigned Audits</button><button>Review Evidence</button></nav></aside><div class="help-content"><span class="help-kicker">AUDITOR GUIDANCE</span><h2>Prepare Assigned Audits</h2><p class="help-intro">Start from your assigned audits.</p><ol class="help-steps"><li><h3>Open the assignment</h3><p>Review scope and criteria.</p></li></ol><p class="help-note">Help note</p><a class="help-primary-link" href="#">Open My Assigned Audits</a></div></div><footer class="help-footer"><h2>Need additional help?</h2><p>Contact your coordinator.</p></footer></div>
 <section class="super-admin-profile-page"><article class="super-admin-profile-card"><header class="super-admin-profile-identity"><div class="super-admin-profile-avatar"><button type="button" class="profile-photo-open" aria-label="View full-size profile picture"><img class="profile-photo" alt="Profile photo" src="/images/ustp-claveria-logo.jpg"></button><button type="button" class="super-admin-profile-camera" aria-label="Upload or update profile picture">+</button></div><h2>Example User</h2><p class="super-admin-profile-avatar-hint">Update your photo</p></header><form class="super-admin-profile-form"><label class="super-admin-profile-field"><span>Full Name</span><input value="Example User"></label><label class="super-admin-profile-field"><span>Email</span><input type="email" value="user@example.invalid" readonly></label><label class="super-admin-profile-field"><span>Role</span><input data-profile-role="2" value="Auditor" readonly></label></form><form class="super-admin-password-form"><h3>Change Password</h3><p class="password-requirements">Use at least 12 characters.</p><label class="super-admin-profile-field"><span>Current Password</span><span class="profile-password-input"><input type="password" value="example-password"><button type="button">Show</button></span></label><button type="reset" class="profile-password-cancel">Cancel</button></form></article></section>
 </main></body></html>`;
+const superAdminUsersHtml = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/build/${manifest['resources/css/app.css'].file}">
+${['super-admin-portal','user-management','filter-popover','appearance'].map(name => `<link rel="stylesheet" href="/css/${name}.css">`).join('')}
+</head><body data-portal-role="0"><main id="main-content" class="view-content-container"><section class="attention-page directory-page"><div class="um-page">
+<div class="um-filters um-filters-joined ct-filter-toolbar"><label class="um-search ct-filter-search"><input type="search" placeholder="Name, email or user code"></label><details class="ct-filter-popover" open><summary>Filters &amp; sort</summary><div class="ct-filter-popover-panel"><label>Primary role<select><option>All roles</option></select></label></div></details><button class="um-primary">Create User</button></div>
+<div class="um-table-wrap"><table class="um-table"><thead><tr><th>Full Name</th><th>Role</th></tr></thead><tbody><tr><td><strong>Example User</strong><small>ATE-0001</small></td><td><span class="um-role bg-ustp-gray/10 text-ustp-gray">Auditee</span><span class="um-role bg-ustp-purple/10 text-ustp-purple">Auditor</span><span class="um-role bg-info/10 text-info">Admin</span><span class="um-role bg-ustp-gold text-ustp-navy">Super Admin</span><span class="um-status is-inactive">Inactive</span></td></tr></tbody></table></div></div>
+<div class="um-menu"><button>View User Details</button><button class="um-danger">Deactivate account</button></div>
+<dialog class="um-dialog" x-ref="userEditor" open><form><header><h2>Edit User</h2><button class="um-close" type="button">Close</button></header><div class="um-dialog-body"><fieldset><legend>Account Information</legend><label>Full name<input value="Example User"></label><p class="um-field-hint">Choose a role</p><div class="um-audit-assignment"><h3>Authorized administrative scope</h3><p>Select an organization</p><span class="um-selected-unit">Example unit<button type="button">Remove</button></span></div><p class="um-account-note">Account setup note</p></fieldset></div><footer><button class="um-secondary">Cancel</button></footer></form></dialog>
+<dialog class="um-dialog" x-ref="userDetails" open><div class="um-dialog-body um-details-content"><section><h3>Account Details</h3><dl class="um-detail-grid"><div><dt>Email</dt><dd>user@example.test</dd></div></dl><p>Account details</p><ul class="um-activity"><li><strong>Account created</strong><span>Activity detail</span></li></ul></section></div></dialog>
+</section></main></body></html>`;
 const server = http.createServer((req, res) => {
  const url = new URL(req.url, 'http://localhost');
  if (url.pathname === '/' || url.pathname === '/auditor') { res.setHeader('Content-Type','text/html; charset=utf-8'); res.end(url.pathname === '/' ? html : auditorHtml); return; }
+ if (url.pathname === '/super-admin-users') { res.setHeader('Content-Type','text/html; charset=utf-8'); res.end(superAdminUsersHtml); return; }
  if (url.pathname === '/reports') {
   const report = fs.readFileSync(path.join(root, 'storage/framework/testing/walkthrough-browser/reports.html'), 'utf8');
   res.setHeader('Content-Type','text/html; charset=utf-8');res.end(report.replace('</head>', '<link rel="stylesheet" href="/css/appearance.css"></head>').replace('</body>', `<script type="module" src="/build/${manifest['resources/js/app.js'].file}"></script></body>`));return;
@@ -58,15 +69,16 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
  let browser, ws;
  const timer = setTimeout(() => { console.error('Dark-mode browser check timed out'); browser?.kill(); server.close(); process.exit(1); }, 60000);
  try {
-  execFileSync('php',['tests/Fixtures/walkthrough-ui.php'],{cwd:root,windowsHide:true});
+  if (!process.env.CT_USERS_DARK_ONLY) execFileSync('php',['tests/Fixtures/walkthrough-ui.php'],{cwd:root,windowsHide:true});
   await new Promise(resolve => server.listen(9426, '127.0.0.1', resolve));
-  browser = spawn(process.env.EDGE_BINARY || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', ['--headless','--disable-gpu','--remote-debugging-port=9427',`--user-data-dir=${path.join(directory,'edge')}`,'about:blank'], {windowsHide:true,stdio:'ignore'});
+  browser = spawn(process.env.EDGE_BINARY || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', ['--headless','--disable-gpu',...(process.env.CT_BROWSER_NO_SANDBOX ? ['--no-sandbox'] : []),'--remote-debugging-port=9427',`--user-data-dir=${path.join(directory,'edge')}`,'about:blank'], {windowsHide:true,stdio:'ignore'});
   let tabs; for (let i=0;i<60;i++) { try { tabs=await (await fetch('http://127.0.0.1:9427/json')).json(); break; } catch { await delay(200); } } assert.ok(tabs, 'Edge started');
   ws = new WebSocket(tabs.find(tab => tab.type === 'page').webSocketDebuggerUrl); await new Promise(resolve => ws.addEventListener('open', resolve, {once:true}));
   let seq=0; const pending=new Map(); ws.addEventListener('message', e => { const m=JSON.parse(e.data); if (pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } });
   const send=(method,params={})=>new Promise(resolve=>{const id=++seq;pending.set(id,resolve);ws.send(JSON.stringify({id,method,params}));});
   const evaluate=async expression=>{const result=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(result.result.exceptionDetails)throw Error(JSON.stringify(result.result.exceptionDetails));return result.result.result.value;};
   await send('Page.enable'); await send('Runtime.enable');
+  if (!process.env.CT_USERS_DARK_ONLY) {
   for (const width of [1440,390]) {
    await send('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:width<600});
    await send('Page.navigate',{url:'http://127.0.0.1:9426/'});
@@ -117,7 +129,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
     const lum=c=>{const v=rgb(c).map(n=>n/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4);return .2126*v[0]+.7152*v[1]+.0722*v[2]};
     const contrast=(fg,bg)=>{const a=lum(fg),b=lum(bg);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
     const pairs=[['Audit search','.maa-search input','.maa-search input'],['Audit select','.maa-filters select','.maa-filters select'],['Scope summary','.maa-assignment-context summary','.maa-assignment-context'],['Scope text','.maa-assignment-context p','.maa-assignment-context'],['Audit metadata','.maa-meta','.maa-card'],['Audit progress','.maa-progress-heading strong','.maa-card'],['Help search','.help-search input','.help-search'],['Help heading','.help-content h2','.help-content'],['Help text','.help-steps p','.help-content'],['Help selected topic','.help-desktop button.is-active','.help-desktop button.is-active'],['Help link','.help-primary-link','.help-primary-link'],['Help footer','.help-footer h2','.help-footer'],['Profile name','.super-admin-profile-identity h2','.super-admin-profile-card'],['Password heading','.super-admin-password-form h3','.super-admin-profile-card'],['Profile input','.super-admin-profile-form input','.super-admin-profile-form input'],['Readonly email','.super-admin-profile-form input[type=email]','.super-admin-profile-form input[type=email]'],['Role badge','.super-admin-profile-form input[data-profile-role]','.super-admin-profile-form input[data-profile-role]'],['Password input','.profile-password-input input','.profile-password-input input'],['Cancel','.profile-password-cancel','.profile-password-cancel']];
-    return {backgrounds:['.maa-assignment-context','.help-search','.help-topics','.help-content','.help-footer','.super-admin-profile-form input'].map(s=>[s,background(s)]),pairs:pairs.map(([name,fg,bg])=>({name,fg:color(fg),bg:background(bg),ratio:contrast(color(fg),background(bg))}))};
+    return {backgrounds:['.maa-search input','.maa-assignment-context','.help-search','.help-topics','.help-content','.help-footer','.super-admin-profile-form input'].map(s=>[s,background(s)]),pairs:pairs.map(([name,fg,bg])=>({name,fg:color(fg),bg:background(bg),ratio:contrast(color(fg),background(bg))}))};
    })()`);
    assert.equal(light,'rgb(255, 255, 255)','Light help panel remains white');
    for(const [selector,background] of result.backgrounds) assert.notEqual(background,'rgb(255, 255, 255)',`${selector} uses a dark surface`);
@@ -130,6 +142,25 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
     assert.equal(avatar.preview,1);assert.equal(avatar.upload,1);assert.equal(avatar.disabledOpacity,'1');
    }
    console.log(`PASS ${width}px: light theme and dark assigned audits, help and profile contrast`);
+  }
+  }
+  for (const width of [1440,390]) {
+   await send('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:width<600});
+   await send('Page.navigate',{url:'http://127.0.0.1:9426/super-admin-users'});
+   for(let i=0;i<80;i++){if(await evaluate('!!document.querySelector(".um-role") && document.readyState === "complete"'))break;await delay(50);}
+   const light=await evaluate(`document.documentElement.dataset.theme='light';getComputedStyle(document.querySelector('.um-filters')).backgroundColor`);
+   assert.equal(light,width>=641?'rgb(255, 255, 255)':'rgba(0, 0, 0, 0)','Light user management toolbar retains its existing surface');
+   await evaluate(`document.documentElement.dataset.theme='dark'`);
+   const result=await evaluate(`(()=>{
+    const background=el=>{for(let node=el;node;node=node.parentElement){const value=getComputedStyle(node).backgroundColor;if(value!=='rgba(0, 0, 0, 0)'&&value!=='transparent')return value}return 'rgb(255, 255, 255)'};
+    const rgb=c=>c.match(/[\\d.]+/g).slice(0,3).map(Number);
+    const lum=c=>rgb(c).map(n=>n/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4).reduce((sum,n,i)=>sum+n*[.2126,.7152,.0722][i],0);
+    const selectors=['.um-role.text-ustp-gray','.um-role.text-ustp-purple','.um-role.text-info','.um-role.text-ustp-navy','.um-status.is-inactive','.um-table small','.um-menu button','.um-menu .um-danger','.um-dialog label','.um-dialog legend','.um-dialog .um-field-hint','.um-dialog .um-audit-assignment h3','.um-dialog .um-audit-assignment p','.um-dialog .um-selected-unit','.um-dialog .um-account-note','.um-dialog[x-ref="userDetails"] h3','.um-dialog .um-detail-grid dt','.um-dialog .um-detail-grid dd','.um-dialog .um-activity strong','.um-dialog .um-activity span'];
+    return {toolbar:background(document.querySelector('.um-filters')),pairs:selectors.map(selector=>{const el=document.querySelector(selector),fg=getComputedStyle(el).color,bg=background(el),a=lum(fg),b=lum(bg);return {selector,fg,bg,ratio:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)}})};
+   })()`);
+   assert.equal(result.toolbar,'rgb(24, 35, 55)',`Dark user toolbar uses the intended surface at ${width}px`);
+   for(const {selector,fg,bg,ratio} of result.pairs) assert.ok(ratio>=4.5,`${selector} contrast ${ratio.toFixed(2)} (${fg} on ${bg}) at ${width}px`);
+   console.log(`PASS ${width}px: Super Admin user toolbar, roles, actions and dialogs`);
   }
  } finally { clearTimeout(timer); ws?.close(); browser?.kill(); server.close(); }
 })().catch(error => {console.error(error);process.exitCode=1;});

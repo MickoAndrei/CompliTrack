@@ -1,11 +1,37 @@
-import { databaseSwitchControl } from './database-switch-control';
-import { portalDate } from './portal-date';
+import { databaseSwitchControl } from './database-switch-control.js';
+import { portalDate } from './portal-date.js';
 export function formatDashboardBytes(value) {
     if (value === null || value === undefined || !Number.isFinite(Number(value))) return 'Unknown';
     const bytes = Math.max(0, Number(value) || 0);
     const units = ['B', 'KB', 'MB', 'GB', 'TB'];
     const index = bytes ? Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), 4) : 0;
     return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: index ? 2 : 0 }).format(bytes / (1024 ** index))} ${units[index]}`;
+}
+
+export function healthExplanation(status, components = []) {
+    if (status === 'Degraded') {
+        const affected = components.filter(service => ['Degraded', 'Unavailable'].includes(service.status)).map(service => service.name);
+        return affected.length
+            ? `Some services need attention: ${affected.join(', ')}. Check the details below and refresh after resolving the issue.`
+            : 'Some services need attention. Check the details below and refresh after resolving the issue.';
+    }
+    if (status === 'Operational') return 'All monitored service checks passed.';
+    return 'The overall status cannot be confirmed because one or more checks are missing, incomplete, or out of date. Review the services below and refresh.';
+}
+
+export function serviceExplanation(service, status) {
+    if (status === 'Operational') return service.detail || 'This check passed.';
+    if (status === 'Not monitored') return 'No supported health check is configured for this service.';
+    if (status === 'Unknown') return 'The service status could not be confirmed. Refresh the health checks and review its configuration if this continues.';
+    const guidance = {
+        'Laravel web application': 'The application may be in maintenance mode. Check the application server.',
+        'MongoDB': 'The database connection check failed. Check the database service and connection configuration.',
+        'Node.js realtime service': 'The realtime service or its database connection did not pass the check. Check the service and its connection.',
+        'Document storage': 'The storage location could not be accessed or written to. Check the storage path and permissions.',
+        'ONLYOFFICE': 'The document editor health check failed. Check that the editor service is running and reachable.',
+        'Mobile API': 'The mobile API health check failed. Check that the service is running and reachable.',
+    };
+    return guidance[service.name] || 'This service did not pass its check. Review its configuration and availability.';
 }
 document.addEventListener('alpine:init', () => {
     window.Alpine.data('databaseSwitchControl', databaseSwitchControl);
@@ -37,6 +63,14 @@ document.addEventListener('alpine:init', () => {
         get healthFresh() { const checked = Date.parse(this.health?.checkedAt); return Number.isFinite(checked) && this.clock >= checked - 30000 && this.clock - checked <= 120000; },
         serviceStatus(value) { return this.healthFresh && ['Operational', 'Degraded', 'Unavailable', 'Unknown', 'Not monitored'].includes(value) ? value : 'Unknown'; },
         get overallStatus() { return this.serviceStatus(this.health?.overall); },
+        get inactiveAccounts() {
+            const stats = this.data?.stats;
+            return Number.isInteger(stats?.totalUsers) && Number.isInteger(stats?.activeUsers)
+                && stats.activeUsers >= 0 && stats.activeUsers <= stats.totalUsers
+                ? stats.totalUsers - stats.activeUsers : 'Unknown';
+        },
+        get healthExplanation() { return healthExplanation(this.overallStatus, this.healthFresh ? this.health?.components : []); },
+        serviceExplanation(service) { return serviceExplanation(service, this.serviceStatus(service.status)); },
         get mongoStatus() { return this.serviceStatus(this.health?.components?.find(service => service.name === 'MongoDB')?.status); },
         get attention() {
             const items = this.healthFresh ? (this.health?.attention || []) : [{label: 'Health measurements unavailable or stale. Refresh system health.', href: '#system-health', severity: 'info'}];

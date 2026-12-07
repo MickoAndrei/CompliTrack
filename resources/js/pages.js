@@ -55,7 +55,7 @@ function notificationBadge() {
             if (this.unreadCountLoading || this.notificationDisposed) return;
             this.unreadCountLoading = true;
             try {
-                const { data } = await readNotifications({ unread: true, perPage: 1 });
+                const { data } = await readNotifications({ unread: true, countOnly: 1 });
                 if (!this.notificationDisposed) this.unreadCount = Number(data.meta?.total ?? data.data?.length ?? 0);
             } catch {
                 // Retain the last known count until the next refresh succeeds.

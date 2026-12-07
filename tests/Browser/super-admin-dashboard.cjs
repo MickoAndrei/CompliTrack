@@ -171,6 +171,22 @@ async function verifyAttention({width,evaluate,waitFor,send,directory}) {
             assert.equal(await evaluate('document.querySelector(".sa-skeleton-health").getClientRects().length>0'), true, 'Health loads independently from dashboard records');
             await evaluate('window.holdHealth=false;window.pendingHealth.splice(0).forEach(resolve=>resolve())');
             assert.equal(await evaluate('document.querySelectorAll(".sa-stat").length'), 4);
+            const accountCard = await evaluate(`(() => {
+                const link = document.querySelector('.sa-stat-card-link'), card = link.closest('.sa-stat');
+                card.scrollIntoView({block:'center'});
+                const summary = card.querySelector('.sa-stat-info summary'), infoRect = summary.getBoundingClientRect();
+                const infoTarget = document.elementFromPoint(infoRect.left + infoRect.width / 2, infoRect.top + infoRect.height / 2);
+                infoTarget.click();
+                const opened = card.querySelector('details').open;
+                const rect = card.getBoundingClientRect(), cardTarget = document.elementFromPoint(rect.left + 8, rect.bottom - 8);
+                let followed = false;
+                link.addEventListener('click', event => { event.preventDefault(); followed = true; }, {once:true});
+                cardTarget.click();
+                summary.click();
+                return {opened, followed, href: link.getAttribute('href'), infoTarget: infoTarget === summary};
+            })()`);
+            assert.deepEqual(accountCard, {opened:true, followed:true, href:'/super-admin/users', infoTarget:true}, 'Account info and card link are independent click targets');
+            assert.equal(await evaluate(`(() => {const info=document.querySelector('[aria-label="About system health"]'); info.click(); const opened=info.parentElement.open; info.click(); return opened;})()`), true, 'System health explanation opens');
             assert.equal(await evaluate('[...document.querySelectorAll("button")].some(button=>button.textContent.trim()==="Refresh dashboard")'), false, 'Dashboard-wide refresh was removed as requested');
             assert.equal(await evaluate('document.querySelectorAll(".sa-stat.metric-stat-card .metric-icon-box svg").length'), 4, 'Statistics reuse shared dashboard cards');
             assert.equal(await evaluate('document.querySelectorAll(".sa-trend-point").length'), 6, 'Graphs plot every month');

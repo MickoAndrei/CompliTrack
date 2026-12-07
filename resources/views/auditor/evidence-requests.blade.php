@@ -33,5 +33,11 @@
         </form>
         @endif
     </article>
-    @empty<p>No requests sent.</p>@endforelse
+    @empty
+    <div class="aw-panel-empty">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
+        <h4>No evidence requests yet</h4>
+        <p>{{ $editable ? (empty($audit->items) ? 'Add a checklist item before requesting evidence.' : 'Create a request to ask an auditee for evidence.') : 'Evidence requests will appear here when available.' }}</p>
+    </div>
+    @endforelse
 </section>

@@ -24,6 +24,7 @@ class NotificationController extends Controller
             'status' => ['nullable', 'in:all,unread,read'],
             'search' => ['nullable', 'string', 'max:200'],
             'type' => ['nullable', 'string', 'max:100'],
+            'countOnly' => ['sometimes', 'boolean'],
         ]);
         $query = $this->scopes->notifications($request->user());
         if ($request->boolean('unread')) {
@@ -44,6 +45,9 @@ class NotificationController extends Controller
                 $query->where('title', 'regex', $search)
                     ->orWhere('message', 'regex', $search);
             });
+        }
+        if ($request->boolean('countOnly')) {
+            return response()->json(['data' => [], 'meta' => ['total' => $query->count()]]);
         }
         $unreadCount = $request->boolean('includeSummary')
             ? $this->scopes->notifications($request->user())->where('isRead', false)->count() : null;

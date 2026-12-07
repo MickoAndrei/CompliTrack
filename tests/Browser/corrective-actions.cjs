@@ -87,6 +87,27 @@ const server = http.createServer((request, response) => {
             await send('Page.navigate', { url: origin }, sessionId);
             await waitFor(`window.Alpine && document.querySelectorAll('.car-record').length === 10 && !${app}.loading`);
             assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, `List ${width}px fits`);
+            for (const theme of ['light', 'dark']) {
+                await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
+                const controls = await evaluate(`(() => {
+                    const search = document.querySelector('.car-search');
+                    const input = search.querySelector('input');
+                    const popover = document.querySelector('.ct-filter-popover');
+                    const summary = popover.querySelector('summary');
+                    const style = getComputedStyle(popover);
+                    return { padding: style.padding, border: style.borderTopWidth,
+                        inputBackground: getComputedStyle(input).backgroundColor,
+                        heightDifference: Math.abs(search.getBoundingClientRect().height - summary.getBoundingClientRect().height) };
+                })()`);
+                assert.equal(controls.padding, '0px', `${theme}: filter wrapper has no padding`);
+                assert.equal(controls.border, '0px', `${theme}: filter wrapper has no border`);
+                assert.equal(controls.inputBackground, 'rgba(0, 0, 0, 0)', `${theme}: search has one background`);
+                assert.ok(controls.heightDifference < 3, `${theme}: search and filter controls align`);
+            }
+            await evaluate("document.querySelector('.ct-filter-popover summary').click()");
+            assert.equal(await evaluate("document.querySelector('.ct-filter-popover').open"), true, 'Filters and sort opens');
+            assert.equal(await evaluate("(()=>{const r=document.querySelector('.ct-filter-popover-panel').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth})()"), true, `Filters ${width}px fit`);
+            await evaluate("document.querySelector('.ct-filter-popover summary').click()");
             assert.equal(await evaluate("document.querySelector('.car-record .car-status').getAttribute('data-status')"), 'awaiting_verification');
             assert.equal(await evaluate("document.querySelectorAll('.car-record select').length"), 0);
             await evaluate("document.querySelector('.car-record button').focus(); document.querySelector('.car-record button').click()");
@@ -103,9 +124,10 @@ const server = http.createServer((request, response) => {
         }
         await evaluate(`${app}.load(2)`); await waitFor(`${app}.page === 2 && !${app}.loading`);
         assert.equal(await evaluate("document.querySelectorAll('.car-record').length"), 2);
-        await evaluate(`${app}.search='register 12'; ${app}.departmentId='engineering'; ${app}.status='awaiting_verification'; ${app}.load(1)`);
+        await evaluate(`${app}.search='register 12'; ${app}.departmentId='engineering'; ${app}.status='awaiting_verification'; ${app}.sort='due'; ${app}.load(1)`);
         await waitFor(`${app}.rows.length === 1 && !${app}.loading`);
         assert.equal(requests.filter(request => request.path === '/api/v1/compliance-checks').at(-1).params.departmentId, 'engineering');
+        assert.equal(requests.filter(request => request.path === '/api/v1/compliance-checks').at(-1).params.sort, 'due');
         await evaluate("document.querySelector('.car-record button').click()"); await waitFor(`${app}.detail && !${app}.detailLoading`);
         await evaluate(`${app}.remarks='Verified original inspection register and effectiveness'; ${app}.verificationResult='pass'; ${app}.verificationMethod='physical-original'; ${app}.submitTransition()`);
         await waitFor(`${app}.detail?.correctiveStatus === 'closure_recommended' && !${app}.saving`);

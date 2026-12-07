@@ -36,10 +36,9 @@ async function start() {
     if (uses('atlWorkspace') || document.querySelector('#atl-review-dialog')) modules.push(import('./atl-workspace'));
     if (document.querySelector('#car-history-dialog')) modules.push(import('./car-history'));
     if (document.querySelector('#evidence-preview-modal')) modules.push(import('./auditee-evidence-preview'));
-    if (document.body.dataset.portalRole === '3') {
-        modules.push(import('./auditee-results'), import('./auditee-result-modal'),
-            import('./auditee-evidence-requests'));
-    }
+    if (document.querySelector('#auditee-results-card')) modules.push(import('./auditee-results'));
+    if (document.querySelector('#audit-result-modal')) modules.push(import('./auditee-result-modal'));
+    if (document.querySelector('#evidence-request-modal')) modules.push(import('./auditee-evidence-requests'));
     // Register page-specific Alpine components before the single Alpine.start().
     await Promise.all(modules);
     markPerformance('modules-ready');

@@ -2,7 +2,7 @@ import { portalDate } from './portal-date';
 document.addEventListener('alpine:init', () => {
     window.Alpine.data('correctiveActions', () => ({
         rows: [], summary: null, departments: [], meta: { total: 0, lastPage: 1 }, page: 1, perPage: 10,
-        search: '', departmentId: '', status: '', loading: true, error: '', notice: '',
+        search: '', departmentId: '', status: '', sort: 'newest', loading: true, error: '', notice: '',
         detail: null, detailLoading: false, detailError: '', remarks: '', verificationResult: 'pass', verificationMethod: 'documentary', additionalAction: '', saving: false,
         listRequest: 0, detailRequest: 0, disposed: false,
         init() { this.load(1); },
@@ -13,7 +13,7 @@ document.addEventListener('alpine:init', () => {
             this.loading = true; this.error = '';
             try {
                 const { data } = await window.axios.get('/api/v1/compliance-checks', { params: {
-                    correctiveActions: 1, page, perPage: this.perPage, search: this.search, departmentId: this.departmentId, status: this.status,
+                    correctiveActions: 1, page, perPage: this.perPage, search: this.search, departmentId: this.departmentId, status: this.status, sort: this.sort,
                 } });
                 if (this.disposed || request !== this.listRequest) return;
                 this.rows = data.data; this.summary = data.summary; this.departments = data.departments;
@@ -23,7 +23,7 @@ document.addEventListener('alpine:init', () => {
                 if (!this.disposed && request === this.listRequest) { this.loading = false; this.$nextTick(() => window.renderIcons?.()); }
             }
         },
-        clearFilters() { this.search = ''; this.departmentId = ''; this.status = ''; return this.load(1); },
+        clearFilters() { this.search = ''; this.departmentId = ''; this.status = ''; this.sort = 'newest'; return this.load(1); },
         async openDetails(row) {
             this.detail = null; this.remarks = ''; this.verificationResult = 'pass'; this.verificationMethod = 'documentary'; this.additionalAction = ''; this.detailError = ''; this.detailLoading = true;
             const request = ++this.detailRequest;

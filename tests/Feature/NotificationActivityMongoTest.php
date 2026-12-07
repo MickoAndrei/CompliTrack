@@ -140,6 +140,19 @@ class NotificationActivityMongoTest extends TestCase
             'title' => 'Evidence ready for review', 'message' => 'A response is ready for your review.', 'isRead' => false], $attributes));
     }
 
+    public function test_count_only_uses_the_same_recipient_and_unread_scope_for_every_role(): void
+    {
+        foreach ([0, 1, 2, 3] as $role) {
+            $user = $this->account($role);
+            $this->notification($user);
+            $this->notification($user, ['isRead' => true]);
+            $this->notification($user, ['isCleared' => true]);
+
+            $this->actingAs($user)->getJson('/api/v1/notifications?unread=1&countOnly=1')
+                ->assertOk()->assertJsonPath('meta.total', 1)->assertJsonCount(0, 'data');
+        }
+    }
+
     public function test_inbox_filters_search_pages_and_details_are_recipient_only(): void
     {
         $alice = $this->account();

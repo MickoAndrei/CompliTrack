@@ -5,8 +5,8 @@
 @push('styles')<link rel="stylesheet" href="{{ asset('css/audit-plans.css') }}?v={{ filemtime(public_path('css/audit-plans.css')) }}">@endpush
 @section('content')
 <section class="plan-page attention-page" x-data="auditPlans" :aria-busy="loading">
-    <p x-page-notice role="alert" x-show="loadError" x-text="loadError"></p><button type="button" class="plan-secondary" x-show="loadError && !initialLoading" @click="load()">Retry loading audit plans</button><p x-page-notice role="alert" x-show="error" x-text="error"></p><p x-page-notice x-show="notice" x-text="notice"></p>
-    <div class="attention-stats" aria-label="Audit plan summary" :class="{'is-loading': initialLoading}">
+    <p x-page-notice role="alert" x-show="loadError" x-text="loadError"></p><p x-page-notice role="alert" x-show="error" x-text="error"></p><p x-page-notice x-show="notice" x-text="notice"></p>
+    <div class="attention-stats" aria-label="Audit plan summary" :class="{'plan-stats-loading': initialLoading}">
         @foreach ([['', 'Total Plans', 'clipboard-list', 'blue'], ['submitted', 'Submitted', 'clock', 'purple'], ['published', 'Published', 'clipboard-check', 'blue'], ['returned', 'Returned', 'undo-2', 'danger']] as [$key, $label, $icon, $color])
             <article class="metric-stat-card"><div class="metric-info"><span class="metric-label">{{ $label }}</span><strong class="metric-number color-dark" x-text="initialLoading || loadError ? '—' : countStatus('{{ $key }}')"></strong></div><div class="metric-icon-box {{ $color }}"><i data-lucide="{{ $icon }}" aria-hidden="true"></i></div></article>
         @endforeach

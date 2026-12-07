@@ -185,10 +185,11 @@ body[data-portal-role="0"] .attention-broadcast .broadcast-eyebrow { color: #e2e
 .broadcast-preview p { font-size: 13px; }
 .broadcast-preview .broadcast-details { padding: 12px 0 0; }
 .broadcast-details { display: grid; gap: 9px; font-size: 13px; }
-.broadcast-details > div { display: grid; grid-template-columns: 78px minmax(0,1fr); gap: 8px; }
+.broadcast-details > div { display: grid; grid-template-columns: 140px minmax(0,1fr); gap: 8px; }
 .broadcast-details dt { display: flex; align-items: baseline; gap: 6px; font-weight: 700; }
-.broadcast-details dt svg { width: 14px; height: 14px; align-self: flex-start; margin-top: 2px; }
+.broadcast-details dt svg { width: 14px; height: 14px; flex: 0 0 14px; align-self: flex-start; margin-top: 2px; }
 .broadcast-details dd { white-space: pre-wrap; margin: 0; }
+@media (max-width: 420px) { .broadcast-details > div { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
 .broadcast-card { margin: 8px 0; }
 .broadcast-card .notification-metadata { margin-bottom: 8px; }
 .broadcast-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }

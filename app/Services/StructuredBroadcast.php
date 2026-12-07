@@ -129,7 +129,8 @@ class StructuredBroadcast
             'priority' => $data['priority'], 'sender' => $actor->fullName,
             'senderRole' => (int) $actor->roleId, 'details' => $details,
         ];
-        $message = collect($details)->map(fn ($value, $label) => ucfirst($label).': '.$value)->implode("\n");
+        $labels = ['who' => 'Recipients', 'what' => 'Announcement', 'when' => 'Schedule', 'where' => 'Location', 'how' => 'Instructions'];
+        $message = collect($details)->map(fn ($value, $key) => $labels[$key].': '.$value)->implode("\n");
         $dispatch = $dispatches->findOneAndUpdate(['_id' => $id], ['$setOnInsert' => [
             'fingerprint' => $fingerprint, 'form' => $data, 'senderId' => MongoId::parse((string) $actor->getKey()),
             'recipientRoles' => $users->pluck('roleId')->unique()->values()->all(),

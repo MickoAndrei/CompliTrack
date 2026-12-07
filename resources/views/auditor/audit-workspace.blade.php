@@ -1,6 +1,7 @@
 @extends('layouts.app')
 @section('title', 'Audit Workspace')
 @section('heading', 'Audit Workspace')
+@section('body-class', 'audit-workspace-page')
 @push('styles')
 <link rel="stylesheet" href="{{ asset('css/audit-workspace.css') }}?v={{ filemtime(public_path('css/audit-workspace.css')) }}">
 @endpush
@@ -24,7 +25,7 @@
     };
 @endphp
 <div class="audit-workspace" x-data="auditWorkspace({{ count($items) }})" data-recovery="{{ $errors->any() ? old('action', old('workspaceAction', '')) : '' }}" data-old-item="{{ old('item', 0) }}" data-old-question="{{ old('question') }}" data-old-criteria="{{ old('criteria') }}" data-old-expected-evidence="{{ old('expectedEvidence') }}" data-old-reference-revisions='@json(old('referenceRevisionIds', []))' data-old-method="{{ old('method', 'digital') }}">
-    <a href="/audits" class="aw-back">← My Assigned Audits</a>
+    <a href="/audits" class="aw-back">Back to Assigned Audits</a>
     @include('auditor.audit-feedback')
     <div class="aw-shell">
         <header class="aw-header">
@@ -35,7 +36,7 @@
             <div class="aw-meta"><span>Auditor <strong>{{ $name($audit->auditorId) }}</strong></span><span>Cycle <strong>{{ $audit->cycle ?: 'Not recorded' }}</strong></span><span>Scheduled <strong>{{ $audit->schedule ? \Carbon\Carbon::parse($audit->schedule)->format('M j, Y') : 'Not scheduled' }}</strong></span><span>Reviewer <strong>{{ $name($audit->reviewerId) }}</strong></span><span>Preparation <strong>{{ ucfirst($audit->preparationStatus ?: 'assigned') }}</strong></span></div>
             <div class="aw-stats"><div class="aw-stat"><span>Check items</span><strong>{{ $progress['total'] }}</strong></div><div class="aw-stat"><span>Evaluated</span><strong>{{ $progress['evaluated'] }} / {{ $progress['total'] }}</strong></div><div class="aw-stat"><span>Checklist completion</span><strong>{{ $progress['percent'] }}%</strong></div></div>
             <progress class="aw-progress" value="{{ $progress['evaluated'] }}" max="{{ max(1, $progress['total']) }}" aria-label="Checklist evaluation completion"></progress>
-            <div class="aw-counts"><span>{{ $progress['C'] }} Compliant</span><span>{{ $progress['N'] }} Non-Conformance</span><span>{{ $progress['O'] }} Observation</span><span>{{ $progress['pending'] }} Pending</span><span x-show="dirty.size" x-cloak role="status">Unsaved changes — kept while switching sections</span></div>
+            <div class="aw-counts"><span class="aw-count-C">{{ $progress['C'] }} Compliant</span><span class="aw-count-N">{{ $progress['N'] }} Non-Conformance</span><span class="aw-count-O">{{ $progress['O'] }} Observation</span><span class="aw-count-pending">{{ $progress['pending'] }} Pending</span><span class="aw-unsaved" x-show="dirty.size" x-cloak role="status">Unsaved changes — kept while switching sections</span></div>
         </header>
         <nav class="aw-tabs" role="tablist" aria-label="Audit workspace sections" @keydown="tabKey($event)">
             @foreach(['overview' => 'Overview', 'checklist' => 'Audit Checklist', 'requests' => 'Evidence Requests', 'interviews' => 'Auditee Interviews', 'review' => 'Review & Submit'] as $key => $label)
@@ -63,7 +64,7 @@
                             @foreach($items as $index => $item)
                             <button type="button" class="aw-item" x-show="matches($el.dataset.search)" data-search="{{ ($index + 1).' '.$item['question'].' '.($item['criteria'] ?? $item['reference'] ?? '').' '.($item['result'] ?? 'Pending') }}" :aria-current="selected === {{ $index }}" @click="go('checklist', {{ $index }})" aria-controls="aw-item-{{ $index }}">
                                 <span class="aw-item-title">{{ str_pad($index + 1, 2, '0', STR_PAD_LEFT) }} · {{ $item['question'] }}</span>
-                                <span class="aw-item-meta"><span class="aw-badge aw-badge-{{ $item['result'] ?? '' }}">{{ $item['result'] ?? 'Pending' }}</span><span>{{ count($item['evidence'] ?? []) ? '✓ '.count($item['evidence']).' evidence reviewed' : 'No evidence review' }}</span></span>
+                                <span class="aw-item-meta"><span class="aw-badge aw-badge-{{ ($item['result'] ?? null) ?: 'pending' }}">{{ ($item['result'] ?? null) ?: 'Pending' }}</span><span>{{ count($item['evidence'] ?? []) ? '✓ '.count($item['evidence']).' evidence reviewed' : 'No evidence review' }}</span></span>
                             </button>
                             @endforeach
                         </div>
@@ -125,7 +126,7 @@
 
             <section x-show="tab === 'interviews'" x-cloak id="aw-panel-interviews" role="tabpanel" aria-labelledby="aw-tab-interviews" tabindex="0">
                 <div class="aw-section-heading"><div><h3>Auditee Interviews</h3><p>Optional supporting notes. Internal responses remain private.</p></div>@if($editable)<button type="button" class="aw-button" @click="openModal('interview')">＋ Add Interview</button>@endif</div>
-                <div class="aw-stack">@forelse($audit->interviews ?? [] as $interview)<details class="aw-card"><summary><strong>{{ $interview['auditeeName'] }} · {{ $interview['process'] }}</strong><br><small>{{ $date($interview['at'] ?? null) }}</small></summary><div class="aw-stack"><div><h4>Questions / topics</h4><p class="aw-preserve">{{ $interview['topics'] }}</p></div><div><h4>Auditee responses</h4><p class="aw-preserve">{{ $interview['responses'] }}</p></div><div><h4>Factual notes</h4><p class="aw-preserve">{{ $interview['notes'] ?? 'None' }}</p></div></div></details>@empty<div class="aw-empty">No interviews recorded. Interviews are optional.</div>@endforelse</div>
+                <div class="aw-stack">@forelse($audit->interviews ?? [] as $interview)<details class="aw-card"><summary><strong>{{ $interview['auditeeName'] }} · {{ $interview['process'] }}</strong><br><small>{{ $date($interview['at'] ?? null) }}</small></summary><div class="aw-stack"><div><h4>Questions / topics</h4><p class="aw-preserve">{{ $interview['topics'] }}</p></div><div><h4>Auditee responses</h4><p class="aw-preserve">{{ $interview['responses'] }}</p></div><div><h4>Factual notes</h4><p class="aw-preserve">{{ $interview['notes'] ?? 'None' }}</p></div></div></details>@empty<div class="aw-panel-empty"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5 8.6 8.6 0 0 1-3.5-.7L3 21l1.7-6a8.5 8.5 0 1 1 16.3-3.5Z"/><path d="M8 10h8M8 14h5"/></svg><h4>No interviews recorded yet</h4><p>Interviews are optional and can be used to record supporting notes.</p></div>@endforelse</div>
             </section>
 
             <section x-show="tab === 'review'" x-cloak id="aw-panel-review" role="tabpanel" aria-labelledby="aw-tab-review" tabindex="0">
