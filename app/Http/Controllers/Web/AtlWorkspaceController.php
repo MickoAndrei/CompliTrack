@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
 use App\Models\{Department, User};
-use App\Services\AtlWorkspace;
+use App\Services\{AtlWorkspace, DashboardAuditFilter};
 use App\Support\MongoId;
 use Illuminate\Http\Request;
 
@@ -17,8 +17,9 @@ class AtlWorkspaceController extends Controller
 
     public function summary(Request $request, AtlWorkspace $workspace)
     {
-        $request->validate(['page' => 'sometimes|integer|min:1', 'perPage' => 'sometimes|integer|in:5,10,20,50,100']);
-        return response()->json(['data' => $workspace->dashboard($request->user(), $request->integer('page', 1), $request->integer('perPage', 5))])
+        $request->validate(['page' => 'sometimes|integer|min:1', 'perPage' => 'sometimes|integer|in:5,10,20,50,100',
+            'cycle' => DashboardAuditFilter::RULE]);
+        return response()->json(['data' => $workspace->dashboard($request->user(), $request->integer('page', 1), $request->integer('perPage', 5), $request->query('cycle', 'all'))])
             ->header('Cache-Control', 'no-store');
     }
 

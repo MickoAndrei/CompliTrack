@@ -1,6 +1,9 @@
 @extends('layouts.app')
 @section('title', 'Auditor Dashboard')
 @section('heading', 'Auditor Dashboard')
+@section('dashboard-audit-filter')
+<x-dashboard-audit-filter />
+@endsection
 @section('content')
 <section class="auditor-dashboard ad-v2" x-data="auditorOverview()" x-init="load()" :aria-busy="loading">
     <div x-page-notice x-cloak x-show="error" class="auditor-load-error" role="alert"><span x-text="error"></span><button @click="load()">Retry</button></div>

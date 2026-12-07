@@ -5,8 +5,7 @@ async function updateResults(url, focusValue) {
     const card = document.querySelector('#auditee-results-card');
     if (!card || card.getAttribute('aria-busy') === 'true') return;
     card.querySelector('[data-results-error]').hidden = true;
-    // Reserve the current card/table space while the next results are fetched.
-    // Shorter results must not collapse the page or move the surrounding cards.
+    // Reserve the current card and table space while the next results are fetched.
     card.style.minHeight = `${card.getBoundingClientRect().height}px`;
     const tableWrapper = card.querySelector('.results-table-wrapper');
     tableWrapper.style.height = `${tableWrapper.getBoundingClientRect().height}px`;
@@ -25,6 +24,7 @@ async function updateResults(url, focusValue) {
         const updated = page.querySelector('#auditee-results-card');
         if (!updated) throw new Error('Results card missing');
         card.replaceChildren(...updated.childNodes);
+        window.renderIcons?.();
         if (focusValue !== undefined) {
             [...card.querySelectorAll('.results-filter-pill')]
                 .find(button => button.value === focusValue)?.focus({ preventScroll: true });
@@ -34,6 +34,7 @@ async function updateResults(url, focusValue) {
         card.querySelector('[data-results-error]').hidden = false;
     } finally {
         card.setAttribute('aria-busy', 'false');
+        card.style.minHeight = '';
         card.querySelector('[data-results-loading]').hidden = true;
         card.querySelector('[data-results-rows]').hidden = false;
         card.querySelector('.results-table-wrapper').style.height = '';
@@ -51,12 +52,6 @@ document.addEventListener('submit', event => {
     const url = new URL(form.action, window.location.href);
     url.search = new URLSearchParams(data).toString();
     updateResults(url.href, event.submitter?.classList.contains('results-filter-pill') ? event.submitter.value : undefined);
-});
-
-// Let the layout adapt naturally when the viewport changes.
-window.addEventListener('resize', () => {
-    const card = document.querySelector('#auditee-results-card');
-    if (card?.getAttribute('aria-busy') === 'false') card.style.minHeight = '';
 });
 
 document.addEventListener('click', event => {

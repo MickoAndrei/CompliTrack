@@ -183,7 +183,7 @@ class CorrectiveActionsMongoTest extends TestCase
         ]]);
         $before = [$legacy->fresh()->toArray(), $formal->fresh()->toArray()];
         $page = $this->actingAs($admin)->get('/admin/compliance-records?monitor=1')->assertOk()
-            ->assertSee('Corrective Action Register')->assertSee('Legacy check')->assertSee('Responsible Auditee')
+            ->assertSee('Corrective Action Monitoring')->assertSee('Legacy check')->assertSee('Responsible Auditee')
             ->assertSee('Inspection evidence missing')->assertSee('Target Closed-Out Date');
         $register = app(\App\Services\CarRegister::class);
         $request = \Illuminate\Http\Request::create('/admin/compliance-records', 'GET', ['monitor' => 1]);

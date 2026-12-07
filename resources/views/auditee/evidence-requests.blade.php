@@ -1,7 +1,8 @@
 @extends('layouts.app')
-@section('title', 'My Audits & Evidence Requests')
-@section('heading', 'My Audits & Evidence Requests')
+@section('title', 'Evidence Request')
+@section('heading', 'Evidence Request')
 @section('subtitle', 'Review requests, share permitted evidence, and track your responses.')
+@section('body-class', 'auditee-evidence-page')
 @push('styles')
 <link rel="stylesheet" href="{{ asset('css/auditee-evidence.css') }}?v={{ filemtime(public_path('css/auditee-evidence.css')) }}">
 @endpush
@@ -19,20 +20,21 @@
         <article class="evidence-summary-card" title="{{ $hint }}"><div><p>{{ $label }}</p><strong>{{ $summary[$key] }}</strong><span class="sr-only">{{ $hint }}</span></div><span class="evidence-summary-icon"><i data-lucide="{{ $icon }}" aria-hidden="true"></i></span></article>
         @endforeach
     </div>
-    <section class="evidence-workspace" aria-labelledby="evidence-requests-heading">
-        <div class="evidence-section-heading"><div><h2 id="evidence-requests-heading">Your evidence requests</h2><p>Requests addressed to you in your department.</p></div><span class="evidence-count" data-evidence-count>{{ $requests->total() }} {{ $requests->total() === 1 ? 'request' : 'requests' }}</span></div>
-        <form method="GET" action="/auditee/evidence-requests" class="evidence-toolbar" role="search" @change="if ($event.target.matches('select')) $el.requestSubmit()">
-            <label class="evidence-search"><span class="sr-only">Search evidence requests</span><i data-lucide="search" aria-hidden="true"></i><input type="search" name="search" maxlength="120" value="{{ request('search') }}" placeholder="Search requests, audits, or auditors" @input.debounce.400ms="if (!$event.isComposing) $el.form.requestSubmit()"></label>
-            <label><span class="sr-only">Request status</span><select name="requestStatus" aria-label="Request status"><option value="">All request statuses</option>@foreach(['requested' => 'Awaiting Response', 'needs_information' => 'More Information Requested', 'response_submitted' => 'Response Submitted — Awaiting Auditor Review', 'under_review' => 'Pending response review in submitted audits', 'reviewed' => 'Response Reviewed'] as $value => $label)<option value="{{ $value }}" @selected(request('requestStatus') === $value)>{{ $label }}</option>@endforeach</select></label>
-            <label><span class="sr-only">Audit status</span><select name="auditStatus" aria-label="Audit status"><option value="">All audit statuses</option>@foreach(['draft','ready','returned','submitted','accepted'] as $status)<option value="{{ $status }}" @selected(request('auditStatus') === $status)>{{ \App\Support\AuditStatus::label($status) }}</option>@endforeach</select></label>
-            <button type="button" class="auditor-gold-button" @click="$el.form.querySelectorAll('input[type=search], select').forEach(control => control.value = ''); $el.form.requestSubmit()">Clear Filter</button>
-        </form>
-        <div class="evidence-view-controls">
-            <div class="evidence-view-toggle" role="group" aria-label="Evidence request layout">
-                <button type="button" @click="evidenceLayout = 'grid'" :aria-pressed="evidenceLayout === 'grid'" aria-label="Grid view" title="Grid view" aria-controls="evidence-request-results"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg></button>
-                <button type="button" @click="evidenceLayout = 'list'" :aria-pressed="evidenceLayout === 'list'" aria-label="List view" title="List view" aria-controls="evidence-request-results"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1"/></svg></button>
+    <section class="evidence-workspace" aria-label="Evidence requests">
+        <form method="GET" action="/auditee/evidence-requests" class="evidence-toolbar ct-filter-toolbar" role="search" @change="if ($event.target.matches('select')) $el.requestSubmit()">
+            <label class="evidence-search ct-filter-search"><span class="sr-only">Search evidence requests</span><i data-lucide="search" aria-hidden="true"></i><input type="search" name="search" maxlength="120" value="{{ request('search') }}" placeholder="Search evidence requests…" @input.debounce.400ms="if (!$event.isComposing) $el.form.requestSubmit()"></label>
+            <x-filter-popover>
+                <label>Request status<select name="requestStatus"><option value="">All request statuses</option>@foreach(['requested' => 'Awaiting Response', 'needs_information' => 'More Information Requested', 'response_submitted' => 'Response Submitted — Awaiting Auditor Review', 'under_review' => 'Pending response review in submitted audits', 'reviewed' => 'Response Reviewed'] as $value => $label)<option value="{{ $value }}" @selected(request('requestStatus') === $value)>{{ $label }}</option>@endforeach</select></label>
+                <label>Audit status<select name="auditStatus"><option value="">All audit statuses</option>@foreach(['draft','ready','returned','submitted','accepted'] as $status)<option value="{{ $status }}" @selected(request('auditStatus') === $status)>{{ \App\Support\AuditStatus::label($status) }}</option>@endforeach</select></label>
+            </x-filter-popover>
+            <div class="evidence-view-controls">
+                <span class="evidence-count" data-evidence-count>{{ $requests->total() }} {{ $requests->total() === 1 ? 'request' : 'requests' }}</span>
+                <div class="evidence-view-toggle" role="group" aria-label="Evidence request layout">
+                    <button type="button" @click="evidenceLayout = 'grid'" :aria-pressed="evidenceLayout === 'grid'" aria-label="Grid view" title="Grid view" aria-controls="evidence-request-results"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg></button>
+                    <button type="button" @click="evidenceLayout = 'list'" :aria-pressed="evidenceLayout === 'list'" aria-label="List view" title="List view" aria-controls="evidence-request-results"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1"/></svg></button>
+                </div>
             </div>
-        </div>
+        </form>
         <div id="evidence-request-results" data-evidence-list x-cloak>
             <div class="evidence-request-grid">
                 @forelse($requests as $record)

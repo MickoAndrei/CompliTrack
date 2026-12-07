@@ -44,6 +44,8 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
         await send('Page.enable');
         await send('Page.navigate', { url: pathToFileURL(path.join(fixtures, 'populated.html')).href });
         await waitFor(`!!window.Alpine && !!document.querySelector('[data-evidence-page]')?.dataset.evidenceLayout`);
+        await evaluate('document.querySelector(".evidence-toolbar summary").click()');
+        await waitFor('document.querySelector(".evidence-toolbar details[open]")?.querySelectorAll("select").length === 2');
         await evaluate(`window.filterSubmissions=[];document.querySelector('.evidence-toolbar').addEventListener('submit',event=>{event.preventDefault();window.filterSubmissions.push(Object.fromEntries(new FormData(event.target)));});
             const select=document.querySelector('[name=requestStatus]');select.value='reviewed';select.dispatchEvent(new Event('change',{bubbles:true}));`);
         await waitFor('window.filterSubmissions.length===1');
@@ -54,10 +56,10 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
         await evaluate(`const input=document.querySelector('.evidence-search input');for(const value of ['a','au','audit']){input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));}`);
         await waitFor('window.filterSubmissions.length===3');
         assert.equal(await evaluate('window.filterSubmissions[2].search'),'audit','Typing submits the completed search after debounce');
-        await evaluate(`document.querySelector('.evidence-toolbar button').click()`);
+        await evaluate(`{const select=document.querySelector('[name=requestStatus]');select.value='';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
         await waitFor('window.filterSubmissions.length===4');
-        assert.deepEqual(await evaluate('window.filterSubmissions[3]'),{search:'',requestStatus:'',auditStatus:''},'Clear Filter clears and submits all filters');
-        console.log('PASS automatic search/status filtering and Clear Filter');
+        assert.deepEqual(await evaluate('window.filterSubmissions[3]'),{search:'audit',requestStatus:'',auditStatus:'ready'},'All request statuses clears only that filter');
+        console.log('PASS automatic search and status filtering through the shared popover');
         const detail = fs.readFileSync(path.join(fixtures, 'detail.html'), 'utf8');
         const locked = fs.readFileSync(path.join(fixtures, 'locked.html'), 'utf8');
         const populated = fs.readFileSync(path.join(fixtures, 'populated.html'), 'utf8');
@@ -72,12 +74,16 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
             assert.equal(await evaluate(`parseFloat(getComputedStyle(document.querySelector('.evidence-search input')).paddingLeft)>=38`), true, 'Search text clears its icon');
             assert.equal(await evaluate(`(()=>{
                 const toolbar=document.querySelector('.evidence-toolbar');
-                const controls=[...toolbar.querySelectorAll('input,select,button')].map(el=>el.getBoundingClientRect());
+                const controls=[...toolbar.querySelectorAll('.evidence-search input, summary, .evidence-view-toggle')].map(el=>el.getBoundingClientRect());
                 const icon=toolbar.querySelector('.evidence-search svg').getBoundingClientRect();
-                return controls.every(rect=>Math.abs(rect.height-44)<1)
+                return controls[0].width<=280 && Math.abs(controls[0].height-44)<1
                     && Math.abs(icon.top+icon.height/2-controls[0].top-controls[0].height/2)<1
-                    && (innerWidth<1200 || controls.every(rect=>Math.abs(rect.top-controls[0].top)<1));
+                    && (innerWidth<1000 || controls.every(rect=>Math.abs(rect.top+rect.height/2-controls[0].top-controls[0].height/2)<1));
             })()`), true, `Toolbar controls and search icon align at ${width}px`);
+            await evaluate('document.querySelector(".evidence-toolbar summary").click()');
+            await waitFor('document.querySelector(".evidence-toolbar .ct-filter-popover-panel").style.width');
+            assert.equal(await evaluate(`(()=>{const panel=document.querySelector('.evidence-toolbar .ct-filter-popover-panel');const bounds=panel.getBoundingClientRect();return bounds.left>=0&&bounds.right<=innerWidth&&[...panel.querySelectorAll('select')].every(select=>select.checkVisibility());})()`),true,`Status filters fit at ${width}px`);
+            await evaluate('document.querySelector(".evidence-toolbar summary").click()');
             await evaluate(`document.querySelector('[aria-label="List view"]').click()`);
             await waitFor(`document.querySelector('[data-evidence-page]').dataset.evidenceLayout==='list'`);
             assert.equal(await evaluate(`(()=>{

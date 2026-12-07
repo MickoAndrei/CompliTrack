@@ -13,12 +13,17 @@ document.addEventListener('alpine:init', () => {
             if (this.requesting) return;
             this.requesting = true; this.loading = true; this.error = '';
             try {
-                const response = await window.axios.get('/api/v1/admin/workspace', { params: { page, perPage: this.perPage } });
+                const cycle = new URLSearchParams(window.location?.search).get('cycle') || 'latest';
+                const response = await window.axios.get('/api/v1/admin/workspace', { params: { page, perPage: this.perPage, cycle } });
                 this.data = response.data.data;
                 this.page = this.data.assignmentPage || page;
+                if (this.data.auditFilter) this.$dispatch('dashboard-audit-filter', this.data.auditFilter);
                 this.attentionPage = Math.min(this.attentionPage, this.attentionPages);
                 this.$nextTick(() => window.renderIcons?.());
-            } catch (error) { this.error = error.response?.data?.message || 'Unable to load your ATL workspace. Reload the page to retry.'; }
+            } catch (error) {
+                if (!this.data) this.$dispatch('dashboard-audit-filter', null);
+                this.error = error.response?.data?.message || 'Unable to load your ATL workspace. Reload the page to retry.';
+            }
             finally { this.loading = false; this.requesting = false; }
         },
     }));

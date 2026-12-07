@@ -3,8 +3,8 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
-use App\Models\{Audit, ComplianceCheck, User};
-use App\Services\{AuditChecklist, AuditDeliberationService, AuditLogService, AuditResultWorkflow, RoleScopeService};
+use App\Models\{Audit, ComplianceCheck, Department, User};
+use App\Services\{AuditChecklist, AuditDeliberationService, AuditLogService, AuditResultWorkflow, DashboardAuditFilter, RoleScopeService};
 use App\Support\MongoId;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -46,7 +46,11 @@ class AuditController extends Controller
     public function metrics(Request $request)
     {
         abort_unless((int) $request->user()->roleId === 2, 403);
+        $request->validate(['cycle' => DashboardAuditFilter::RULE]);
         $checks = $this->scopes->checks($request->user())->whereIn('departmentId', $this->scopes->assignedDepartmentIds($request->user()))->get();
+        $audits = $this->query($request)->orderBy('updatedAt', 'desc')->get();
+        ['audits' => $audits, 'checks' => $checks, 'filter' => $filter] = app(DashboardAuditFilter::class)
+            ->apply($audits, $checks, $request->query('cycle', 'all'));
         $openStatuses = ['open', 'in_progress', 'awaiting_verification', 'returned_for_revision',
             'closure_recommended', 'atl_endorsed', 'pending_official_closure'];
         $officiallyClosedStatuses = ['officially_closed', 'closed'];
@@ -58,7 +62,6 @@ class AuditController extends Controller
             'nonCompliantChecks' => $checks->where('result', 'non_compliant')->count(),
             'closedThisMonth' => $checks->filter(fn ($check) => in_array($check->correctiveStatus, $officiallyClosedStatuses, true)
                 && $check->closedAt?->gte(now()->startOfMonth()))->count()];
-        $audits = $this->query($request)->orderBy('updatedAt', 'desc')->get();
         $stats['observations'] = 0;
         // Dashboard-only counters: keep existing API metrics compatible with other clients.
         $stats['checklistResults'] = ['N' => 0, 'C' => 0, 'O' => 0];
@@ -112,7 +115,7 @@ class AuditController extends Controller
         });
         $changes = $changes->map(fn ($change) => $change + ['url' => '/auditor/checks/'.$change['id']])
             ->concat($auditActivity)->filter(fn ($change) => $change['at'])->sortByDesc('at')->take(4)->values();
-        return response()->json(['data' => $stats, 'changes' => $changes,
+        return response()->json(['data' => $stats, 'changes' => $changes, 'auditFilter' => $filter,
             'assignments' => $audits->take(3)->map(fn ($audit) => [
                 'id' => (string) $audit->getKey(), 'code' => $audit->auditCode, 'title' => $audit->title,
                 'status' => $audit->status, 'department' => $audit->departmentName,
@@ -186,7 +189,9 @@ class AuditController extends Controller
             ->map(fn ($document) => ['revisionId' => $identity->revisionId($document),
                 'title' => $document->title ?: $document->originalName ?: 'Untitled permitted record',
                 'reference' => $document->documentReference, 'revisionNumber' => $document->versionNumber])->values();
-        return response()->view('auditor.audit-workspace', compact('audit', 'auditees', 'progress', 'readiness', 'preparation', 'people', 'attachments', 'evidenceDocuments'))->header('Cache-Control', 'no-store');
+        $auditedUnitName = $audit->departmentName ?: Department::find($audit->departmentId)?->departmentName;
+
+        return response()->view('auditor.audit-workspace', compact('audit', 'auditees', 'auditedUnitName', 'progress', 'readiness', 'preparation', 'people', 'attachments', 'evidenceDocuments'))->header('Cache-Control', 'no-store');
     }
 
     public function update(Request $request, string $id)

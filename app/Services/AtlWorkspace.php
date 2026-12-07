@@ -32,11 +32,13 @@ class AtlWorkspace
             ]));
     }
 
-    public function dashboard(User $actor, int $page = 1, int $perPage = 5): array
+    public function dashboard(User $actor, int $page = 1, int $perPage = 5, string $cycle = 'all'): array
     {
         $this->authorize($actor);
-        $query = $this->audits($actor);
-        $audits = (clone $query)->get(['auditCode', 'title', 'departmentId', 'departmentName', 'auditorId', 'schedule', 'status', 'items', 'updatedAt']);
+        $audits = $this->audits($actor)->get(['auditCode', 'title', 'departmentId', 'departmentName', 'auditorId',
+            'cycle', 'iqaNumber', 'scheduleStart', 'schedule', 'status', 'items', 'updatedAt']);
+        $cars = $this->cars($actor)->get(['checkCode', 'departmentId', 'correctiveStatus', 'dueDate', 'sourceAuditId']);
+        ['audits' => $audits, 'checks' => $cars, 'filter' => $filter] = app(DashboardAuditFilter::class)->apply($audits, $cars, $cycle);
         $departments = $this->scopes->departments($actor)->where('unitType', 'academic_department')
             ->orderBy('departmentName')->get();
         $names = $this->scopes->departments($actor)->get(['departmentName'])->mapWithKeys(fn ($d) => [(string) $d->getKey() => $d->departmentName]);
@@ -48,7 +50,6 @@ class AtlWorkspace
             'auditor' => $people[(string) $audit->auditorId] ?? 'Account unavailable', 'status' => $audit->status,
             'schedule' => $audit->schedule, 'progress' => AuditChecklist::progress($audit->items ?? []),
         ])->values();
-        $cars = $this->cars($actor)->get(['checkCode', 'departmentId', 'correctiveStatus', 'dueDate']);
         $openCars = $cars->whereIn('correctiveStatus', ['open', 'in_progress', 'awaiting_verification',
             'returned_for_revision', 'closure_recommended', 'atl_endorsed', 'pending_official_closure']);
         $overdue = $openCars->filter(fn ($car) => $this->isOverdue($car));
@@ -80,7 +81,7 @@ class AtlWorkspace
             'attention' => $attention, 'assignments' => $assignments->slice(($page - 1) * $perPage, $perPage)->values(),
             'assignmentPages' => $pages, 'assignmentPage' => $page, 'assignmentTotal' => $assignments->count(),
             'assignmentPerPage' => $perPage, 'departmentCompliance' => $comparison,
-            'generatedAt' => now()->toIso8601String()];
+            'auditFilter' => $filter, 'generatedAt' => now()->toIso8601String()];
     }
 
     public function isOverdue(ComplianceCheck $car): bool

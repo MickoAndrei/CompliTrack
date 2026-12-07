@@ -2,6 +2,7 @@
 @section('title', 'My Audit Results')
 @section('heading', 'My Audit Results')
 @section('subtitle', 'Review audit decisions, findings, and corrective actions')
+@section('body-class', 'auditee-results-page')
 @section('content')
 <div class="workflow-page auditee-results">
     @include('auditor.audit-feedback')
@@ -31,12 +32,12 @@
         <form method="GET" action="/auditee/my-findings" class="results-filters ct-filter-toolbar">
             <label class="results-search ct-filter-search"><span class="sr-only">Search audit items</span><input type="search" name="search" maxlength="120" placeholder="Search audit items…" value="{{ request('search') }}"></label>
             <button type="submit" name="result" value="{{ request('result', '') }}" class="sr-only" tabindex="-1">Search results</button>
-            <x-filter-popover>
-            <div class="results-filter-pills" aria-label="Filter results">
+            <x-filter-popover label="Filter results" :max-width="216">
+            <ul class="results-filter-list" aria-label="Filter results">
                 @foreach(['' => 'All', 'non_compliant' => 'Nonconformity', 'compliant' => 'Compliant'] as $value => $label)
-                <button type="submit" name="result" value="{{ $value }}" @class(['results-filter-pill', 'is-active' => request('result', '') === $value]) aria-pressed="{{ request('result', '') === $value ? 'true' : 'false' }}">{{ $label }}</button>
+                <li><button type="submit" name="result" value="{{ $value }}" @class(['results-filter-pill', 'is-active' => request('result', '') === $value]) aria-pressed="{{ request('result', '') === $value ? 'true' : 'false' }}">{{ $label }}</button></li>
                 @endforeach
-            </div>
+            </ul>
             </x-filter-popover>
         </form>
         <div x-page-notice data-results-error hidden role="alert">Results could not be updated. <button type="button" data-results-retry class="workflow-secondary">Retry</button></div>
@@ -49,7 +50,13 @@
                 <td data-label="Audit Result"><x-status-badge class="results-status-badge" :status="$check->result" :label="$check->result === 'compliant' ? 'C' : 'N'" :title="$check->result === 'compliant' ? 'Compliant' : 'Non-Conformance'"/></td>
                 <td data-label="Corrective Action Status"><x-status-badge class="results-status-badge results-car-badge" :data-status="$hasCar ? $check->correctiveStatus : 'none'" :status="$hasCar ? $check->correctiveStatus : 'none'" :label="$hasCar ? ucfirst(str_replace('_', ' ', $check->correctiveStatus)) : 'None'"/></td></tr>
             @empty
-            <tr><td colspan="3" class="results-empty">{{ $summary['total'] ? 'No legacy results match these filters.' : 'No legacy compliance results yet. Your results will appear after an auditor completes a check.' }}</td></tr>
+            <tr><td colspan="3" class="results-empty">
+                <div class="results-empty-state">
+                    <span class="results-empty-icon"><i data-lucide="{{ $summary['total'] ? 'search-x' : 'inbox' }}" aria-hidden="true"></i></span>
+                    <strong>{{ $summary['total'] ? 'No legacy results match these filters.' : 'No legacy compliance results yet.' }}</strong>
+                    <span>{{ $summary['total'] ? 'Try another search or filter.' : 'Your results will appear after an auditor completes a check.' }}</span>
+                </div>
+            </td></tr>
             @endforelse
             </tbody>
             <tbody data-results-loading hidden aria-hidden="true">
@@ -58,7 +65,7 @@
                 @endfor
             </tbody></table>
         </div>
-        <div class="results-pagination"><x-server-pagination :paginator="$checks" /></div>
+        <div class="results-pagination" @if($checks->total() === 0) hidden @endif><x-server-pagination :paginator="$checks" /></div>
     </section>
     @endunless
     @include('auditee.result-modal')

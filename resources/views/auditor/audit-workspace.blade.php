@@ -30,10 +30,17 @@
     <div class="aw-shell">
         <header class="aw-header">
             <div class="aw-heading">
-                <div><p class="aw-eyebrow">My Assigned Audits / Audit Workspace</p><h2>{{ $audit->title }}</h2><p class="aw-muted">{{ $audit->auditCode }} · {{ $audit->departmentName }}</p></div>
+                <div><p class="aw-eyebrow">My Assigned Audits / Audit Workspace</p><h2>{{ $audit->title }}</h2><p class="aw-muted">{{ $audit->auditCode }}</p></div>
                 <span class="aw-badge aw-status">{{ \App\Support\AuditStatus::label($audit->status) }}</span>
             </div>
-            <div class="aw-meta"><span>Auditor <strong>{{ $name($audit->auditorId) }}</strong></span><span>Cycle <strong>{{ $audit->cycle ?: 'Not recorded' }}</strong></span><span>Scheduled <strong>{{ $audit->schedule ? \Carbon\Carbon::parse($audit->schedule)->format('M j, Y') : 'Not scheduled' }}</strong></span><span>Reviewer <strong>{{ $name($audit->reviewerId) }}</strong></span><span>Preparation <strong>{{ ucfirst($audit->preparationStatus ?: 'assigned') }}</strong></span></div>
+            <div class="aw-meta">
+                <span>Auditor <strong>{{ $name($audit->auditorId) }}</strong></span>
+                <span>Cycle <strong>{{ $audit->cycle ?: 'Not recorded' }}</strong></span>
+                <span>Scheduled <strong>{{ $audit->schedule ? \Carbon\Carbon::parse($audit->schedule)->format('M j, Y') : 'Not scheduled' }}</strong></span>
+                <span>Reviewer <strong>{{ $name($audit->reviewerId) }}</strong></span>
+                <span>Preparation <strong>{{ ucfirst($audit->preparationStatus ?: 'assigned') }}</strong></span>
+                <span>Auditee <strong>{{ $auditedUnitName ?: 'Unit not recorded' }}</strong></span>
+            </div>
             <div class="aw-stats"><div class="aw-stat"><span>Check items</span><strong>{{ $progress['total'] }}</strong></div><div class="aw-stat"><span>Evaluated</span><strong>{{ $progress['evaluated'] }} / {{ $progress['total'] }}</strong></div><div class="aw-stat"><span>Checklist completion</span><strong>{{ $progress['percent'] }}%</strong></div></div>
             <progress class="aw-progress" value="{{ $progress['evaluated'] }}" max="{{ max(1, $progress['total']) }}" aria-label="Checklist evaluation completion"></progress>
             <div class="aw-counts"><span class="aw-count-C">{{ $progress['C'] }} Compliant</span><span class="aw-count-N">{{ $progress['N'] }} Non-Conformance</span><span class="aw-count-O">{{ $progress['O'] }} Observation</span><span class="aw-count-pending">{{ $progress['pending'] }} Pending</span><span class="aw-unsaved" x-show="dirty.size" x-cloak role="status">Unsaved changes — kept while switching sections</span></div>

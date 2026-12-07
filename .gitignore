@@ -43,4 +43,7 @@ settings.local.json
 /complitrack_web_temp/
 /dataset_files/mock_academic_directory_400.xlsx
 /old_complitrack/
+/CompliTrack/
+/CompliTrack-important-files/CompliTrack/
+/*.zip
 

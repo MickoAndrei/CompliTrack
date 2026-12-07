@@ -33,10 +33,18 @@ document.addEventListener('alpine:init', () => {
             if(this.requesting)return;
             this.requesting=true; this.loading=true; this.error='';
             try {
-                const { data } = await window.axios.get('/api/v1/auditor/metrics');
-                this.stats = data.data || {}; this.changes = data.changes || []; this.assignments = data.dashboardAssignments || data.assignments || [];
-                if (!this.stats.assignmentStatuses || !this.stats.checklistResults) throw new Error('Dashboard API update required');
-            } catch { this.error = 'Unable to load your audit overview. Ensure the dashboard update is installed, then retry.'; }
+                const cycle = new URLSearchParams(window.location?.search).get('cycle') || 'latest';
+                const { data } = await window.axios.get('/api/v1/auditor/metrics', { params: { cycle } });
+                const stats = data.data;
+                if (!stats?.assignmentStatuses || !stats?.checklistResults) throw new Error('Dashboard API update required');
+                this.stats = stats;
+                if (data.auditFilter) this.$dispatch('dashboard-audit-filter', data.auditFilter);
+                this.changes = data.changes || [];
+                this.assignments = data.dashboardAssignments || data.assignments || [];
+            } catch {
+                if (!this.stats.assignmentStatuses) this.$dispatch('dashboard-audit-filter', null);
+                this.error = 'Unable to load your audit overview. Ensure the dashboard update is installed, then retry.';
+            }
             finally { this.loading = false; this.requesting=false; this.$nextTick(() => window.renderIcons?.()); }
         },
     }));

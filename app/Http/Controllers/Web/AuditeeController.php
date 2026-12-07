@@ -4,9 +4,10 @@ namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
 use App\Models\{ArchiveDocument, Audit, ComplianceCheck, User};
-use App\Services\{AuditChecklist, AuditeeEvidenceService, QmsArchiveAccess, QmsDocumentIdentity, RoleScopeService, NotificationDispatchService};
+use App\Services\{AuditChecklist, AuditeeEvidenceService, DashboardAuditFilter, NotificationDispatchService, OrganizationScope, QmsArchiveAccess, QmsDocumentIdentity, RoleScopeService};
 use App\Support\MongoId;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -17,16 +18,34 @@ class AuditeeController extends Controller
     public function dashboard(Request $request)
     {
         abort_unless($request->user()->isActive, 403);
+        $request->validate(['cycle' => DashboardAuditFilter::RULE]);
         $checks = $this->scopes->checks($request->user())->orderBy('createdAt', 'desc')->get();
-        $requests = Audit::where('departmentId', MongoId::parse((string) $request->user()->departmentId))
-            ->where('evidenceRequests.auditeeId', (string) $request->user()->getKey())
-            ->whereNotIn('status', ['cancelled', 'revoked'])->get()
-            ->flatMap(fn ($audit) => collect($audit->evidenceRequests ?? [])->filter(fn ($entry) => $entry['auditeeId'] === (string) $request->user()->getKey())
+        $audits = $this->evidence->addressedAudits($request->user())->get();
+        $unitIds = app(OrganizationScope::class)->values([$request->user()->departmentId]);
+        $publishedUnitCycles = Audit::whereIn('departmentId', $unitIds)
+            ->whereNotNull('publicationAssignmentKey')->whereNotIn('status', ['cancelled', 'revoked'])
+            ->get(['departmentId', 'cycle', 'iqaNumber', 'scheduleStart', 'schedule']);
+        $publishedPlans = ArchiveDocument::where('auditPlan.status', 'published')->where('assignmentAuthorization.status', 'published')
+            ->whereNull('deletedAt')->whereIn('assignmentAuthorization.unitIds', $unitIds)
+            ->get(['assignmentAuthorization.cycle', 'assignmentAuthorization.iqaNumber', 'assignmentAuthorization.scheduleStart']);
+        ['audits' => $audits, 'checks' => $checks, 'filter' => $auditFilter] = app(DashboardAuditFilter::class)
+            ->apply($audits, $checks, $request->query('cycle', 'latest'), $publishedUnitCycles, $publishedPlans);
+        $requests = $audits->flatMap(fn ($audit) => collect($audit->evidenceRequests ?? [])->filter(fn ($entry) => $entry['auditeeId'] === (string) $request->user()->getKey())
                 ->map(fn ($entry) => ['auditCode' => $audit->auditCode, 'auditTitle' => $audit->title, 'auditStatus' => $audit->status] + $entry));
-        $notifications = $this->scopes->notifications($request->user())->orderBy('createdAt', 'desc')->limit(4)->get();
-        $published = $this->published($request->user());
+        $notifications = $this->scopes->notifications($request->user());
+        if ($auditFilter['selected'] !== 'all') {
+            $requestIds = $requests->pluck('id')->filter()->unique();
+            $checkIds = app(OrganizationScope::class)->values($checks->modelKeys());
+            $notifications->where(function ($query) use ($requestIds, $checkIds) {
+                $query->whereIn('relatedCheckId', $checkIds)
+                    ->orWhereIn('destination', $requestIds->map(fn ($id) => '/auditee/evidence-requests#request-'.$id)->all())
+                    ->orWhereIn('dedupeKey', $requestIds->map(fn ($id) => 'published:'.$id)->all());
+            });
+        }
+        $notifications = $notifications->orderBy('createdAt', 'desc')->limit(4)->get();
+        $published = $this->published($request->user(), $audits->where('status', 'accepted'));
         $oversight = app(\App\Services\QmsOversightService::class)->summary($request->user());
-        return view('auditee.dashboard', compact('checks', 'requests', 'notifications', 'published', 'oversight'));
+        return view('auditee.dashboard', compact('checks', 'requests', 'notifications', 'published', 'oversight', 'auditFilter'));
     }
 
     public function requests(Request $request)
@@ -238,11 +257,10 @@ class AuditeeController extends Controller
         return back()->with('status', 'Accepted result shared with the addressed auditee.');
     }
 
-    private function published(User $actor)
+    private function published(User $actor, ?Collection $audits = null)
     {
-        return Audit::where('departmentId', MongoId::parse((string) $actor->departmentId))->where('status', 'accepted')
-            ->where('evidenceRequests.auditeeId', (string) $actor->getKey())->get()
-            ->flatMap(fn ($audit) => collect($audit->evidenceRequests ?? [])->filter(fn ($entry) => $entry['auditeeId'] === (string) $actor->getKey() && !empty($entry['published']))
+        $audits ??= $this->evidence->addressedAudits($actor)->where('status', 'accepted')->get();
+        return $audits->flatMap(fn ($audit) => collect($audit->evidenceRequests ?? [])->filter(fn ($entry) => $entry['auditeeId'] === (string) $actor->getKey() && !empty($entry['published']))
                 ->map(fn ($entry) => ['auditCode' => $audit->auditCode, 'department' => $audit->departmentName, 'requestId' => $entry['id']] + $entry['published']))->sortByDesc('at');
     }
 

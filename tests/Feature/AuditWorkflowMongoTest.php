@@ -156,12 +156,18 @@ class AuditWorkflowMongoTest extends TestCase
     {
         [$admin, $auditor, $audit] = $this->fixture();
         $this->actingAs($auditor);
+        $audit->update(['departmentName' => 'Recorded Audit Office']);
+        $this->get('/audits/'.$audit->getKey())->assertOk()
+            ->assertSee('<span>Auditee <strong>Recorded Audit Office</strong></span>', false);
+        $audit->update(['departmentName' => null]);
         $this->saveAction($audit, 'add', ['question' => "Does the team's process follow standards?", 'reference' => 'ISO 9001:2015 9.2'])->assertSessionHasNoErrors();
         $this->saveAction($audit, 'add', ['question' => 'Are controlled records verified?', 'reference' => 'ISO 9001:2015 7.5'])->assertSessionHasNoErrors();
         $person = User::create(['fullName' => 'Workspace Auditee', 'roleId' => 3, 'isActive' => true, 'departmentId' => new ObjectId((string) $audit->departmentId)]);
+        User::create(['fullName' => 'Additional Auditee', 'roleId' => 3, 'isActive' => true, 'departmentId' => new ObjectId((string) $audit->departmentId)]);
         $this->saveAction($audit, 'interview', ['auditeeId' => (string) $person->getKey(), 'process' => 'Records control', 'topics' => 'Verification process', 'responses' => 'Originals are verified', 'notes' => 'Internal factual interview note'])->assertRedirect()->assertSessionHasNoErrors();
         $this->post('/audits/'.$audit->getKey().'/requests', ['version' => $audit->fresh()->version, 'itemId' => $audit->fresh()->items[1]['id'], 'auditeeId' => (string) $person->getKey(), 'description' => 'Please make the original available', 'referenceStandard' => 'ISO9001-9.2'])->assertRedirect()->assertSessionHasNoErrors();
         $draft = $this->get('/audits/'.$audit->getKey())->assertOk()->assertHeader('Cache-Control', 'no-store, private')
+            ->assertSee('<span>Auditee <strong>Information Technology</strong></span>', false)
             ->assertSee('Audit Checklist')->assertSee('Auditee Interviews')->assertSee('Review &amp; Submit', false)
             ->assertSee('workspace-question-dialog')->assertSee('Mark checklist ready')->assertSee('name="result"', false)
             ->assertSee('Preparation readiness is advisory')

@@ -2,7 +2,8 @@
 @php($roleNames = ['Super Admin', 'Admin', 'Auditor', 'Auditee'])
 @php($userAvatarUrl = auth()->user()->avatarUrl())
 @php($userInitials = collect(explode(' ', auth()->user()->fullName ?? 'U'))->filter()->take(2)->map(fn ($part) => mb_substr($part, 0, 1))->implode(''))
-<header class="top-header-bar app-header">
+@php($hasAuditFilter = $roleId !== 0 && $__env->hasSection('dashboard-audit-filter'))
+<header @class(['top-header-bar app-header', 'app-header--audit-filter' => $hasAuditFilter])>
     <div class="header-left">
         <button type="button" class="menu-toggle" x-ref="sidebarMenu" aria-label="Open navigation" title="Open navigation" aria-controls="app-sidebar" :aria-expanded="sidebarOpen.toString()" @click="setSidebarExpanded(true)">
             <i data-lucide="menu" class="size-5"></i>
@@ -12,6 +13,9 @@
             <p class="header-page-subtitle">@hasSection('subtitle') @yield('subtitle') @elseif ($roleId === 2){{ request()->is('profile', 'auditor/profile') ? 'Account details & security' : 'My assigned audits, checklists, and findings' }}@else USTP · Quality Assurance @endif</p>
         </div>
     </div>
+    @if($hasAuditFilter)
+        @yield('dashboard-audit-filter')
+    @endif
     <div class="header-right">
         @include('partials.appearance-controls', ['appearanceLocation' => 'header'])
         @if (in_array($roleId, [0, 1, 2, 3], true))

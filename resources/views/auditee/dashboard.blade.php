@@ -2,6 +2,9 @@
 @section('title', 'My Dashboard')
 @section('heading', 'My Dashboard')
 @section('subtitle', 'Your audit results, evidence, and follow-ups.')
+@section('dashboard-audit-filter')
+<x-dashboard-audit-filter :filter="$auditFilter ?? null" />
+@endsection
 @section('content')
 @php
     $openCars = $checks->where('result', 'non_compliant')->whereIn('correctiveStatus', ['open', 'in_progress']);
