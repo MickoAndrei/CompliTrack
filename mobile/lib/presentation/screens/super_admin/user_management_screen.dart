@@ -159,8 +159,8 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
                       'User Directory & Access',
@@ -171,12 +171,13 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                         color: AppColors.ustpDark,
                       ),
                     ),
-                    Row(
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
                       children: [
                         _SummaryBadge(label: 'Total: $totalCount', color: AppColors.ustpNavy),
-                        const SizedBox(width: 4),
                         _SummaryBadge(label: 'Active: $activeCount', color: AppColors.success),
-                        const SizedBox(width: 4),
                         _SummaryBadge(label: 'Inactive: $inactiveCount', color: AppColors.warning),
                       ],
                     ),
