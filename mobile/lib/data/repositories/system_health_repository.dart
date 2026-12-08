@@ -2,99 +2,45 @@ import 'package:dio/dio.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/api_response.dart';
 
-class SystemHealthComponent {
-  final String name;
-  final String status;
-  final String detail;
-
-  const SystemHealthComponent({
-    required this.name,
-    required this.status,
-    required this.detail,
-  });
-
-  factory SystemHealthComponent.fromJson(Map<String, dynamic> json) {
-    final rawStatus = json['status'] as String? ?? 'Unknown';
-    const validStates = ['Operational', 'Degraded', 'Unavailable', 'Unknown', 'Not monitored', 'Not configured'];
-    final status = validStates.contains(rawStatus) ? rawStatus : 'Unknown';
-    return SystemHealthComponent(
-      name: json['name'] as String? ?? 'Service',
-      status: status,
-      detail: json['detail'] as String? ?? '',
-    );
-  }
-}
-
 class SystemHealthStatus {
-  final String overall;
-  final List<SystemHealthComponent> components;
-  final Map<String, dynamic> database;
-  final List<dynamic> attention;
+  static const serviceNames = [
+    'Laravel',
+    'Node.js Service',
+    'MongoDB Cluster',
+    'FCM Push Service'
+  ];
+  final Map<String, String> components;
   final DateTime? checkedAt;
-  final int validForSeconds;
   final String? error;
 
   const SystemHealthStatus({
-    required this.overall,
     required this.components,
-    required this.database,
-    this.attention = const [],
     this.checkedAt,
-    this.validForSeconds = 120,
     this.error,
   });
-
-  bool get isStale {
-    if (checkedAt == null) return true;
-    final age = DateTime.now().toUtc().difference(checkedAt!.toUtc()).inSeconds;
-    return age > validForSeconds;
-  }
-
-  String? get allocatedBytesFormatted {
-    final bytes = database['allocatedBytes'];
-    if (bytes is num && bytes >= 0) return _formatBytes(bytes.toDouble());
-    return 'Not available';
-  }
-
-  String? get capacityBytesFormatted {
-    final bytes = database['capacityBytes'];
-    if (bytes is num && bytes >= 0) return _formatBytes(bytes.toDouble());
-    return 'Not monitored';
-  }
-
-  String? get availableBytesFormatted {
-    final bytes = database['availableBytes'];
-    if (bytes is num && bytes >= 0) return _formatBytes(bytes.toDouble());
-    return 'Not monitored';
-  }
-
-  String get lastSuccessfulBackup => (database['lastSuccessfulBackup'] as String?) ?? 'Not recorded';
-  String get lastSuccessfulRestorationTest => (database['lastSuccessfulRestorationTest'] as String?) ?? 'Not recorded';
-
-  static String _formatBytes(double bytes) {
-    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-    var unit = 0;
-    while (bytes >= 1024 && unit < units.length - 1) {
-      bytes /= 1024;
-      unit++;
-    }
-    return '${bytes.toStringAsFixed(unit == 0 ? 0 : 2)} ${units[unit]}';
-  }
 
   factory SystemHealthStatus.fromJson(Map<String, dynamic> json) {
     final rows = json['components'];
     final checkedAt = DateTime.tryParse('${json['checkedAt']}');
-    if (rows is! List) {
-      throw const FormatException('Invalid system health response components.');
+    if (rows is! List || checkedAt == null) {
+      throw const FormatException('Invalid system health response.');
     }
-    return SystemHealthStatus(
-      overall: json['overall'] as String? ?? 'Unknown',
-      components: rows.map((r) => SystemHealthComponent.fromJson(r is Map ? Map<String, dynamic>.from(r) : {})).toList(),
-      database: json['database'] is Map ? Map<String, dynamic>.from(json['database']) : {},
-      attention: json['attention'] is List ? json['attention'] as List : const [],
-      checkedAt: checkedAt,
-      validForSeconds: json['validForSeconds'] is int ? json['validForSeconds'] as int : 120,
-    );
+    final components = {for (final name in serviceNames) name: 'Unknown'};
+    for (final row in rows) {
+      if (row is Map && components.containsKey(row['name'])) {
+        final status = row['status'];
+        if (const [
+          'Operational',
+          'Unavailable',
+          'Configured',
+          'Not Configured',
+          'Unknown'
+        ].contains(status)) {
+          components[row['name'] as String] = status as String;
+        }
+      }
+    }
+    return SystemHealthStatus(components: components, checkedAt: checkedAt);
   }
 }
 
@@ -105,7 +51,7 @@ class SystemHealthRepository {
   Future<SystemHealthStatus> check() async {
     try {
       final response = await _dio.get(
-        '/api/v2/system/dashboard/health',
+        '/api/v1/system/dashboard/health',
         options: Options(
           receiveTimeout: const Duration(seconds: 10),
           sendTimeout: const Duration(seconds: 10),
@@ -114,10 +60,10 @@ class SystemHealthRepository {
       return SystemHealthStatus.fromJson(ApiResponse.object(response.data));
     } catch (_) {
       return SystemHealthStatus(
-        overall: 'Unknown',
-        components: const [],
-        database: const {},
-        error: 'Telemetry unavailable',
+        components: {
+          for (final name in SystemHealthStatus.serviceNames) name: 'Unknown'
+        },
+        error: 'Unable to check system health. Try again.',
       );
     }
   }

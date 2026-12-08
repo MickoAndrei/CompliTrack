@@ -3,36 +3,36 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('reads all service states from the authenticated API v2 dashboard health endpoint',
+  test('reads all service states from the authenticated dashboard endpoint',
       () async {
     final dio = Dio();
     addTearDown(() => dio.close());
     var realtime = 'Operational';
     dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
-      expect(options.path, '/api/v2/system/dashboard/health');
+      expect(options.path, '/api/v1/system/dashboard/health');
       handler.resolve(Response(requestOptions: options, statusCode: 200, data: {
         'data': {
-          'overall': 'Operational',
           'components': [
-            {'name': 'Laravel web application', 'status': 'Operational', 'detail': 'OK'},
-            {'name': 'Node.js realtime service', 'status': realtime, 'detail': 'OK'},
-            {'name': 'MongoDB', 'status': 'Unavailable', 'detail': 'Down'},
+            {'name': 'Laravel', 'status': 'Operational'},
+            {'name': 'Node.js Service', 'status': realtime},
+            {'name': 'MongoDB Cluster', 'status': 'Unavailable'},
+            {'name': 'FCM Push Service', 'status': 'Not Configured'},
           ],
-          'database': {'allocatedBytes': 1024},
-          'attention': [],
-          'checkedAt': '2026-12-05T08:00:00Z',
-          'validForSeconds': 120,
+          'checkedAt': '2026-11-18T08:00:00Z',
         },
       }));
     }));
     final repository = SystemHealthRepository(dio: dio);
     final status = await repository.check();
-    expect(status.overall, 'Operational');
-    expect(status.components.firstWhere((c) => c.name == 'Laravel web application').status, 'Operational');
-    expect(status.components.firstWhere((c) => c.name == 'Node.js realtime service').status, 'Operational');
-    expect(status.components.firstWhere((c) => c.name == 'MongoDB').status, 'Unavailable');
-    expect(status.checkedAt, DateTime.utc(2026, 12, 5, 8));
+    expect(status.components['Laravel'], 'Operational');
+    expect(status.components['Node.js Service'], 'Operational');
+    expect(status.components['MongoDB Cluster'], 'Unavailable');
+    expect(status.components['FCM Push Service'], 'Not Configured');
+    expect(status.checkedAt, DateTime.utc(2026, 11, 18, 8));
     expect(status.error, isNull);
+    realtime = 'Unavailable';
+    expect((await repository.check()).components['Node.js Service'],
+        'Unavailable');
   });
 
   test('does not report services as down when the request fails', () async {
@@ -43,22 +43,23 @@ void main() {
           requestOptions: options, type: DioExceptionType.connectionTimeout));
     }));
     final status = await SystemHealthRepository(dio: dio).check();
-    expect(status.overall, 'Unknown');
-    expect(status.components, isEmpty);
+    expect(status.components.values, everyElement('Unknown'));
+    expect(status.checkedAt, isNull);
     expect(status.error, isNotNull);
   });
 
   test('missing or unexpected component states remain unknown', () {
     final status = SystemHealthStatus.fromJson({
-      'overall': 'Degraded',
       'components': [
-        {'name': 'Laravel web application', 'status': 'unexpected_state'},
-        {'name': 'MongoDB', 'status': 'Degraded'},
+        {'name': 'Laravel', 'status': 'unexpected'},
+        {'name': 'FCM Push Service', 'status': 'Configured'},
       ],
-      'database': {},
-      'checkedAt': '2026-12-05T08:00:00Z',
+      'checkedAt': '2026-11-18T08:00:00Z',
     });
-    expect(status.components[0].status, 'Unknown');
-    expect(status.components[1].status, 'Degraded');
+    expect(status.components['Laravel'], 'Unknown');
+    expect(status.components['MongoDB Cluster'], 'Unknown');
+    expect(status.components['FCM Push Service'], 'Configured');
+    expect(() => SystemHealthStatus.fromJson({'components': []}),
+        throwsFormatException);
   });
 }

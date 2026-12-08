@@ -1,462 +1,450 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../core/constants/app_colors.dart';
-import '../../../core/theme/ustp_theme.dart';
 import '../../../data/models/super_admin_dashboard_model.dart';
 import '../../../data/repositories/super_admin_repository.dart';
 import '../../../data/repositories/system_health_repository.dart';
+import '../admin/admin_notifications_screen.dart';
+import '../../widgets/ustp_app_bar.dart';
 
 class SuperAdminDashboardScreen extends StatefulWidget {
   const SuperAdminDashboardScreen({super.key});
 
   @override
-  State<SuperAdminDashboardScreen> createState() => _SuperAdminDashboardScreenState();
+  State<SuperAdminDashboardScreen> createState() =>
+      _SuperAdminDashboardScreenState();
 }
 
 class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
-  final SuperAdminRepository _superAdminRepository = SuperAdminRepository();
-  final SystemHealthRepository _healthRepository = SystemHealthRepository();
-
-  late Future<SuperAdminDashboardModel> _dashboardFuture;
-  late Future<SystemHealthStatus> _healthFuture;
+  final SuperAdminRepository _repository = SuperAdminRepository();
+  late Future<TechnicalDashboardMetrics> _dashboardFuture;
+  final _healthKey = GlobalKey<_SystemHealthCardState>();
 
   @override
   void initState() {
     super.initState();
-    _loadData();
+    _dashboardFuture = _repository.getDashboardMetrics();
   }
 
-  void _loadData() {
-    _dashboardFuture = _superAdminRepository.getDashboardMetrics();
-    _healthFuture = _healthRepository.check();
-  }
-
-  Future<void> _refresh() async {
+  Future<void> _reload() async {
+    final healthFuture = _healthKey.currentState?._checkHealth();
+    final future = _repository.getDashboardMetrics();
     setState(() {
-      _loadData();
+      _dashboardFuture = future;
     });
-    await Future.wait([_dashboardFuture, _healthFuture]);
+    await future;
+    await healthFuture;
   }
 
   @override
   Widget build(BuildContext context) {
-    final tokens = Theme.of(context).extension<CompliTrackTokens>() ?? CompliTrackTokens.light;
-
-    return FutureBuilder<SuperAdminDashboardModel>(
-      future: _dashboardFuture,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator(color: AppColors.ustpNavy));
-        }
-        if (snapshot.hasError || snapshot.data == null) {
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24.0),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.error_outline_rounded, size: 48, color: AppColors.error),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Failed to load dashboard metrics. Verify backend connectivity and permissions.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 14, color: AppColors.ustpDark),
-                  ),
-                  const SizedBox(height: 20),
-                  ElevatedButton(onPressed: _refresh, child: const Text('Retry')),
-                ],
-              ),
+    return Scaffold(
+      backgroundColor: AppColors.ustpLight,
+      appBar: UstpAppBar(
+        onProfileTap: () => context.go('/common/profile'),
+        onNotificationTap: () => AdminNotificationsScreen.showOverlay(context),
+      ),
+      body: FutureBuilder<TechnicalDashboardMetrics>(
+        future: _dashboardFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(
+                child: CircularProgressIndicator(color: AppColors.ustpNavy));
+          }
+          if (snapshot.hasError || snapshot.data == null) {
+            return Center(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const Text('Could not load dashboard metrics',
+                    style: TextStyle(color: AppColors.ustpDark)),
+                const SizedBox(height: 12),
+                FilledButton(onPressed: _reload, child: const Text('Retry')),
+              ]),
+            );
+          }
+          final metrics = snapshot.data!;
+          return RefreshIndicator(
+            color: AppColors.ustpNavy,
+            onRefresh: _reload,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(17, 12, 17, 24),
+              children: [
+                Row(children: [
+                  Expanded(
+                      child: _MetricCard(
+                          value: '${metrics.totalUsers}',
+                          label: 'Total Users',
+                          icon: Icons.person_outline_rounded,
+                          color: const Color(0xFF2878FF),
+                          tint: const Color(0xFFEEF5FF))),
+                  const SizedBox(width: 8),
+                  Expanded(
+                      child: _MetricCard(
+                          value: '${metrics.totalDepts}',
+                          label: 'Total Depts',
+                          icon: Icons.grid_view_rounded,
+                          color: const Color(0xFF8B3DFF),
+                          tint: const Color(0xFFF5F0FF))),
+                ]),
+                const SizedBox(height: 24),
+                _GrowthCard(data: metrics.userGrowth),
+                const SizedBox(height: 20),
+                const Text('Storage capacity and utilization: Not monitored.'),
+                const SizedBox(height: 14),
+                _SystemHealthCard(key: _healthKey),
+              ],
             ),
           );
-        }
+        },
+      ),
+    );
+  }
+}
 
-        final dashboard = snapshot.data!;
-        final parsedGeneratedAt = dashboard.generatedAt != null ? DateTime.tryParse(dashboard.generatedAt!) : null;
+class _MetricCard extends StatelessWidget {
+  const _MetricCard(
+      {required this.value,
+      required this.label,
+      required this.icon,
+      required this.color,
+      required this.tint});
+  final String value, label;
+  final IconData icon;
+  final Color color, tint;
 
-        return RefreshIndicator(
-          color: AppColors.ustpNavy,
-          onRefresh: _refresh,
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              // Header section
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  @override
+  Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).width < 340;
+    return Container(
+      height: compact ? 60 : 76,
+      padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 14),
+      decoration: _cardDecoration(),
+      child: Row(children: [
+        Container(
+            width: compact ? 32 : 40,
+            height: compact ? 32 : 40,
+            decoration: BoxDecoration(
+                color: tint, borderRadius: BorderRadius.circular(9)),
+            child: Icon(icon, size: compact ? 18 : 21, color: color)),
+        SizedBox(width: compact ? 9 : 11),
+        Expanded(
+            child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'System Overview',
-                    style: TextStyle(
+              Text(value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
                       fontFamily: 'Poppins',
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.ustpDark,
-                    ),
-                  ),
-                  Text(
-                    parsedGeneratedAt != null
-                        ? 'Updated: ${DateFormat('MMM d, y • HH:mm').format(parsedGeneratedAt)}'
-                        : 'Timestamp unavailable',
-                    style: const TextStyle(
-                      fontFamily: 'Instrument Sans',
-                      fontSize: 11,
-                      color: AppColors.ustpMuted,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
+                      fontSize: compact ? 14 : 18,
+                      height: 1.25,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.ustpDark)),
+              Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: compact ? 9 : 11,
+                      color: AppColors.ustpMuted)),
+            ])),
+      ]),
+    );
+  }
+}
 
-              // KPI Grid
-              Row(
-                children: [
-                  Expanded(
-                    child: _KpiCard(
-                      title: 'Total Users',
-                      value: '${dashboard.totalUsers}',
-                      icon: Icons.people_alt_rounded,
-                      color: AppColors.ustpNavy,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _KpiCard(
-                      title: 'Active Accounts',
-                      value: dashboard.activeUsers != null ? '${dashboard.activeUsers}' : 'Not recorded',
-                      icon: Icons.verified_user_rounded,
-                      color: AppColors.success,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
+class _GrowthCard extends StatelessWidget {
+  const _GrowthCard({required this.data});
+  final List<UserGrowthData> data;
 
-              // User Growth Section (Cumulative Account Growth)
-              Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(color: tokens.borderSubtle),
+  @override
+  Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).width < 340;
+    final hasGrowthData = data.any((point) => point.count > 0);
+    final counts = data.map((point) => point.count).toList();
+    final minCount =
+        counts.isEmpty ? 0 : counts.reduce((a, b) => a < b ? a : b);
+    final maxCount =
+        counts.isEmpty ? 0 : counts.reduce((a, b) => a > b ? a : b);
+    final padding = ((maxCount - minCount) * .15).ceil().clamp(1, 1000000);
+    final minY = (minCount - padding).clamp(0, maxCount).toDouble();
+    final maxY = (maxCount + padding).toDouble();
+    return Container(
+      height: compact ? 164 : 209,
+      padding: EdgeInsets.fromLTRB(compact ? 12 : 16, compact ? 12 : 16,
+          compact ? 8 : 12, compact ? 8 : 12),
+      decoration: _cardDecoration(),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+              child: Text(
+                  hasGrowthData
+                      ? 'User Growth Trend (${data.first.count} -> ${data.last.count})'
+                      : 'User Growth Trend',
+                  style: TextStyle(
+                      fontFamily: 'Poppins',
+                      fontSize: compact ? 10.5 : 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.ustpDark))),
+          Text(
+              data.length < 2 ? '' : '${data.first.month} - ${data.last.month}',
+              style: TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: compact ? 9 : 11,
+                  color: AppColors.ustpMuted)),
+        ]),
+        const SizedBox(height: 12),
+        if (!hasGrowthData)
+          const Expanded(
+            child: Center(
+              child: Text(
+                'No user growth data available',
+                style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 11,
+                    color: AppColors.ustpMuted),
+              ),
+            ),
+          )
+        else
+          Expanded(
+              child: LineChart(LineChartData(
+            minX: 0,
+            maxX: data.length < 2 ? 1 : (data.length - 1).toDouble(),
+            minY: minY,
+            maxY: maxY,
+            gridData: FlGridData(
+              show: true,
+              drawVerticalLine: true,
+              horizontalInterval: (maxY - minY) / 4,
+              verticalInterval: 1,
+              getDrawingHorizontalLine: (_) =>
+                  const FlLine(color: Color(0xFFE8EDF4), strokeWidth: 1),
+              getDrawingVerticalLine: (_) =>
+                  const FlLine(color: Color(0xFFF1F4F8), strokeWidth: 1),
+            ),
+            borderData: FlBorderData(show: false),
+            titlesData: FlTitlesData(
+              topTitles:
+                  const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+              rightTitles:
+                  const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+              leftTitles:
+                  const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+              bottomTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                      showTitles: true,
+                      interval: 1,
+                      reservedSize: 18,
+                      getTitlesWidget: (v, _) {
+                        if (v != v.roundToDouble())
+                          return const SizedBox.shrink();
+                        final i = v.toInt();
+                        if (i < 0 || i >= data.length)
+                          return const SizedBox.shrink();
+                        return Text(data[i].month,
+                            style: const TextStyle(
+                                fontFamily: 'Inter',
+                                fontSize: 10,
+                                color: AppColors.ustpMuted));
+                      })),
+            ),
+            lineBarsData: [
+              LineChartBarData(
+                  spots: List.generate(data.length,
+                      (i) => FlSpot(i.toDouble(), data[i].count.toDouble())),
+                  isCurved: false,
+                  color: AppColors.ustpNavy,
+                  barWidth: 1.5,
+                  dotData: FlDotData(
+                      show: true,
+                      getDotPainter: (_, __, ___, ____) => FlDotCirclePainter(
+                          radius: 2,
+                          color: AppColors.ustpWhite,
+                          strokeWidth: 1.2,
+                          strokeColor: AppColors.ustpNavy)),
+                  belowBarData: BarAreaData(show: false))
+            ],
+          ))),
+      ]),
+    );
+  }
+}
+
+class _SystemHealthCard extends StatefulWidget {
+  const _SystemHealthCard({super.key});
+
+  @override
+  State<_SystemHealthCard> createState() => _SystemHealthCardState();
+}
+
+class _SystemHealthCardState extends State<_SystemHealthCard>
+    with WidgetsBindingObserver {
+  final SystemHealthRepository _repository = SystemHealthRepository();
+  SystemHealthStatus? _status;
+  bool _checking = false;
+  Timer? _refreshTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _checkHealth();
+    _refreshTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        _checkHealth();
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _checkHealth();
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  Future<void> _checkHealth() async {
+    if (_checking) return;
+    setState(() => _checking = true);
+    final status = await _repository.check();
+    if (!mounted) return;
+    setState(() {
+      _status = status;
+      _checking = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 9),
+      decoration: _cardDecoration(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'System Health',
+                  style: TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ustpDark,
+                  ),
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Cumulative Account Growth',
-                        style: TextStyle(
-                          fontFamily: 'Poppins',
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.ustpDark,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'Cumulative registered accounts through each reporting period',
-                        style: TextStyle(
-                          fontFamily: 'Instrument Sans',
-                          fontSize: 12,
-                          color: AppColors.ustpMuted,
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      if (dashboard.growthUnavailable != null)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 20),
-                          child: Center(
-                            child: Text(
-                              dashboard.growthUnavailable!,
-                              style: const TextStyle(fontFamily: 'Instrument Sans', fontSize: 13, color: AppColors.warning),
-                            ),
-                          ),
-                        )
-                      else
-                        SizedBox(
-                          height: 180,
-                          child: BarChart(
-                            BarChartData(
-                              alignment: BarChartAlignment.spaceAround,
-                              maxY: _getMaxY(dashboard.userGrowth),
-                              titlesData: FlTitlesData(
-                                show: true,
-                                bottomTitles: AxisTitles(
-                                  sideTitles: SideTitles(
-                                    showTitles: true,
-                                    getTitlesWidget: (value, meta) {
-                                      final index = value.toInt();
-                                      if (index >= 0 && index < dashboard.userGrowth.length) {
-                                        return Padding(
-                                          padding: const EdgeInsets.only(top: 8.0),
-                                          child: Text(
-                                            dashboard.userGrowth[index].month.split(' ')[0],
-                                            style: const TextStyle(fontSize: 10, fontFamily: 'Instrument Sans'),
-                                          ),
-                                        );
-                                      }
-                                      return const Text('');
-                                    },
-                                  ),
-                                ),
-                                leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                                topTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                                rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                              ),
-                              gridData: FlGridData(show: false),
-                              borderData: FlBorderData(show: false),
-                              barGroups: dashboard.userGrowth.asMap().entries.map((entry) {
-                                final idx = entry.key;
-                                final item = entry.value;
-                                return BarChartGroupData(
-                                  x: idx,
-                                  barRods: [
-                                    BarChartRodData(
-                                      toY: item.count.toDouble(),
-                                      color: AppColors.ustpNavy,
-                                      width: 20,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                  ],
-                                );
-                              }).toList(),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
               ),
-              const SizedBox(height: 20),
-
-              // System Health Section
-              FutureBuilder<SystemHealthStatus>(
-                future: _healthFuture,
-                builder: (context, healthSnapshot) {
-                  if (healthSnapshot.connectionState == ConnectionState.waiting) {
-                    return const Card(
-                      child: Padding(
-                        padding: EdgeInsets.all(20),
-                        child: Center(child: CircularProgressIndicator(color: AppColors.ustpNavy)),
-                      ),
-                    );
-                  }
-                  if (healthSnapshot.hasError || !healthSnapshot.hasData) {
-                    return const Card(
-                      child: Padding(
-                        padding: EdgeInsets.all(16),
-                        child: Text('Telemetry unavailable; monitored backend services status unknown.', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 13, color: AppColors.ustpMuted)),
-                      ),
-                    );
-                  }
-                  final health = healthSnapshot.data!;
-                  return Card(
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      side: BorderSide(color: tokens.borderSubtle),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'System Health',
-                                    style: TextStyle(
-                                      fontFamily: 'Poppins',
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.bold,
-                                      color: AppColors.ustpDark,
-                                    ),
-                                  ),
-                                  if (health.checkedAt != null)
-                                    Text(
-                                      'Checked: ${DateFormat('HH:mm:ss').format(health.checkedAt!.toLocal())}${health.isStale ? ' (Stale)' : ''}',
-                                      style: const TextStyle(fontFamily: 'Instrument Sans', fontSize: 11, color: AppColors.ustpMuted),
-                                    ),
-                                ],
-                              ),
-                              _StatusPill(status: health.overall),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          ...health.components.map((comp) => Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 6),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text(comp.name, style: const TextStyle(fontFamily: 'Instrument Sans', fontWeight: FontWeight.w600, fontSize: 13)),
-                                          Text(comp.detail, style: const TextStyle(fontFamily: 'Instrument Sans', fontSize: 11, color: AppColors.ustpMuted)),
-                                        ],
-                                      ),
-                                    ),
-                                    _StatusIndicator(status: comp.status),
-                                  ],
-                                ),
-                              )),
-                          const Divider(height: 24),
-                          // Database storage metrics & attention items
-                          Text('Database Allocated Storage: ${health.allocatedBytesFormatted}', style: const TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, color: AppColors.ustpDark)),
-                          const SizedBox(height: 4),
-                          Text('Last Successful Backup: ${health.lastSuccessfulBackup}', style: const TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, color: AppColors.ustpMuted)),
-                          if (health.attention.isNotEmpty) ...[
-                            const SizedBox(height: 8),
-                            const Text('Attention Items:', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.warning)),
-                            ...health.attention.map((att) => Padding(
-                                  padding: const EdgeInsets.only(top: 4),
-                                  child: Text('• ${att is Map ? att['label'] : att}', style: const TextStyle(fontFamily: 'Instrument Sans', fontSize: 11, color: AppColors.ustpDark)),
-                                )),
-                          ],
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(height: 20),
-
-              // Recent Technical Activity
-              Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(color: tokens.borderSubtle),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Recent Technical Activity',
-                        style: TextStyle(
-                          fontFamily: 'Poppins',
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.ustpDark,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      if (dashboard.recentTechnicalActivity.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 12),
-                          child: Text('No recent technical activity recorded.', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 13, color: AppColors.ustpMuted)),
-                        )
-                      else
-                        ...dashboard.recentTechnicalActivity.map((activity) => ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              leading: const CircleAvatar(
-                                backgroundColor: Color(0xFFEBF3F9),
-                                child: Icon(Icons.security_rounded, size: 18, color: AppColors.ustpNavy),
-                              ),
-                              title: Text(activity.label, style: const TextStyle(fontFamily: 'Instrument Sans', fontSize: 13, fontWeight: FontWeight.w600)),
-                              subtitle: Text(
-                                activity.at != null ? DateFormat('MMM d, y • HH:mm').format(DateTime.parse(activity.at!)) : 'Timestamp unavailable',
-                                style: const TextStyle(fontFamily: 'Instrument Sans', fontSize: 11, color: AppColors.ustpMuted),
-                              ),
-                            )),
-                    ],
-                  ),
+              TextButton.icon(
+                onPressed: _checking ? null : _checkHealth,
+                icon: const Icon(Icons.refresh_rounded, size: 12),
+                label: const Text('Check now'),
+                style: TextButton.styleFrom(
+                  minimumSize: Size.zero,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  textStyle: const TextStyle(fontFamily: 'Inter', fontSize: 8),
                 ),
               ),
             ],
           ),
-        );
-      },
-    );
-  }
-
-  double _getMaxY(List<UserGrowthData> growth) {
-    var max = 5.0;
-    for (final item in growth) {
-      if (item.count.toDouble() > max) max = item.count.toDouble();
-    }
-    return max * 1.2;
-  }
-}
-
-class _KpiCard extends StatelessWidget {
-  const _KpiCard({required this.title, required this.value, required this.icon, required this.color});
-  final String title, value;
-  final IconData icon;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      color: AppColors.ustpWhite,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(title, style: const TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, color: AppColors.ustpMuted)),
-                Icon(icon, size: 20, color: color),
-              ],
+          const SizedBox(height: 3),
+          for (final name in SystemHealthStatus.serviceNames)
+            _HealthRow(
+              label: name,
+              status: _checking
+                  ? 'Checking'
+                  : _status?.components[name] ?? 'Unknown',
+              healthy: const ['Operational', 'Configured']
+                  .contains(_status?.components[name]),
+              checking: _checking || _status?.components[name] == 'Unknown',
             ),
-            const SizedBox(height: 8),
-            Text(value, style: const TextStyle(fontFamily: 'Poppins', fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
-          ],
-        ),
+          const SizedBox(height: 6),
+          Text(
+            _status?.error ??
+                (_status?.checkedAt == null
+                    ? 'Refreshes every minute'
+                    : 'Checked ${DateFormat('MMM d, h:mm a').format(_status!.checkedAt!.toLocal())} · Refreshes every minute'),
+            style: const TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 9,
+              color: AppColors.ustpMuted,
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _StatusPill extends StatelessWidget {
-  const _StatusPill({required this.status});
-  final String status;
+class _HealthRow extends StatelessWidget {
+  const _HealthRow({
+    required this.label,
+    required this.status,
+    required this.healthy,
+    required this.checking,
+  });
 
+  final String label;
+  final String status;
+  final bool healthy;
+  final bool checking;
   @override
   Widget build(BuildContext context) {
-    final color = status == 'Operational' ? AppColors.success : (status == 'Degraded' ? AppColors.warning : AppColors.ustpMuted);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        status,
-        style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 11, fontWeight: FontWeight.bold, color: color),
+    final color = checking
+        ? AppColors.ustpMuted
+        : healthy
+            ? const Color(0xFF00A874)
+            : AppColors.error;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 9,
+                color: AppColors.ustpDark,
+              ),
+            ),
+          ),
+          Icon(Icons.circle, size: 7, color: color),
+          const SizedBox(width: 5),
+          SizedBox(
+            width: 90,
+            child: Text(
+              status,
+              textAlign: TextAlign.left,
+              style: TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 8.5,
+                color: color,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _StatusIndicator extends StatelessWidget {
-  const _StatusIndicator({required this.status});
-  final String status;
-
-  @override
-  Widget build(BuildContext context) {
-    // Neutral indicator for Unknown and Not monitored (gray/neutral color #64748B)
-    final color = status == 'Operational'
-        ? AppColors.success
-        : (status == 'Degraded' ? AppColors.warning : AppColors.ustpMuted);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-        const SizedBox(width: 6),
-        Text(status, style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.w500, color: color)),
-      ],
+BoxDecoration _cardDecoration() => BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(11),
+      border: Border.all(color: const Color(0xFFE3EAF2)),
     );
-  }
-}

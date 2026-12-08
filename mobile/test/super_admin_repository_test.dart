@@ -3,7 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('loads technical dashboard metrics via API v2 contract', () async {
+  test('loads only technical dashboard metrics', () async {
     final dio = Dio();
     addTearDown(() => dio.close());
     final paths = <String>[];
@@ -11,20 +11,16 @@ void main() {
       paths.add(options.path);
       handler.resolve(Response(requestOptions: options, statusCode: 200, data: {
         'data': {
-          'stats': {'totalUsers': 12, 'activeUsers': 11, 'pendingActivation': null},
-          'userGrowth': [{'month': 'Jun 2026', 'count': 2}],
-          'growthUnavailable': null,
-          'recentTechnicalActivity': [{'label': 'Signed in', 'at': '2026-12-05T08:00:00Z'}],
-          'generatedAt': '2026-12-05T08:00:00Z',
+          'stats': {'totalUsers': 10, 'cetDepartments': 3},
+          'userGrowth': [{'month': 'Jan 2026', 'count': 2}],
         },
       }));
     }));
     final metrics = await SuperAdminRepository(dio: dio).getDashboardMetrics();
-    expect(paths, ['/api/v2/system/dashboard']);
-    expect(metrics.totalUsers, 12);
-    expect(metrics.activeUsers, 11);
+    expect(paths, ['/api/v1/system/dashboard']);
+    expect(metrics.totalUsers, 10);
+    expect(metrics.totalDepts, 3);
     expect(metrics.userGrowth.single.count, 2);
-    expect(metrics.recentTechnicalActivity.single.label, 'Signed in');
   });
 
   test('rejects an invalid technical dashboard response', () async {

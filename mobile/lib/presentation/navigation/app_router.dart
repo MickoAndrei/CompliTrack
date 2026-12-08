@@ -30,7 +30,6 @@ import '../screens/super_admin/documents_restricted_screen.dart';
 import '../screens/super_admin/super_admin_dashboard_screen.dart';
 import '../screens/super_admin/system_logs_screen.dart';
 import '../screens/super_admin/user_management_screen.dart';
-import '../screens/super_admin/organization_registry_screen.dart';
 import 'admin_shell.dart';
 import 'auditor_shell.dart';
 import 'auditee_shell.dart';
@@ -155,14 +154,6 @@ class AppRouter {
                 GoRoute(
                   path: '/super-admin/documents',
                   builder: (context, state) => const DocumentsRestrictedScreen(),
-                ),
-              ],
-            ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/super-admin/organizations',
-                  builder: (context, state) => const OrganizationRegistryScreen(),
                 ),
               ],
             ),

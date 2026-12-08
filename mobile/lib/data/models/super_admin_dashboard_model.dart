@@ -1,29 +1,22 @@
 class SuperAdminDashboardModel {
   final int totalUsers;
-  final int? activeUsers;
-  final int? activeAudits;
-  final double? storageUsedGb;
+  final int totalDepts;
+  final double storageUsedGb;
+  final int activeAudits;
   final List<UserGrowthData> userGrowth;
   final List<DepartmentComplianceData> deptCompliance;
-  final String? growthUnavailable;
-  final List<TechnicalActivityItem> recentTechnicalActivity;
-  final String? generatedAt;
 
   const SuperAdminDashboardModel({
     required this.totalUsers,
-    this.activeUsers,
-    this.activeAudits,
-    this.storageUsedGb,
+    required this.totalDepts,
+    required this.storageUsedGb,
+    required this.activeAudits,
     required this.userGrowth,
-    this.deptCompliance = const [],
-    this.growthUnavailable,
-    required this.recentTechnicalActivity,
-    this.generatedAt,
+    required this.deptCompliance,
   });
 
-  String? get storageUsedLabel {
-    if (storageUsedGb == null) return 'Not available';
-    var size = storageUsedGb! * 1024 * 1024 * 1024;
+  String get storageUsedLabel {
+    var size = storageUsedGb * 1024 * 1024 * 1024;
     const units = ['B', 'KB', 'MB', 'GB', 'TB'];
     var unit = 0;
     while (size >= 1024 && unit < units.length - 1) {
@@ -34,62 +27,56 @@ class SuperAdminDashboardModel {
   }
 
   factory SuperAdminDashboardModel.fromJson(Map<String, dynamic> json) {
-    final stats = json['stats'] is Map ? json['stats'] as Map<String, dynamic> : json;
-    final totalUsers = _requiredInt(stats, 'totalUsers');
-    final activeUsers = stats.containsKey('activeUsers') && stats['activeUsers'] != null
-        ? _requiredInt(stats, 'activeUsers')
-        : null;
-    final activeAudits = json.containsKey('activeAudits') && json['activeAudits'] != null
-        ? _requiredInt(json, 'activeAudits')
-        : null;
-
-    final growth = json['userGrowth'] ?? const [];
-    final departments = json['deptCompliance'] ?? const [];
-    final activity = json['recentTechnicalActivity'] ?? const [];
+    final users = json['userGrowth'] ?? const [];
+    final departments =
+        json['departmentCompliance'] ?? json['deptCompliance'] ?? const [];
+    if (users is! List || departments is! List) {
+      throw const FormatException(
+          'The server returned invalid dashboard series.');
+    }
 
     return SuperAdminDashboardModel(
-      totalUsers: totalUsers,
-      activeUsers: activeUsers,
-      activeAudits: activeAudits,
+      totalUsers: _requiredInt(json, 'totalUsers'),
+      totalDepts: _requiredInt(json, 'totalDepts'),
       storageUsedGb: _storageUsedGb(json),
-      userGrowth: growth is List ? growth.map((item) => UserGrowthData.fromJson(_requireMap(item))).toList() : const [],
-      deptCompliance: departments is List ? departments.map((item) => DepartmentComplianceData.fromJson(_requireMap(item))).toList() : const [],
-      growthUnavailable: json['growthUnavailable'] as String?,
-      recentTechnicalActivity: activity is List ? activity.map((item) => TechnicalActivityItem.fromJson(_requireMap(item))).toList() : const [],
-      generatedAt: json['generatedAt'] as String?,
+      activeAudits: _requiredInt(json, 'activeAudits'),
+      userGrowth: users
+          .map((item) => UserGrowthData.fromJson(_requireMap(item)))
+          .toList(),
+      deptCompliance: departments
+          .map((item) => DepartmentComplianceData.fromJson(_requireMap(item)))
+          .toList(),
     );
   }
 
-  static double? _storageUsedGb(Map<String, dynamic> json) {
+  static double _storageUsedGb(Map<String, dynamic> json) {
     final stats = json['databaseStats'];
     if (stats is Map &&
         stats['storageSizeBytes'] != null &&
         stats['indexSizeBytes'] != null) {
-      final storage = _requiredDouble({'bytes': stats['storageSizeBytes']}, 'bytes');
-      final indexes = _requiredDouble({'bytes': stats['indexSizeBytes']}, 'bytes');
+      final storage =
+          _requiredDouble({'bytes': stats['storageSizeBytes']}, 'bytes');
+      final indexes =
+          _requiredDouble({'bytes': stats['indexSizeBytes']}, 'bytes');
       if (storage < 0 || indexes < 0) {
         throw const FormatException('Invalid database storage size.');
       }
       return (storage + indexes) / (1024 * 1024 * 1024);
     }
-    if (json.containsKey('storageUsedGb') && json['storageUsedGb'] != null) {
-      final val = _requiredDouble(json, 'storageUsedGb');
-      if (val < 0 || !val.isFinite) {
-        throw const FormatException('Invalid database storage size.');
-      }
-      return val;
+    final size = _requiredDouble(json, 'storageUsedGb');
+    if (size < 0) {
+      throw const FormatException('Invalid database storage size.');
     }
-    return null;
+    return size;
   }
 
-  static int _requiredInt(Map<dynamic, dynamic> json, String key) {
+  static int _requiredInt(Map<String, dynamic> json, String key) {
     final value = json[key];
     if (value is int) return value;
-    if (value is num) return value.toInt();
     throw FormatException('Missing or invalid "$key" field.');
   }
 
-  static double _requiredDouble(Map<dynamic, dynamic> json, String key) {
+  static double _requiredDouble(Map<String, dynamic> json, String key) {
     final value = json[key];
     if (value is num && value.isFinite) return value.toDouble();
     if (value is String) {
@@ -104,7 +91,7 @@ class SuperAdminDashboardModel {
     if (value is Map) {
       return value.map((key, value) => MapEntry(key.toString(), value));
     }
-    throw const FormatException('Invalid dashboard entry.');
+    throw const FormatException('Invalid dashboard series entry.');
   }
 }
 
@@ -115,13 +102,15 @@ class UserGrowthData {
   const UserGrowthData({required this.month, required this.count});
 
   factory UserGrowthData.fromJson(Map<String, dynamic> json) {
-    final rawCount = json['count'] ?? json['compliancePercentage'];
-    final count = rawCount is num ? rawCount.toInt() : int.tryParse('$rawCount');
+    final rawCount = json['count'];
+    final count =
+        rawCount is num ? rawCount.toInt() : int.tryParse('$rawCount');
     if (count == null || count < 0) {
       throw const FormatException('Invalid user growth count.');
     }
+
     return UserGrowthData(
-      month: (json['month'] as String?) ?? 'Period',
+      month: json['month'] as String,
       count: count,
     );
   }
@@ -150,35 +139,9 @@ class DepartmentComplianceData {
       throw const FormatException('Invalid department compliance percentage.');
     }
     return DepartmentComplianceData(
-      departmentCode: (json['code'] ?? json['departmentCode'] ?? 'DEPT') as String,
+      departmentCode: (json['code'] ?? json['departmentCode']) as String,
       compliancePercentage: (percentage as num?)?.toDouble() ?? 0,
       isAssessed: percentage != null,
-    );
-  }
-}
-
-class TechnicalActivityItem {
-  final String label;
-  final String? at;
-
-  const TechnicalActivityItem({required this.label, this.at});
-
-  factory TechnicalActivityItem.fromJson(Map<String, dynamic> json) {
-    String? validAt;
-    final rawAt = json['at'];
-    if (rawAt is String) {
-      try {
-        final parsed = DateTime.parse(rawAt);
-        if (parsed.isUtc || !parsed.isUtc) {
-          validAt = rawAt;
-        }
-      } catch (_) {
-        validAt = null;
-      }
-    }
-    return TechnicalActivityItem(
-      label: json['label'] as String? ?? 'System Action',
-      at: validAt,
     );
   }
 }
