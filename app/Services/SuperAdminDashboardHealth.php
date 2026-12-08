@@ -37,7 +37,7 @@ class SuperAdminDashboardHealth
             ['name' => 'Laravel web application', 'status' => app()->isDownForMaintenance() ? 'Degraded' : 'Operational', 'detail' => 'This authenticated request reached Laravel.'],
             ['name' => 'MongoDB', 'status' => $mongo, 'detail' => 'Live connection ping.'],
             ['name' => 'Node.js realtime service', 'status' => $this->probe($realtimeUrl, 'realtime'), 'detail' => 'Realtime health endpoint and its database dependency.'],
-            ['name' => 'Document storage', ...$this->storage()],
+            ['name' => 'Document storage', ...app(DocumentStorageDiagnostics::class)->availability()],
             ['name' => 'ONLYOFFICE', 'status' => $this->probe(config('documents.internal_url') ? rtrim(config('documents.internal_url'), '/').'/healthcheck' : null, 'onlyoffice'), 'detail' => 'Editor health endpoint; editing workflow is not tested.'],
             ['name' => 'Mobile API', 'status' => $this->probe(config('services.complitrack.mobile_health_url'), 'api'), 'detail' => 'Independent API probe; not inferred from web availability.'],
         ];
@@ -68,16 +68,5 @@ class SuperAdminDashboardHealth
             if ($type === 'realtime' && $response->json('database') !== 'ok') { return 'Degraded'; }
             return 'Operational';
         } catch (\Throwable) { return 'Unavailable'; }
-    }
-
-    private function storage(): array
-    {
-        $disk = config('filesystems.disks.local');
-        if (($disk['driver'] ?? null) !== 'local' || empty($disk['root'])) {
-            return ['status' => 'Not monitored', 'detail' => 'No supported local storage probe.'];
-        }
-        $root = $disk['root'];
-        return ['status' => !is_dir($root) || !is_readable($root) ? 'Unavailable' : (is_writable($root) ? 'Operational' : 'Degraded'),
-            'detail' => 'Local document root permissions; no file contents or storage quota measured.'];
     }
 }

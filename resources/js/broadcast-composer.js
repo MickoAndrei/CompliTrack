@@ -1,8 +1,14 @@
 const emptyForm = () => ({
-    departmentId: '', title: '', priority: 'Medium', who: 'All Auditors and Auditees',
+    departmentId: '', title: '', priority: 'Medium', audience: 'all', recipientIds: [],
     what: '', noSchedule: true, startDate: '', startTime: '', endDate: '', endTime: '',
     locationType: 'Not Applicable', location: '', how: '',
 });
+
+const audienceLabels = {
+    all: 'All Auditors and Auditees',
+    auditors: 'All Auditors',
+    auditees: 'All Auditees',
+};
 
 function displayDate(date, time) {
     if (!date) return '';
@@ -22,16 +28,43 @@ function submissionId() {
 export function broadcastComposer() {
     return {
         broadcastForm: emptyForm(), broadcastOptions: { departments: [], users: [] },
+        recipientDraft: { audience: 'all', recipientIds: [] },
+        recipientSearch: '', recipientResultsOpen: false,
         broadcastAction: 'send',
-        broadcastError: '', broadcastKey: '', broadcastLoading: false, optionsVersion: 0,
+        broadcastError: '', broadcastOptionsError: '', broadcastKey: '', broadcastLoading: false, optionsVersion: 0,
+        canChooseBroadcastDepartment() {
+            return !this.broadcastLoading && !this.broadcastOptionsError && this.broadcastOptions.departments.length > 0;
+        },
+        broadcastDepartmentStatus() {
+            if (this.broadcastLoading) return 'Loading departments and offices…';
+            if (this.broadcastOptionsError) return this.broadcastOptionsError;
+            if (this.canChooseBroadcastDepartment()) return '';
+            switch (this.broadcastOptions.departmentUnavailableReason) {
+                case 'cluster_assignment_required':
+                    return 'Your account needs an active registered IQA cluster assignment. Ask a Super Admin to check your cluster and its campus coverage.';
+                case 'no_active_departments':
+                    return 'No active departments or offices are available for broadcasts.';
+                default:
+                    return 'Your account has no eligible departments or offices for broadcasts. Ask a Super Admin to check your coverage.';
+            }
+        },
         async refreshBroadcastOptions() {
             const version = ++this.optionsVersion;
+            this.broadcastOptionsError = '';
             this.broadcastLoading = true;
             try {
                 const { data } = await axios.get('/api/v1/notifications/broadcast-options');
-                if (version === this.optionsVersion) this.broadcastOptions = data;
+                if (version !== this.optionsVersion) return;
+                if (!Array.isArray(data?.departments) || !Array.isArray(data?.users)) {
+                    throw new Error('Invalid broadcast options response.');
+                }
+                this.broadcastOptions = data;
+                if (!this.broadcastDepartment()) {
+                    this.broadcastForm.departmentId = '';
+                    this.changeBroadcastDepartment();
+                }
             } catch {
-                if (version === this.optionsVersion) this.broadcastError = 'Unable to load eligible recipients. Please retry.';
+                if (version === this.optionsVersion) this.broadcastOptionsError = 'Could not load departments and offices. Refresh the list to try again.';
             } finally {
                 if (version === this.optionsVersion) this.broadcastLoading = false;
             }
@@ -65,34 +98,85 @@ export function broadcastComposer() {
         },
         broadcastDepartment() {
             const id = this.broadcastForm.departmentId;
-            if (id === 'all' && this.broadcastOptions.allDepartments) return 'All Departments';
+            if (id === 'all' && this.broadcastOptions.allDepartments) return 'All Departments/Offices';
             return this.broadcastOptions.departments.find(d => d.id === id)?.name || '';
         },
         departmentUsers() {
             const id = this.broadcastForm.departmentId;
             return this.broadcastOptions.users.filter(user => id === 'all' || user.departmentId === id);
         },
-        audienceType() {
-            const entry = this.broadcastForm.who.trim().toLowerCase();
-            if (['all', 'all auditors and auditees', 'auditors and auditees'].includes(entry)) return 'all';
-            if (/^(all )?auditors?( only)?$/.test(entry)) return 'auditors';
-            if (/^(all )?auditees?( only)?$/.test(entry)) return 'auditees';
-            return 'specific';
+        changeBroadcastDepartment() {
+            this.broadcastForm.recipientIds = [];
         },
-        eligibleRecipients() {
+        eligibleRecipients(selection = this.broadcastForm) {
             const users = this.departmentUsers();
-            const audience = this.audienceType();
+            const { audience, recipientIds } = selection;
             if (audience === 'all') return users;
-            if (audience !== 'specific') return users.filter(user => user.role === (audience === 'auditors' ? 2 : 3));
-
-            const recipients = new Map();
-            for (const entry of this.broadcastForm.who.split(';')) {
-                const name = entry.trim().toLowerCase();
-                const matches = users.filter(user => user.name?.toLowerCase() === name || user.id === name);
-                if (!name || matches.length !== 1) return [];
-                recipients.set(matches[0].id, matches[0]);
+            if (audience === 'specific') {
+                const selected = new Set(recipientIds);
+                return users.filter(user => selected.has(user.id));
             }
-            return [...recipients.values()];
+            return users.filter(user => user.role === (audience === 'auditors' ? 2 : 3));
+        },
+        openRecipientPicker() {
+            if (!this.canChooseBroadcastDepartment() || !this.broadcastDepartment() || this.saving) return;
+            const { audience } = this.broadcastForm;
+            this.recipientDraft = {
+                audience,
+                recipientIds: audience === 'specific' ? this.eligibleRecipients().map(user => user.id) : [],
+            };
+            this.recipientSearch = '';
+            this.recipientResultsOpen = true;
+            this.$refs.broadcastRecipients.showModal();
+        },
+        recipientResults() {
+            const users = this.departmentUsers();
+            const query = this.recipientSearch.trim().toLowerCase();
+            const departments = new Map(this.broadcastOptions.departments.map(({ id, name }) => [id, name]));
+            const nameCounts = new Map();
+            for (const user of users) {
+                const name = user.name?.toLowerCase() || '';
+                nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+            }
+            return users.map(user => {
+                const role = user.role === 2 ? 'Auditor' : 'Auditee';
+                const department = departments.get(user.departmentId);
+                const duplicate = nameCounts.get(user.name?.toLowerCase() || '') > 1;
+                return {
+                    ...user,
+                    caption: [role, department, duplicate && user.id].filter(Boolean).join(' · '),
+                };
+            }).filter(user => [user.name, user.caption, user.id].some(value => value?.toLowerCase().includes(query)));
+        },
+        toggleDraftRecipient(id, checked) {
+            this.recipientDraft.audience = 'specific';
+            this.recipientDraft.recipientIds = checked
+                ? [...this.recipientDraft.recipientIds, id]
+                : this.recipientDraft.recipientIds.filter(recipientId => recipientId !== id);
+            this.recipientSearch = '';
+            this.$refs.recipientSearch.focus({preventScroll: true});
+            this.recipientResultsOpen = false;
+        },
+        applyRecipients() {
+            if (!this.eligibleRecipients(this.recipientDraft).length) return;
+            this.broadcastForm.audience = this.recipientDraft.audience;
+            this.broadcastForm.recipientIds = [...this.recipientDraft.recipientIds];
+            this.$refs.broadcastRecipients.close();
+        },
+        recipientCountLabel(count) {
+            return count === 1 ? '1 recipient' : `${count} recipients`;
+        },
+        recipientSummary() {
+            const group = audienceLabels[this.broadcastForm.audience];
+            if (group) return group;
+            const count = this.eligibleRecipients().length;
+            return count ? this.recipientCountLabel(count) : 'Select recipients';
+        },
+        recipientDescription(users = this.eligibleRecipients()) {
+            const group = audienceLabels[this.broadcastForm.audience];
+            if (group) return group;
+            const names = users.map(user => user.name || user.id).join('; ');
+            return names && names.length <= 2000 ? names : this.recipientCountLabel(users.length);
         },
         scheduleError() {
             const f = this.broadcastForm;
@@ -102,30 +186,37 @@ export function broadcastComposer() {
         },
         canSendBroadcast() {
             const f = this.broadcastForm;
-            return !this.saving && !this.broadcastLoading && this.broadcastDepartment() && f.title.trim()
-                && f.what.trim() && f.how.trim() && this.eligibleRecipients().length > 0
+            const count = this.eligibleRecipients().length;
+            return !this.saving && this.canChooseBroadcastDepartment() && this.broadcastDepartment() && f.title.trim()
+                && f.what.trim() && f.how.trim() && count > 0 && (f.audience !== 'specific' || count === f.recipientIds.length)
                 && (f.noSchedule || (f.startDate && f.startTime && !this.scheduleError()));
         },
         previewDetails() {
             const f = this.broadcastForm;
             let when = f.noSchedule ? 'No specific schedule' : displayDate(f.startDate, f.startTime);
             if (!f.noSchedule && (f.endDate || f.endTime)) when += ' – ' + displayDate(f.endDate || f.startDate, f.endTime);
-            return { who: [f.who.trim(), this.broadcastDepartment()].filter(Boolean).join(' · '),
+            return { who: [this.recipientDescription(), this.broadcastDepartment()].filter(Boolean).join(' · '),
                 what: f.what.trim(), when, where: [f.locationType, f.locationType !== 'Not Applicable' && f.location.trim()].filter(Boolean).join(' · '),
                 how: f.how.trim() };
         },
         async sendBroadcast() {
             if (!this.canSendBroadcast()) return;
-            const recipientIds = this.eligibleRecipients().map(user => user.id);
+            const recipients = this.eligibleRecipients();
             this.saving = true;
             this.broadcastError = '';
             try {
                 const { data } = await axios.post('/api/v1/notifications/broadcast', {
-                    ...this.broadcastForm, audience: this.audienceType(), submissionId: this.broadcastKey, recipientIds,
+                    ...this.broadcastForm, who: this.recipientDescription(recipients), submissionId: this.broadcastKey,
+                    recipientIds: recipients.map(user => user.id),
                 });
                 this.dismissBroadcast();
                 this.message = data.message;
-                await this.load(1);
+                if (this.showSentBroadcasts) {
+                    this.search = '';
+                    await this.setNotificationStatus('sent');
+                } else {
+                    await this.load(1);
+                }
             } catch (error) {
                 this.broadcastError = error.response?.data?.message || 'Unable to send the broadcast. Please retry.';
                 if (error.response?.data?.errors?.recipientIds) await this.refreshBroadcastOptions();

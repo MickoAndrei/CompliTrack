@@ -58,7 +58,7 @@ const server = http.createServer((req, res) => {
             await new Promise(r => setTimeout(r, 200));
             assert.equal(await evaluate('document.documentElement.scrollWidth > innerWidth'), false, `Workspace fits ${width}px`);
             assert.equal(await evaluate('getComputedStyle(document.querySelector(".aw-checklist")).gridTemplateColumns.split(" ").length'), width < 700 ? 1 : 2);
-            await evaluate(`document.querySelector('#aw-panel-checklist .aw-section-heading button').click()`);
+            await evaluate(`document.querySelector('#aw-panel-checklist .aw-list > button').click()`);
             await waitFor('document.querySelector("#workspace-question-dialog").open');
             assert.equal(await evaluate('document.activeElement.name'), 'question', 'Modal focuses question');
             assert.equal(await evaluate('document.querySelector("#workspace-question-dialog form").checkValidity()'), false);

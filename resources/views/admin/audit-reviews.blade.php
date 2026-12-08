@@ -20,7 +20,7 @@
     <div class="review-panel">
         <form method="GET" action="/audits" class="review-filters ct-filter-toolbar" aria-label="Filter review queue" data-review-filters>
             <input type="hidden" name="view" value="reviews">
-            <label class="review-search ct-filter-search"><span class="sr-only">Search</span><input name="search" value="{{ request('search') }}" placeholder="Audit reference, title or department" maxlength="160"></label>
+            <label class="review-search ct-filter-search"><span class="sr-only">Search</span><i data-lucide="search" aria-hidden="true"></i><input name="search" value="{{ request('search') }}" placeholder="Audit reference, title or department" maxlength="160"></label>
             <x-filter-popover>
             <label>Audit plan<select name="planId"><option value="">All plans</option>@foreach($plans as $plan)<option value="{{ $plan['id'] }}" @selected(request('planId') === $plan['id'])>{{ $plan['name'] }}</option>@endforeach</select></label>
             <label>Auditor<select name="auditorId"><option value="">All auditors</option>@foreach($people as $id => $person)<option value="{{ $id }}" @selected(request('auditorId') === $id)>{{ $person->fullName }}</option>@endforeach</select></label>

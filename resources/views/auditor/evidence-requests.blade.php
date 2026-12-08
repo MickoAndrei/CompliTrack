@@ -2,18 +2,55 @@
     <div class="aw-section-heading"><div><h3>Auditee Evidence Requests</h3><p>Requests and auditee responses. Internal checklist and interview notes are not shared.</p></div>
     @if($editable)<button type="button" class="aw-button" @click="openModal('request')" @disabled(empty($audit->items))>＋ New Evidence Request</button>@endif</div>
     @if((int) auth()->user()->roleId === 2 && in_array($audit->status, ['draft','ready','returned']))
-    <dialog id="workspace-request-dialog" class="aw-dialog" aria-labelledby="aw-request-title" @cancel.prevent="closeModal($event)">
-    <div class="aw-dialog-heading"><h3 id="aw-request-title">New Evidence Request</h3><button type="button" class="aw-button" aria-label="Close evidence request form" @click="closeModal($event)">✕</button></div>
-    <form method="POST" action="/audits/{{ $audit->getKey() }}/requests" class="aw-form">@csrf<input type="hidden" name="version" value="{{ $audit->version }}"><input type="hidden" name="workspaceAction" value="request">
-        <label>Related check item<select name="itemId" required autofocus>@foreach($audit->items ?? [] as $item)<option value="{{ $item['id'] }}" @selected(old('itemId') === $item['id'])>{{ $item['question'] }}</option>@endforeach</select></label>
-        <label>Auditee<select name="auditeeId" required>@foreach($auditees as $person)<option value="{{ $person->getKey() }}" @selected(old('workspaceAction') === 'request' && old('auditeeId') === (string) $person->getKey())>{{ $person->fullName }}</option>@endforeach</select></label>
-        <label>Request title (optional)<input name="title" maxlength="200" value="{{ old('title') }}" placeholder="Short evidence request label"></label>
-        <label>Permitted evidence request<textarea name="description" required maxlength="2000">{{ old('description') }}</textarea></label>
-        <label>Response due date (optional)<input type="date" name="dueDate" value="{{ old('dueDate') }}"></label>
-        <p class="aw-muted">The request inherits the selected check item's applicable criterion and exact pinned reference revisions. No filename or folder is used to infer a revision.</p>
-        <label><input type="checkbox" name="allowUpload" value="1" @checked(old('allowUpload'))> Authorize file copying for this request (only if document-control rules permit).</label>
-        <div class="aw-actions"><button type="button" class="aw-button" @click="closeModal($event)">Cancel</button><button class="aw-button aw-button-primary">Send evidence request</button></div>
-    </form>
+    <dialog id="workspace-request-dialog" class="aw-dialog aw-request-dialog aw-create-dialog" aria-labelledby="aw-request-title" @cancel.prevent="closeModal($event)">
+        <header class="aw-request-header">
+            <div><h3 id="aw-request-title">New Evidence Request</h3></div>
+            <button type="button" class="aw-request-close" aria-label="Close evidence request form" @click="closeModal($event)"><i data-lucide="x" aria-hidden="true"></i></button>
+        </header>
+        <form method="POST" action="/audits/{{ $audit->getKey() }}/requests" class="aw-request-form">
+            @csrf
+            <input type="hidden" name="version" value="{{ $audit->version }}">
+            <input type="hidden" name="workspaceAction" value="request">
+            <div class="aw-request-body">
+                <label>
+                    <span>Related check item <b aria-hidden="true">*</b></span>
+                    <select name="itemId" required autofocus>
+                        @foreach($audit->items ?? [] as $item)
+                            <option value="{{ $item['id'] }}" @selected(old('itemId') === $item['id'])>{{ $item['question'] }}</option>
+                        @endforeach
+                    </select>
+                </label>
+                <label>
+                    <span>Auditee <b aria-hidden="true">*</b></span>
+                    <select name="auditeeId" required>
+                        @foreach($auditees as $person)
+                            <option value="{{ $person->getKey() }}" @selected(old('workspaceAction') === 'request' && old('auditeeId') === (string) $person->getKey())>{{ $person->fullName }}</option>
+                        @endforeach
+                    </select>
+                </label>
+                <label>
+                    Request title (optional)
+                    <input name="title" maxlength="200" value="{{ old('title') }}" placeholder="Short evidence request label">
+                </label>
+                <label>
+                    <span>Permitted evidence request <b aria-hidden="true">*</b></span>
+                    <textarea name="description" required maxlength="2000">{{ old('description') }}</textarea>
+                </label>
+                <label>
+                    Response due date (optional)
+                    <input type="date" name="dueDate" value="{{ old('dueDate') }}">
+                </label>
+                <p class="aw-create-help">The request inherits the selected check item's applicable criterion and exact pinned reference revisions. No filename or folder is used to infer a revision.</p>
+                <label class="aw-request-upload">
+                    <input type="checkbox" name="allowUpload" value="1" @checked(old('allowUpload'))>
+                    <span>Authorize file copying for this request (only if document-control rules permit).</span>
+                </label>
+            </div>
+            <footer class="aw-request-footer">
+                <button type="button" class="aw-button" @click="closeModal($event)">Cancel</button>
+                <button type="submit" class="aw-button aw-button-gold">Send evidence request</button>
+            </footer>
+        </form>
     </dialog>
     @endif
     @forelse($audit->evidenceRequests ?? [] as $entry)

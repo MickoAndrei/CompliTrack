@@ -565,6 +565,9 @@ class UserController extends Controller
         if (array_key_exists('administrativeScopes', $data)) {
             abort_unless((int) $request->user()->roleId === 0, 403, 'Only Super Admin may assign administrative scopes.');
             abort_unless($role === 1, 422, 'Administrative scopes require the Admin role.');
+            $responsibility = array_key_exists('archiveResponsibility', $data) ? $data['archiveResponsibility'] : $user?->archiveResponsibility;
+            abort_if($data['administrativeScopes'] !== [] && $responsibility === 'cluster_administrator', 422,
+                'Administrative access for a Cluster Administrator comes from the assigned IQA cluster.');
             return ['administrativeScopes' => app(\App\Services\OrganizationScope::class)->normalizeAdministrativeScopes($data['administrativeScopes'])];
         }
         return $user && $role !== 1 && (int) $user->roleId === 1 ? ['administrativeScopes' => []] : [];

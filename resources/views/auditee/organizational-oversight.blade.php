@@ -17,7 +17,7 @@
     </div>
     <p class="workflow-muted oversight-description">Read-only organizational summaries. Evidence responses and audit review actions remain with their assigned accounts.</p>
     <div class="oversight-controls">
-        <label><span class="sr-only">Search audit reference or department</span><input type="search" placeholder="Search reference or department…" x-model="search" @input="update()"></label>
+        <label class="oversight-search"><span class="sr-only">Search audit reference or department</span><i data-lucide="search" aria-hidden="true"></i><input type="search" placeholder="Search reference or department…" x-model="search" @input="update()"></label>
         <label><span class="sr-only">Filter audits by status</span><select x-model="status" @change="update()"><option value="">All statuses</option>@foreach($records->unique(fn ($record) => $record['statusValue'] ?? $record['status']) as $record)<option value="{{ $record['statusValue'] ?? $record['status'] }}">{{ $record['status'] }}</option>@endforeach</select></label>
         <a href="/auditee/documents">Browse archives <span aria-hidden="true">↗</span></a>
     </div>

@@ -225,7 +225,7 @@ class AuditPlanApprovalMongoTest extends TestCase
         $this->getJson('/api/v1/documents/'.$this->archive->getKey())->assertNotFound();
         $this->action($this->approver, 'save', $this->header)->assertForbidden();
         $this->action($this->atl, 'approve')->assertForbidden();
-        $this->actingAs($this->super)->getJson('/api/v1/audit-plans')->assertForbidden();
+        $this->actingAs($this->super)->getJson('/api/v1/audit-plans')->assertOk()->assertJsonCount(0, 'plans');
         $this->actingAs($this->super)->get('/super-admin/roles')->assertOk()->assertSee('Role overview')->assertDontSee('Workflow Permissions');
     }
 

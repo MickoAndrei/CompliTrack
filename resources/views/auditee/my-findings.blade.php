@@ -30,7 +30,7 @@
     <section class="workflow-card" id="auditee-results-card" aria-labelledby="results-title" aria-busy="false">
         <div class="results-section-heading"><h2 id="results-title">Results and Findings</h2><span class="dashboard-badge">{{ $checks->total() }} {{ $checks->total() === 1 ? 'record' : 'records' }}</span></div>
         <form method="GET" action="/auditee/my-findings" class="results-filters ct-filter-toolbar">
-            <label class="results-search ct-filter-search"><span class="sr-only">Search audit items</span><input type="search" name="search" maxlength="120" placeholder="Search audit items…" value="{{ request('search') }}"></label>
+            <label class="results-search ct-filter-search"><span class="sr-only">Search audit items</span><i data-lucide="search" aria-hidden="true"></i><input type="search" name="search" maxlength="120" placeholder="Search audit items…" value="{{ request('search') }}"></label>
             <button type="submit" name="result" value="{{ request('result', '') }}" class="sr-only" tabindex="-1">Search results</button>
             <x-filter-popover label="Filter results" :max-width="216">
             <ul class="results-filter-list" aria-label="Filter results">

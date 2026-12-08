@@ -4,6 +4,7 @@ import { onDocumentReady } from './dom-ready';
 document.addEventListener('alpine:init', () => {
     Alpine.data('atlWorkspace', () => ({
         data: null, loading: true, error: '', page: 1, perPage: 5, attentionPage: 1, attentionPerPage: 5,
+        get initialLoading() { return this.loading && !this.data && !this.error; },
         get meta() { return { total: this.data?.assignmentTotal || 0, lastPage: this.data?.assignmentPages || 1 }; },
         get attentionPages() { return Math.max(1, Math.ceil((this.data?.attention.length || 0) / this.attentionPerPage)); },
         get visibleAttention() { return (this.data?.attention || []).slice((this.attentionPage - 1) * this.attentionPerPage, this.attentionPage * this.attentionPerPage); },
@@ -16,8 +17,8 @@ document.addEventListener('alpine:init', () => {
                 const cycle = new URLSearchParams(window.location?.search).get('cycle') || 'latest';
                 const response = await window.axios.get('/api/v1/admin/workspace', { params: { page, perPage: this.perPage, cycle } });
                 this.data = response.data.data;
-                this.page = this.data.assignmentPage || page;
                 if (this.data.auditFilter) this.$dispatch('dashboard-audit-filter', this.data.auditFilter);
+                this.page = this.data.assignmentPage || page;
                 this.attentionPage = Math.min(this.attentionPage, this.attentionPages);
                 this.$nextTick(() => window.renderIcons?.());
             } catch (error) {

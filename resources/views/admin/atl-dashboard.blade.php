@@ -7,59 +7,51 @@
         @endforeach
     </div>
     <style>
-        .atl-workspace .atl-card {padding:12px 14px}
-        .atl-workspace .atl-card > .atl-section-heading {gap:8px;margin-bottom:8px}
-        .atl-visual-grid {display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:8px;align-items:stretch;margin-top:8px}
-        .atl-chart-stack {display:grid;grid-template-rows:repeat(2,minmax(0,1fr));gap:8px;min-width:0}
-        .atl-visual-grid .atl-compliance-card {display:flex;flex-direction:column;justify-content:flex-start;padding:12px 14px}
-        .atl-visual-grid .atl-compliance-card .atl-panel-content {display:grid;gap:.65rem;align-content:center;flex:1}
+        .atl-workspace.admin-dashboard {--atl-card-gap:12px;--atl-card-padding:16px;gap:var(--atl-card-gap)}
+        .atl-workspace .stats-grid,
+        .atl-visual-grid,
+        .atl-chart-stack {gap:var(--atl-card-gap)}
+        .atl-workspace .stats-grid > .stat-card,
+        .atl-workspace .atl-card {padding:var(--atl-card-padding)}
+        .atl-workspace .atl-card {display:flex;flex-direction:column;gap:var(--atl-card-gap);margin:0}
+        .atl-workspace .atl-card > .atl-section-heading {align-items:flex-start;flex-wrap:wrap;gap:8px 12px;margin:0}
+        .atl-card > .atl-section-heading > div {flex:1;overflow-wrap:anywhere}
+        .atl-card > .atl-section-heading h2 {margin:0}
+        .atl-card > .atl-section-heading .atl-muted {margin:4px 0 0}
+        .atl-visual-grid {display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+        .atl-chart-stack {display:grid;grid-template-rows:repeat(2,minmax(0,1fr));min-width:0}
+        .atl-compliance-card .atl-panel-content {display:grid;gap:12px;align-content:start}
+        .atl-compliance-card .atl-empty,
+        .atl-compliance-card > .atl-compliance-note {margin:0;padding:0}
         .atl-visual-grid .atl-compliance-row {padding:0;margin:0;border:0}
         .atl-visual-grid .atl-compliance-row .atl-section-heading {margin:0 0 .25rem;gap:.5rem;align-items:center}
         .atl-visual-grid .atl-compliance-row h3 {font-size:.8rem;line-height:1.3;margin:0}
         .atl-visual-grid .atl-compliance-row strong {font-size:.78rem;white-space:nowrap}
         .atl-visual-grid .atl-compliance-track {height:7px;margin:0}
-        .atl-visual-grid .atl-compliance-note {font-size:.72rem;margin:.25rem 0}
-        .atl-chart-stack .atl-card {padding:10px 14px}
-        .atl-chart-stack .atl-card > .atl-section-heading {margin-bottom:3px}
-        .atl-chart-stack .atl-muted {font-size:.72rem;margin:0}
-        .atl-chart-stack .atl-visual-chart {gap:.8rem;padding:.5rem 0 0;flex-wrap:nowrap}
-        .atl-chart-stack .atl-ring {width:84px;height:84px}
-        .atl-chart-stack .atl-ring-center {width:64px;height:64px}
-        .atl-chart-stack .atl-ring-center strong {font-size:1.3rem}
-        .atl-chart-stack .atl-ring-center small {font-size:.55rem}
-        .atl-chart-stack .atl-chart-legend {gap:.35rem;min-width:0}
-        .atl-chart-stack .atl-chart-legend div {font-size:.73rem}
-        .atl-chart-stack .atl-chart-legend strong {font-size:.82rem}
         .atl-attention-wide {grid-column:1/-1}
-        .atl-visual-grid .atl-card {min-width:0;margin:0}
-        .atl-visual-chart {display:flex;align-items:center;justify-content:center;gap:1.5rem;flex-wrap:wrap;padding:1rem 0}
-        .atl-ring {width:132px;height:132px;flex:none;border-radius:50%;display:grid;place-items:center;background:#e2e8f0}
-        .atl-ring-center {width:100px;height:100px;border-radius:50%;display:grid;align-content:center;text-align:center;background:var(--atl-card-bg,#fff);color:#172b4d}
-        .atl-ring-center strong {font-size:1.9rem;line-height:1.1}
-        .atl-ring-center small {font-size:.7rem;color:#64748b}
-        .atl-chart-legend {display:grid;gap:.75rem;min-width:145px;flex:0 1 auto}
-        .atl-chart-legend div {display:flex;align-items:center;gap:.5rem;font-size:.875rem}
-        .atl-chart-legend strong {margin-left:auto;min-width:2ch;text-align:right;font-variant-numeric:tabular-nums;font-size:1rem}
+        .atl-visual-chart,.atl-chart-placeholder {display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap}
+        .atl-ring {width:84px;height:84px;flex:none;border-radius:50%;display:grid;place-items:center;background:#e2e8f0}
+        .atl-ring-center {width:64px;height:64px;border-radius:50%;display:grid;align-content:center;text-align:center;background:var(--atl-card-bg,#fff);color:#172b4d}
+        .atl-ring-center strong {font-size:1.3rem;line-height:1.1}
+        .atl-ring-center small {font-size:.55rem;color:#64748b}
+        .atl-chart-legend,.atl-skeleton-legend {display:grid;flex:0 1 8rem;min-width:0;gap:4px}
+        .atl-chart-legend div {display:flex;align-items:center;gap:8px;font-size:.73rem}
+        .atl-chart-legend strong {margin-left:auto;min-width:2ch;text-align:right;font-variant-numeric:tabular-nums;font-size:.82rem}
         .atl-swatch {width:.65rem;height:.65rem;border-radius:3px;flex:none}
         .atl-quick-action {display:flex;align-items:center;gap:.75rem;padding:8px 0;border-bottom:1px solid #e2e8f0}
-        .atl-quick-action:last-child {border-bottom:0}
+        .atl-quick-action:first-child {padding-top:0}
+        .atl-quick-action:last-child {padding-bottom:0;border-bottom:0}
         .atl-quick-action strong {font-size:1.35rem;min-width:2rem}
         .atl-quick-action a {margin-left:auto;white-space:nowrap}
         .atl-loading-slot {display:grid;min-width:0}
         .atl-loading-slot > * {grid-area:1/1;min-width:0}
         .atl-content-hidden {visibility:hidden;pointer-events:none}
-        .atl-compliance-slot {flex:1;min-height:190px}
-        .atl-chart-slot {min-height:92px}
+        .atl-compliance-slot,.atl-chart-slot {flex:1}
+        .atl-chart-slot {min-height:84px}
         .atl-attention-slot {min-height:144px}
-        .atl-workspace .atl-assignment-link {margin-top:8px}
-        .atl-assignment-link > .atl-section-heading {margin-bottom:0!important}
-        .atl-assignment-link .atl-muted {margin-bottom:0}
-        .atl-loading-placeholder {align-self:stretch;align-content:center}
-        .atl-compliance-placeholder {display:grid;gap:.65rem}
-        .atl-compliance-placeholder .atl-skeleton-heading {margin-bottom:.4rem}
-        .atl-chart-placeholder {display:flex;align-items:center;justify-content:center;gap:.8rem;padding-top:.5rem}
+        .atl-compliance-placeholder {display:grid;gap:12px;align-content:start}
+        .atl-compliance-placeholder .atl-skeleton-heading {margin-bottom:4px}
         .atl-skeleton-ring {width:84px;height:84px;border-radius:50%;flex:none}
-        .atl-skeleton-legend {display:grid;gap:.5rem;width:140px}
         .atl-attention-placeholder {display:grid;grid-template-rows:repeat(3,1fr);gap:1px}
         .atl-attention-placeholder > div {display:flex;align-items:center;gap:.75rem;border-bottom:1px solid #e2e8f0}
         .atl-attention-placeholder > div:last-child {border-bottom:0}
@@ -87,8 +79,7 @@
 
         <div class="atl-chart-stack">
         <section class="atl-card" aria-labelledby="atl-status-title" :aria-busy="loading">
-            <div class="atl-section-heading"><h2 id="atl-status-title">Audit Status</h2><a class="atl-secondary" href="/audit-plans">Audit Plans</a></div>
-            <p class="atl-muted">All audit assignments within your scope</p>
+            <div class="atl-section-heading"><div><h2 id="atl-status-title">Audit Status</h2><p class="atl-muted">All audit assignments within your scope</p></div><a class="atl-secondary" href="/audit-plans">Audit Plans</a></div>
             <div class="atl-loading-slot atl-chart-slot">
             <div class="atl-loading-placeholder atl-chart-placeholder" x-show="initialLoading" aria-hidden="true">
                 <span class="atl-skeleton atl-skeleton-ring"></span>
@@ -108,8 +99,7 @@
 
         </section>
         <section class="atl-card" aria-labelledby="atl-team-title" :aria-busy="loading">
-            <div class="atl-section-heading"><h2 id="atl-team-title">Audit Team Overview</h2></div>
-            <p class="atl-muted">Active accounts within CET</p>
+            <div class="atl-section-heading"><div><h2 id="atl-team-title">Audit Team Overview</h2><p class="atl-muted">Active accounts within CET</p></div></div>
             <div class="atl-loading-slot atl-chart-slot">
             <div class="atl-loading-placeholder atl-chart-placeholder" x-show="initialLoading" aria-hidden="true">
                 <span class="atl-skeleton atl-skeleton-ring"></span>

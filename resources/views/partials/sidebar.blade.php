@@ -40,7 +40,7 @@
             ['Help & Standards', '/auditee/help', 'circle-help'],
         ],
     ];
-    if ($roleId === 1 || app(\App\Services\AuditPlanPermissions::class)->allows(auth()->user(), false)) {
+    if (in_array($roleId, [0, 1], true) || app(\App\Services\AuditPlanPermissions::class)->allows(auth()->user(), false)) {
         array_splice($menus[$roleId], 1, 0, [['Audit Plans', '/audit-plans', 'clipboard-list']]);
     }
     $groups = [

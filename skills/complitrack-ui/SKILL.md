@@ -9,7 +9,7 @@ Design and engineer a minimalist, WCAG 2.2 Level AA-targeted, content-first inst
 
 Combine calm, low-noise visual presentation (inspired by ChatGPT and Claude) with structured enterprise navigation, task tracking, hierarchy, and document stewardship (inspired by Linear, Notion, and Google Drive)—without forcing screens into chat-application layouts or cloning any external product.
 
-**Skill revision:** 2.0 — reviewed UI baseline and read-only coverage audit workflow (2026-12-01).
+**Skill revision:** 2.1 — reconciled for comprehensive institutional mobile modernization and navigation drawer parity (2026-12-05).
 
 **Core Rule:** Remove unnecessary decoration, never necessary information, institutional safeguards, or functional controls.
 
@@ -22,7 +22,7 @@ When designing or implementing any CompliTrack interface, resolve conflicts in t
 1. **Latest verified functional requirements (V25 baseline: `CompliTrack-Core-Role-Functions-V25.xlsx`)**: Functional workflows (`SA-01`–`04`, `ATL-01`–`06`, `AU-01`–`06`, `AE-01`–`04`), navigation modules (`NAV-01`–`33`), screen inventory (`SCR-001`–`130`), authorization scopes, and confidentiality boundaries override any visual preference.
 2. **Accessibility & Older-User Usability (`WCAG 2.2 Level AA`)**: Minimum `4.5:1` normal text contrast, `3:1` for qualifying large text and applicable UI/graphical contrast, `16px` default body text, enhanced `44px` web / `48dp` Flutter touch targets, visible keyboard focus indicators, and non-color status redundancy override aesthetic minimalism.
 3. **Data Integrity & Conservative Default-Deny Governance**: Pending institutional confirmations (81 at V25) remain provisional; deny sensitive operations lacking verified authorization, but do not block otherwise authorized work solely because an unrelated policy is pending. Never fabricate operational health, compliance metrics, approval authorities, document codes, or retention rules.
-4. **Visual Minimalism & Token Consistency**: Use centralized semantic tokens, the `4px` spatial scale, `Inter` typography, and `Lucide` outline icons across Figma, Laravel Blade + Tailwind CSS, and Flutter.
+4. **Visual Minimalism & Token Consistency**: Use centralized semantic tokens, the `4px` spatial scale, `Poppins` / `Instrument Sans` institutional typography, and `Lucide` outline icons across Figma, Laravel Blade + Tailwind CSS, and Flutter.
 
 ---
 
@@ -34,7 +34,7 @@ CompliTrack serves **one institutional account (`Person ID`) per person** with s
 |---|---|---|
 | **Web Desktop** | Laravel Blade + Tailwind CSS + JS + ONLYOFFICE + Socket.IO | Full administrative workflows, audit planning, coverage matrices, closed-door caucus deliberation, CAR registry, analytics, and controlled document stewardship (`NAV-01`–`NAV-29`). |
 | **Web Mobile** | Responsive Laravel Blade + Tailwind CSS + JS (320–1023px compact layouts; wider desktop layouts as space allows) | Responsive adaptation of web workspaces with off-canvas drawer navigation, stacked sections, mobile-friendly tables, and full-screen modals (`NAV-01`–`NAV-29`). |
-| **Native Mobile** | Flutter & Dart (Material 3) companion app | Task-oriented 4-tab navigation (`Home` `NAV-30`, `Tasks` `NAV-31`, `Documents` `NAV-32`, `More` `NAV-33`) focused on fieldwork checklists, camera scan/crop evidence capture, physical-original verification, CAR verification, corrective responses, and notifications. Excludes plan publication, report consolidation, official closure, and ICT admin (`DES-10`). |
+| **Native Mobile** | Flutter & Dart (Material 3) institutional mobile app | Comprehensive institutional mobile application featuring an institutional navigation drawer supporting authorized Super Admin, ATL, Auditor, and Auditee workspaces, fieldwork checklists, evidence scanning, and CAR verification. Aligned with Figma V2 redesign (`188:11912`). |
 
 ### Authorized Responsibilities (Do Not Invent New Primary Login Roles)
 

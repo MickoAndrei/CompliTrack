@@ -149,6 +149,7 @@ document.addEventListener('alpine:init', () => {
         },
         get canUploadHere() { return this.currentFolderPermissions.upload || this.currentFolderPermissions.correctiveUpload; },
         get canNew() { return this.currentFolderPermissions.create || this.canUploadHere; },
+        get canUploadReference() { return Boolean(this.tree.folderOptions?.leader && this.tree.folderOptions.units?.length); },
         folderDetail: null, documentAction: '', documentTarget: null, documentName: '', documentDestination: '', documentActionError: '',
         get documentDestinations() {
             return this.tree.categories.filter(folder => this.documentTarget && folder.collegeId === this.documentTarget.collegeId
@@ -158,6 +159,7 @@ document.addEventListener('alpine:init', () => {
         get emptyMessage() {
             if (this.search || this.recordType) return 'No matching files or folders.';
             if (this.currentView === 'shared') return 'No documents have been shared with you.';
+            if (this.currentView === 'references') return 'No DPMs or reference standards are available yet.';
             if (this.currentView === 'starred') return 'No starred files or folders yet.';
             if (this.currentView === 'assigned') return !(this.tree.assignedAudits || []).length ? 'No assigned audits yet.' : 'No folders have been created for your assigned audits.';
             if (this.currentView === 'auditors') return this.repositoryId ? 'No authorized folders are available for this auditor yet.' : 'No auditors are available in your cluster or assigned units.';
@@ -251,6 +253,7 @@ document.addEventListener('alpine:init', () => {
         },
         views: [
             {id:'my', name:'My Drive', icon:'M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8 M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'},
+            {id:'references', name:'Reference Standards', icon:'M4 19.5A2.5 2.5 0 0 1 6.5 17H20 M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z M8 7h8 M8 11h8'},
             {id:'auditors', name:'Auditors', icon:'M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M20 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75'},
             {id:'department', name:'My Department', icon:'M4 21V3h16v18 M9 7h6 M9 11h6'},
             {id:'assigned', name:'Assigned Audits', icon:'M9 2h6v4H9z M6 4H4v18h16V4h-2 M9 14l2 2 4-4'},
@@ -455,7 +458,9 @@ document.addEventListener('alpine:init', () => {
                 }
                 const params = { page: this.currentView === 'recent' ? 1 : page, perPage: this.currentView === 'recent' ? 5 : this.perPage, search: this.search || undefined, unitId: this.unitId || undefined,
                     categoryId: this.repositoryFolder?.virtualAuditor ? undefined : (this.categoryId || undefined), recordType: this.recordType || undefined, collegeId: this.collegeId || undefined,
-                    view: this.currentView, sort: this.sort, scope:['my','department','cycles','assigned','auditors'].includes(this.currentView) ? 'current' : 'authorized',
+                    view: this.currentView === 'references' ? undefined : this.currentView,
+                    repositoryArea: this.currentView === 'references' ? 'reference_standards' : undefined,
+                    sort: this.sort, scope:['my','department','cycles','assigned','auditors'].includes(this.currentView) ? 'current' : 'authorized',
                     workspaceAuditorId:this.workspaceAuditorId || undefined, ...(this.currentView === 'audit' ? this.archivePath : {}) };
                 const response = await window.axios.get('/api/v1/documents', { params, signal:controller.signal, timeout:30000 });
                 if (number !== this.requestNumber) return;
@@ -586,6 +591,29 @@ document.addEventListener('alpine:init', () => {
             finally { if (number === this.detailNumber) this.detailLoading = false; }
         },
         uploadFile: null, uploadDragging: false, uploadDestination: null, uploadChecks: [], uploadChecksLoading: false, uploadChecksError: '', uploadRequestNumber: 0,
+        referenceError: '', referenceRegistrationMode: 'working',
+        openReferenceUpload() {
+            if (!this.canUploadReference) return;
+            this.$refs.referenceUploadForm.reset();
+            this.referenceError = ''; this.referenceRegistrationMode = 'working';
+            this.$refs.referenceUploadDialog.showModal();
+        },
+        async saveReference(form) {
+            if (this.saving) return;
+            this.saving = true; this.referenceError = ''; this.notice = '';
+            try {
+                const data = new FormData(form);
+                Object.entries({ purpose: 'qms', documentClass: 'controlled_reference', repositoryArea: 'reference_standards',
+                    recordType: 'file', visibility: 'department' }).forEach(([key, value]) => data.set(key, value));
+                await window.axios.post('/api/v1/documents/upload', data);
+                this.$refs.referenceUploadDialog.close();
+                await this.refreshTree();
+                this.sort = 'newest';
+                await this.switchView('references');
+                this.notice = 'Reference uploaded. The revision is also available in Audit Plans.';
+            } catch (error) { this.referenceError = this.message(error); }
+            finally { this.saving = false; }
+        },
         get folderUpload() { return [2, 3].includes(Number(document.body.dataset.portalRole)) && !this.previous; },
         selectUploadFile(file) {
             if (this.saving) return;

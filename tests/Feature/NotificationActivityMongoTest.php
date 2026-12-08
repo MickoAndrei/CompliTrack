@@ -53,6 +53,35 @@ class NotificationActivityMongoTest extends TestCase
             'roleId' => $role, 'administrativeScopes' => $role === 1 ? [['level' => 'university', 'organizationId' => 'ustp']] : [], 'isActive' => true, 'password' => Hash::make('Attention-test-password-123!')]);
     }
 
+    public function test_every_role_can_open_its_notification_page_and_read_its_inbox(): void
+    {
+        foreach (['super-admin', 'admin', 'auditor', 'auditee'] as $role => $portal) {
+            $user = $this->account($role);
+            $page = $this->actingAs($user)->get('/'.$portal.'/notifications')->assertOk()
+                ->assertSee('notification-inbox')->assertSee('No notifications in your inbox');
+            if ($role <= 1) {
+                $page->assertSee('broadcast-trigger');
+            } else {
+                $page->assertDontSee('broadcast-trigger');
+            }
+            if ($role === 1) {
+                $page->assertSee("setNotificationStatus('sent')", false);
+            } else {
+                $page->assertDontSee("setNotificationStatus('sent')", false);
+            }
+
+            $this->getJson('/api/v1/notifications?includeSummary=1')->assertOk()
+                ->assertJsonPath('meta.total', 0)->assertJsonPath('meta.unreadCount', 0);
+
+            $notice = Notification::create([
+                'recipientUserId' => $user->getKey(), 'title' => 'Inbox update', 'type' => 'general', 'isRead' => false,
+            ]);
+            $this->getJson('/api/v1/notifications?includeSummary=1')->assertOk()
+                ->assertJsonPath('meta.total', 1)->assertJsonPath('meta.unreadCount', 1)
+                ->assertJsonPath('data.0._id', (string) $notice->getKey());
+        }
+    }
+
     public function test_broadcast_delivers_to_active_department_auditors_and_auditees_only(): void
     {
         $department = Department::create(['departmentName' => 'Information Technology', 'collegeName' => 'CET', 'isActive' => true, 'unitType' => 'academic_department']);
@@ -85,9 +114,66 @@ class NotificationActivityMongoTest extends TestCase
         $this->postJson('/api/v1/notifications/broadcast', ['departmentId' => (string) $department->getKey(), 'message' => 'Not allowed'])->assertForbidden();
     }
 
+    public function test_broadcast_options_report_unregistered_cluster_without_exposing_recipients(): void
+    {
+        $department = Department::create(['departmentName' => 'Engineering', 'unitType' => 'academic_department', 'isActive' => true]);
+        $this->configurePilotRegistry([$department]);
+        $recipient = $this->account(2);
+        $recipient->forceFill(['departmentId' => $department->getKey()])->save();
+        $atl = $this->account(1);
+        $atl->forceFill([
+            'archiveResponsibility' => 'cluster_administrator', 'archiveCluster' => 'legacy-cluster',
+            'administrativeScopes' => [],
+        ])->save();
+
+        $endpoint = '/api/v1/notifications/broadcast-options';
+        $this->actingAs($atl)->getJson($endpoint)->assertOk()
+            ->assertJsonPath('departmentUnavailableReason', 'cluster_assignment_required')
+            ->assertJsonCount(0, 'departments')->assertJsonCount(0, 'users');
+        $this->postJson('/api/v1/notifications/broadcast', [
+            'departmentId' => (string) $department->getKey(), 'message' => 'Outside scope',
+        ])->assertNotFound();
+
+        $atl->update(['administrativeScopes' => [['level' => 'unit', 'organizationId' => (string) $department->getKey()]]]);
+        $this->getJson($endpoint)->assertOk()
+            ->assertJsonPath('departmentUnavailableReason', null)
+            ->assertJsonPath('departments.0.id', (string) $department->getKey())
+            ->assertJsonPath('users.0.id', (string) $recipient->getKey());
+    }
+
+    public function test_registered_cluster_assignment_restores_atl_broadcast_options(): void
+    {
+        config(['organization.institutionalGovernanceEnabled' => false]);
+        $super = $this->account(0);
+        $atl = $this->account(1);
+        $atl->update(['archiveResponsibility' => 'cluster_administrator', 'archiveCluster' => 'legacy-cluster', 'administrativeScopes' => []]);
+        $department = Department::create(['departmentName' => 'Engineering', 'unitType' => 'academic_department', 'isActive' => true]);
+        $college = $this->configurePilotRegistry([$department]);
+        $recipient = $this->account(2);
+        $recipient->update(['departmentId' => $department->getKey()]);
+
+        $this->actingAs($super)->postJson('/api/v1/organizations', [
+            'level' => 'cluster', 'name' => 'Test Cluster', 'code' => 'TEST-CLUSTER',
+        ])->assertCreated();
+        $clusterId = (string) \App\Models\IqaCluster::where('code', 'TEST-CLUSTER')->firstOrFail()->getKey();
+        $this->postJson('/api/v1/organizations', [
+            'level' => 'campus', 'name' => 'Test Campus', 'code' => 'TEST-CAMPUS', 'campusType' => 'major',
+        ])->assertCreated();
+        $campusId = (string) \App\Models\Campus::where('campusKey', 'test-campus')->firstOrFail()->getKey();
+        $this->patchJson('/api/v1/organizations/campus/'.$campusId, ['clusterId' => $clusterId])->assertOk();
+        $college->update(['campusId' => new ObjectId($campusId)]);
+        $this->getJson('/api/v1/users/options')->assertOk()->assertJsonPath('options.clusters.0.id', $clusterId);
+        $this->patchJson('/api/v1/users/'.$atl->getKey(), ['archiveCluster' => $clusterId])
+            ->assertOk()->assertJsonPath('data.roleId', 1)->assertJsonPath('data.archiveCluster', $clusterId);
+        $this->actingAs($atl->fresh())->getJson('/api/v1/notifications/broadcast-options')->assertOk()
+            ->assertJsonPath('departments.0.id', (string) $department->getKey())
+            ->assertJsonPath('users.0.id', (string) $recipient->getKey());
+    }
+
     public function test_structured_broadcast_validates_recipients_and_retries_without_resetting_read_status(): void
     {
-        $department = Department::create(['departmentName' => 'Engineering', 'collegeName' => 'CET', 'isActive' => true]);
+        $department = Department::create(['departmentName' => 'Engineering', 'collegeName' => 'CET', 'isActive' => true, 'unitType' => 'academic_department']);
+        $this->configurePilotRegistry([$department]);
         $sender = $this->account(1);
         $recipient = $this->account(2);
         $recipient->forceFill(['departmentId' => $department->getKey()])->save();
@@ -112,6 +198,19 @@ class NotificationActivityMongoTest extends TestCase
         $this->assertSame(1, Notification::count());
         $this->assertTrue($notice->fresh()->isRead);
         $this->assertSame(1, AuditLog::where('action', 'Sent broadcast notification')->count());
+
+        $sent = '/api/v1/notifications?status=sent';
+        $this->getJson($sent.'&search=Upload')->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.title', 'Records review')
+            ->assertJsonPath('data.0.isSent', true)
+            ->assertJsonPath('data.0.recipientCount', 1)
+            ->assertJsonPath('data.0.announcement.details.what', 'Review records.')
+            ->assertJsonMissingPath('data.0.form');
+        $this->getJson($sent.'&search=Missing')->assertOk()->assertJsonPath('meta.total', 0);
+        $this->getJson('/api/v1/notifications')->assertOk()->assertJsonPath('meta.total', 0);
+        $this->actingAs($this->account(1))->getJson($sent)->assertOk()->assertJsonPath('meta.total', 0);
+        $this->actingAs($recipient)->getJson($sent)->assertForbidden();
 
         $superAdmin = $this->account(0);
         $this->actingAs($superAdmin)->getJson($endpoint.'-options')->assertOk()->assertJsonPath('allDepartments', true);

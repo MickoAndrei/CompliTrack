@@ -7,9 +7,17 @@
 @endpush
 @section('content')
 <section class="storage-page" aria-label="Integrity metadata">
-    <h2>Integrity metadata</h2>
-    <p class="storage-notice">No default permission to open, edit, share or upload institutional audit documents.</p>
-    <dl class="storage-list"><div><dt>Checksum verification</dt><dd>Not recorded</dd></div><div><dt>Technical record identifier</dt><dd>Not selected</dd></div><div><dt>Last integrity check</dt><dd>Not recorded</dd></div></dl>
-    <a class="storage-button" href="/super-admin/documents">Back to Document Storage</a>
+    <p class="storage-notice">The integrity check writes a temporary file to private storage, verifies its SHA-256 checksum, and removes it. It does not open institutional audit documents.</p>
+    <dl class="storage-list" aria-live="polite">
+        <div><dt>Test file checksum verification</dt><dd>{{ $integrity['status'] ?? 'Not run' }}</dd></div>
+        <div><dt>Last integrity check in this session</dt><dd>{{ $integrity['checkedAt'] ?? 'Not recorded' }}</dd></div>
+    </dl>
+    <div class="storage-actions">
+        <form method="post" action="{{ route('super-admin.documents.verify') }}">
+            @csrf
+            <button class="storage-button" type="submit">Run integrity check</button>
+        </form>
+        <a class="storage-button" href="{{ route('super-admin.documents') }}">Back to Document Storage</a>
+    </div>
 </section>
 @endsection

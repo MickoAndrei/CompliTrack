@@ -4,7 +4,7 @@
 @section('subtitle', 'Prepare audit plans and export an exact snapshot for external authorization.')
 @push('styles')<link rel="stylesheet" href="{{ asset('css/audit-plans.css') }}?v={{ filemtime(public_path('css/audit-plans.css')) }}">@endpush
 @section('content')
-<section class="plan-page attention-page" x-data="auditPlans" :aria-busy="loading">
+<section class="plan-page attention-page" x-data="auditPlans" :aria-busy="loading" @keydown.window="confirmReloadShortcut($event)">
     <p x-page-notice role="alert" x-show="loadError" x-text="loadError"></p><p x-page-notice role="alert" x-show="error" x-text="error"></p><p x-page-notice x-show="notice" x-text="notice"></p>
     <div class="attention-stats" aria-label="Audit plan summary" :class="{'plan-stats-loading': initialLoading}">
         @foreach ([['', 'Total Plans', 'clipboard-list', 'blue'], ['submitted', 'Submitted', 'clock', 'purple'], ['published', 'Published', 'clipboard-check', 'blue'], ['returned', 'Returned', 'undo-2', 'danger']] as [$key, $label, $icon, $color])
@@ -19,7 +19,7 @@
     </div>
     <div class="plan-filter-toolbar">
         <div class="attention-log-filters plan-filter-group ct-filter-toolbar">
-            <label class="ct-filter-search"><span class="sr-only">Search audit plans</span><input type="search" placeholder="Search title, IQA no. or reference…" x-model="search" @input="page = 1"></label>
+            <label class="ct-filter-search"><span class="sr-only">Search audit plans</span><i data-lucide="search" aria-hidden="true"></i><input type="search" placeholder="Search title, IQA no. or reference…" x-model="search" @input="page = 1"></label>
             <x-filter-popover>
             <label>Filter by unit<select x-model="unitFilter" @change="page = 1"><option value="">All units</option><template x-for="unit in data.units" :key="unit.id"><option :value="unit.id" x-text="unit.name"></option></template></select></label>
             <label>Sort by<select x-model="sortBy" @change="page = 1"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="title">Title A–Z</option></select></label>
@@ -102,6 +102,23 @@
                     <span class="plan-state" x-text="!entry.matchesCurrentSnapshot ? 'Historical — does not match current plan' : (entry.verificationStatus === 'verified' ? 'Verified' : 'Recorded — verification pending')"></span>
                 </p></template>
             </section>
+            <template x-if="row.canPublish">
+                <form class="plan-evidence-form" @submit.prevent="publishPlan(row, $el)">
+                    <h3>Verify authorization and publish</h3>
+                    <p>Compare the institution’s signed authorization with the submitted plan snapshot supplied by the preparing ATL. Publishing activates the planned assignments and sends an in-app notice to active users.</p>
+                    <label>Authorization evidence
+                        <select name="evidenceId" required>
+                            <option value="">Select the evidence you reviewed</option>
+                            <template x-for="item in row.authorizationEvidence.filter(entry => entry.matchesCurrentSnapshot)" :key="item.id">
+                                <option :value="item.id" x-text="`${item.authorizationReference} · ${item.evidenceTitle} · ${item.issuerName}`"></option>
+                            </template>
+                        </select>
+                    </label>
+                    <label>Verification remarks <textarea name="remarks" required maxlength="3000" rows="2"></textarea></label>
+                    <label class="plan-check"><input name="confirmed" type="checkbox" required><span>I reviewed the evidence and confirmed that the issuing authority approved this exact submitted version.</span></label>
+                    <button type="submit" class="plan-primary" :disabled="saving">Verify and publish</button>
+                </form>
+            </template>
             <form class="plan-evidence-form" x-show="row.canAttachEvidence" @submit.prevent="attachEvidence(row)">
                 <h3>Record returned authorization evidence</h3>
                 <label>Registered evidence revision<select x-model="evidence[row.id].evidenceDocumentId" required><option value="">Select exact evidence revision</option><template x-for="item in row.evidenceCandidates || []" :key="item.id"><option :value="item.id" x-text="`${item.reference} · ${item.title} · revision ${item.revisionNumber}`"></option></template></select></label>
@@ -121,7 +138,7 @@
                     <button type="submit" class="plan-secondary" x-show="row.canDecide" :disabled="saving || uploading" @click="if ($el.form.reportValidity()) act(row, 'return')">Return for Revision</button>
                     <button type="submit" class="plan-primary" x-show="row.canApprove" :disabled="saving || uploading" @click="if ($el.form.reportValidity()) act(row, 'approve')">Approve Plan</button>
                 </div>
-                <p class="plan-note" x-show="row.canDecide && !row.canApprove">Approval of proposed assignments is unavailable until external authorization evidence is connected. Return for correction remains available.</p>
+                <p class="plan-note" x-show="row.canDecide && !row.canApprove && !row.canPublish && !row.publicationBlocker">You can return this plan for revision.</p>
                 <p class="plan-note" x-show="row.canRevise">Revising creates an inactive draft for external authorization. Existing assignments retain their published or historical snapshots; saving a revision does not reassign work.</p>
             </form>
             </section>
@@ -164,32 +181,6 @@
                 </div></template>
                 @include('audit-plans.attachment')</section>
             <section class="plan-form-section plan-wizard-panel" x-show="step === 2"><header class="plan-section-heading"><span class="plan-section-icon" aria-hidden="true">02</span><div><h2>Criteria &amp; Scope</h2><p>Choose exact references and define objectives, scope and processes.</p></div></header>
-                <div class="plan-actions"><button type="button" class="plan-secondary" @click="referenceUploadOpen = !referenceUploadOpen" :aria-expanded="referenceUploadOpen">Upload reference standard or DPM</button></div>
-                <div class="plan-form-fields" x-show="referenceUploadOpen" x-cloak>
-                    <p class="plan-note">Upload a working copy or register an already-approved external copy. Registration records your attestation; it does not independently verify or grant approval.</p>
-                    <p class="plan-form-error" role="alert" x-show="referenceUploadError" x-text="referenceUploadError"></p>
-                    <div class="plan-two-columns">
-                        <label>Reference type<select x-model="referenceUpload.kind"><option value="standard">Reference standard</option><option value="dpm">DPM</option></select></label>
-                        <label>Upload as<select x-model="referenceUpload.registrationMode"><option value="working">Working copy</option><option value="external_approved">Already-approved external copy</option></select></label>
-                        <label>Owning department / office<select x-model="referenceUpload.unitId"><option value="">Select a covered unit</option><template x-for="unit in data.units.filter(unit => draft.unitIds.includes(unit.id))" :key="unit.id"><option :value="unit.id" x-text="unit.name"></option></template></select></label>
-                        <label>Document code<input x-model="referenceUpload.code" maxlength="500" placeholder="e.g. DPM-001"></label>
-                        <label>Title<input x-model="referenceUpload.title" maxlength="255"></label>
-                    </div>
-                    <div x-show="referenceUpload.registrationMode === 'external_approved'" class="plan-form-fields">
-                        <div class="plan-two-columns">
-                            <label>Source or issuing organization<input x-model="referenceUpload.source" maxlength="1000"></label>
-                            <label>External revision / edition<input x-model="referenceUpload.sourceRevision" maxlength="255"></label>
-                            <label>Approving authority<input x-model="referenceUpload.approvalAuthority" maxlength="255"></label>
-                            <label>Approval reference number<input x-model="referenceUpload.approvalReference" maxlength="500"></label>
-                            <label>Approval date<input type="date" x-model="referenceUpload.approvalDate"></label>
-                            <label>Effective date<input type="date" x-model="referenceUpload.effectiveDate"></label>
-                        </div>
-                        <label class="plan-check"><input type="checkbox" x-model="referenceUpload.approvalAttested"><span>I attest that this exact copy is already approved and currently effective, and that I am authorized to register it.</span></label>
-                    </div>
-                    <label>File<input x-ref="referenceFile" type="file" accept=".pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg" @change="referenceUpload.file = $event.target.files[0] || null"><small>PDF, Word, Excel, PowerPoint, PNG or JPEG; maximum 20 MB.</small></label>
-                    <label class="plan-check"><input type="checkbox" x-model="referenceUpload.authorized"><span>I am authorized to upload this copy.</span></label>
-                    <button type="button" class="plan-secondary" :disabled="uploading" @click="uploadPlanReference()" x-text="uploading ? 'Uploading…' : 'Upload and select'"></button>
-                </div>
                 <x-audit-plan-selector label="DPM / SCP and reference revisions" field="referenceRevisionIds" :multiple="true"
                     options="referenceOptions" value="draft.referenceRevisionIds" on-change="setPlanSelection('referenceRevisionIds', $event.detail.value)" placeholder="Search reference codes, titles or revisions..." />
                 <p class="plan-note">Working copies can be selected for a draft. Submission requires an accessible active official revision, including an ATL-registered external copy.</p><p class="plan-note" x-show="!data.references.length">No accessible references are available yet.</p><label for="plan-objectives-text">Objectives
@@ -203,7 +194,7 @@
                         @beforeinput="protectNumberedPrefix($event)" @input="if (!$event.isComposing) syncNumberedItems('scopeItems', $el)" @compositionend="syncNumberedItems('scopeItems', $el)"
                         @keydown.enter="if (!$event.isComposing) { $event.preventDefault(); insertNumberedItem('scopeItems', $el) }" @keydown.backspace="mergeNumberedItem('scopeItems', $event)"></textarea>
                     <small id="plan-scope-help" class="plan-note">Press Enter to add another scope item.</small>
-                </label><label>Audit criteria <span class="plan-required">*</span><textarea x-model="draft.criteria" maxlength="3000" rows="3" placeholder="Describe the applicable audit criteria"></textarea></label></section><section class="plan-form-section plan-wizard-panel" x-show="step === 3"><header class="plan-section-heading"><span class="plan-section-icon" aria-hidden="true">03</span><div><h2>Audit Team</h2><p>Select eligible team members without activating assignments.</p></div></header><div class="plan-preparer"><span>Preparing Audit Team Leader</span><strong x-text="data.currentPreparer?.name || 'Current authorized account'"></strong><span x-text="data.iqaRegistryVersion &amp;&amp; teamOptionsResult &amp;&amp; teamOptionsResult.preparerUnitIds.length !== draft.unitIds.length ? 'No access to this campus and covered units' : preparingClusterLabel"></span><small>Preparation permission does not confer approval authority.</small></div>
+                </label><label>Audit criteria <span class="plan-required">*</span><textarea x-ref="criteriaText" x-model="draft.criteria" maxlength="3000" rows="3" placeholder="Describe the applicable audit criteria"></textarea></label></section><section class="plan-form-section plan-wizard-panel" x-show="step === 3"><header class="plan-section-heading"><span class="plan-section-icon" aria-hidden="true">03</span><div><h2>Audit Team</h2><p>Select eligible team members without activating assignments.</p></div></header><div class="plan-preparer"><span>Preparing Audit Team Leader</span><strong x-text="data.currentPreparer?.name || 'Current authorized account'"></strong><span x-text="data.iqaRegistryVersion &amp;&amp; teamOptionsResult &amp;&amp; teamOptionsResult.preparerUnitIds.length !== draft.unitIds.length ? 'No access to this campus and covered units' : preparingClusterLabel"></span><small>Preparation permission does not confer approval authority.</small></div>
                 <div class="plan-team-check" x-show="data.iqaRegistryVersion"><button type="button" class="plan-secondary" @click="refreshTeamOptions()" :disabled="teamOptionsLoading">Revalidate team eligibility</button><p role="status" x-show="teamOptionsLoading">Checking current campus, account scope and covered-unit eligibility…</p><p x-page-notice role="alert" x-show="teamOptionsError" x-text="teamOptionsError"></p></div>
                 <x-audit-plan-selector label="Audit team members" field="teamMembers" :multiple="true"
                     options="eligibleTeamOptions" value="teamIds" on-change="setTeamSelection($event.detail.value)" placeholder="Search eligible auditors..." />
@@ -216,5 +207,16 @@
         </form>
     </dialog>
     @include('audit-plans.schedule-entry')
+    <dialog x-ref="exitConfirmation" class="attention-dialog attention-confirmation"
+        aria-labelledby="audit-plan-exit-title" aria-describedby="audit-plan-exit-description">
+        <header><h2 id="audit-plan-exit-title" x-text="exitAction === 'reload' ? 'Reload Audit Plans?' : 'Discard audit plan changes?'"></h2></header>
+        <div class="attention-dialog-body">
+            <p id="audit-plan-exit-description">Your unsaved audit plan changes will be discarded.</p>
+        </div>
+        <footer>
+            <button type="button" class="attention-button" autofocus @click="$refs.exitConfirmation.close()">Keep editing</button>
+            <button type="button" class="attention-button is-primary" @click="confirmEditorExit()" x-text="exitAction === 'reload' ? 'Reload' : 'Discard'"></button>
+        </footer>
+    </dialog>
 </section>
 @endsection

@@ -17,6 +17,7 @@ module.exports = async function verifySelectors({evaluate, wait, send, delay, wi
         await open(name,index);
         await wait(`!!selector.$refs.results.querySelector('[role="option"][id="'+selector.optionId(${JSON.stringify(id)})+'"]')`);
         await evaluate(`selector.$refs.results.querySelector('[role="option"][id="'+selector.optionId(${JSON.stringify(id)})+'"]')?.click()`);
+        await wait('!selector.open && selector.$refs.results.hidden && !selector.$refs.results.matches(":popover-open")');
     };
     const remove = async (name, id, index = 0) => {
         await wait(`!!${find(name,index)}`);
@@ -88,6 +89,7 @@ module.exports = async function verifySelectors({evaluate, wait, send, delay, wi
             const selectedId = await evaluate('selector.matches[selector.index].id');
             await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
             await wait(`selector.ids.includes(${JSON.stringify(selectedId)})`);
+            await wait('!selector.open && selector.$refs.results.hidden && document.activeElement === selector.$refs.input');
             if (await evaluate('selector.multiple')) {
                 assert.equal(await evaluate('selector.query'),'','Multi-selection clears the search');
                 assert.equal(await evaluate('new Set(selector.ids).size===selector.ids.length'),true,'No duplicate selections');

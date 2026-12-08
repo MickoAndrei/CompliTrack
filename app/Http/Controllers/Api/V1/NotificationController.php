@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\Notification;
+use App\Models\NotificationBroadcast;
 use App\Services\AtlWorkspace;
 use App\Services\AuditLogService;
 use App\Services\RoleScopeService;
@@ -21,11 +22,15 @@ class NotificationController extends Controller
     public function index(Request $request)
     {
         $request->validate([
-            'status' => ['nullable', 'in:all,unread,read'],
+            'status' => ['nullable', 'in:all,unread,read,sent'],
             'search' => ['nullable', 'string', 'max:200'],
             'type' => ['nullable', 'string', 'max:100'],
             'countOnly' => ['sometimes', 'boolean'],
         ]);
+        if ($request->query('status') === 'sent') {
+            return $this->sentBroadcasts($request);
+        }
+
         $query = $this->scopes->notifications($request->user());
         if ($request->boolean('unread')) {
             $query->where('isRead', false);
@@ -127,6 +132,45 @@ class NotificationController extends Controller
     public function broadcastOptions(Request $request, StructuredBroadcast $broadcast)
     {
         return response()->json($broadcast->options($request->user()));
+    }
+
+    private function sentBroadcasts(Request $request)
+    {
+        $actor = $request->user();
+        abort_unless((int) $actor->roleId === 1, 403);
+
+        $query = NotificationBroadcast::where('senderId', MongoId::parse((string) $actor->getKey()))
+            ->where('announcement.senderRole', 1)
+            ->where('complete', true);
+        if ($request->filled('search')) {
+            $search = '/'.preg_quote(trim((string) $request->query('search')), '/').'/i';
+            $query->where(fn ($query) => $query->where('form.title', 'regex', $search)->orWhere('message', 'regex', $search));
+        }
+        if ($request->boolean('countOnly')) {
+            return response()->json(['data' => [], 'meta' => ['total' => $query->count()]]);
+        }
+
+        $page = $query->orderBy('sentAt', 'desc')->orderBy('_id', 'desc')
+            ->paginate(min(max((int) $request->query('perPage', 20), 1), 100));
+
+        return response()->json([
+            'data' => $page->getCollection()->map(fn (NotificationBroadcast $broadcast) => [
+                '_id' => (string) $broadcast->getKey(),
+                'title' => $broadcast->form['title'],
+                'message' => $broadcast->message,
+                'announcement' => $broadcast->announcement,
+                'category' => 'Announcement',
+                'isSent' => true,
+                'recipientCount' => count($broadcast->form['recipientIds']),
+                'createdAt' => $broadcast->sentAt,
+            ]),
+            'meta' => [
+                'currentPage' => $page->currentPage(),
+                'perPage' => $page->perPage(),
+                'total' => $page->total(),
+                'lastPage' => $page->lastPage(),
+            ],
+        ]);
     }
 
     public function broadcast(Request $request, StructuredBroadcast $broadcast)

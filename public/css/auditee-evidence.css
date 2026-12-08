@@ -122,7 +122,7 @@
 .evidence-modal .workflow-form { gap:16px; }
 .evidence-modal .workflow-form label { min-width:0; }
 .evidence-modal .workflow-form input[type="checkbox"] { width:16px; height:16px; }
-.evidence-modal :focus-visible { outline:3px solid #ffca2b; outline-offset:3px; }
+.evidence-modal :is(a, button, select, summary, input[type="checkbox"], input[type="radio"]):focus-visible { outline:3px solid #ffca2b; outline-offset:3px; }
 .evidence-loading { display:grid; gap:18px; padding:8px 0; }
 .evidence-loading > span { height:95px; border-radius:10px; background:linear-gradient(100deg,#f1f4f8,#e5eaf1,#f1f4f8); background-size:200% 100%; animation:evidence-shimmer 1.5s linear infinite; }
 .evidence-loading > span:first-child { height:40px; width:70%; }
@@ -136,3 +136,28 @@
 @media(max-width:480px) { .evidence-tabs { width:100%; }.evidence-tabs a { padding:10px; flex:1; font-size:12px; gap:6px; }.evidence-tabs svg { width:15px; height:15px; }.evidence-request-card { padding:16px; }.evidence-card-meta > div { flex-direction:column; gap:3px; }.evidence-card-meta dd { text-align:left; padding-left:21px; }.evidence-detail-meta { grid-template-columns:1fr; gap:14px; }.evidence-empty { padding:34px 4px; }.evidence-modal-footer { gap:10px; } }
 @media(prefers-reduced-motion:reduce) { .evidence-loading > span { animation:none; } }
 .evidence-status-history{display:grid;gap:8px;margin:0;padding:0;list-style:none}.evidence-status-history li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #e5eaf1;font-size:12px}.evidence-status-history span{color:#697586;white-space:nowrap}
+
+/* Dark theme support for Auditee evidence requests and details dialog. */
+html[data-theme="dark"] body #main-content .evidence-page{color:var(--appearance-text)}
+html[data-theme="dark"] body #main-content .evidence-page :is(.evidence-tabs,.evidence-summary-card,.evidence-workspace,.evidence-request-card,.evidence-modal,.evidence-modal-footer){background:var(--appearance-surface);color:var(--appearance-text);border-color:var(--appearance-border)}
+html[data-theme="dark"] body #main-content .evidence-page :is(h2,h3,h4,.evidence-summary-card strong,.evidence-card-meta dd,.evidence-detail-meta dd,.evidence-requirements strong,.evidence-status-history strong){color:var(--appearance-text)}
+html[data-theme="dark"] body #main-content .evidence-page :is(.evidence-summary-card p,.evidence-audit-reference,.evidence-description,.evidence-card-meta dt,.evidence-privacy,.evidence-pagination,.evidence-empty p,.evidence-detail-meta dt,.evidence-request-description,.evidence-requirements span,.evidence-history-entry .evidence-section-heading>span,.evidence-loading p,.evidence-status-history span){color:var(--appearance-muted)}
+html[data-theme="dark"] body #main-content .evidence-page :is(.evidence-count,.evidence-view-toggle,.evidence-detail-meta,.evidence-requirements p,.evidence-history-entry,.evidence-read-only,.evidence-page-button,.evidence-card-actions .workflow-secondary,.evidence-modal-footer button,.evidence-modal-close){background:var(--appearance-elevated);color:var(--appearance-text);border-color:var(--appearance-border)}
+html[data-theme="dark"] body #main-content .evidence-page :is(.evidence-page-button:hover:not(.is-disabled),.evidence-card-actions .workflow-secondary:hover,.evidence-modal-close:hover,.evidence-tabs a:hover:not([aria-current]),.evidence-view-toggle>button[aria-pressed="true"]){background:var(--appearance-hover);color:var(--appearance-text)}
+html[data-theme="dark"] body #main-content .evidence-page .evidence-view-toggle>button:not([aria-pressed="true"]){color:var(--appearance-muted)}
+html[data-theme="dark"] body #main-content .evidence-page .evidence-tabs a:not([aria-current]){color:var(--appearance-muted)}
+html[data-theme="dark"] body #main-content .evidence-page .evidence-tabs a[aria-current]{background:#295487;color:#fff}
+html[data-theme="dark"] body #main-content .evidence-page :is(.evidence-card-actions,.evidence-detail-section+.evidence-detail-section,.evidence-status-history li){border-color:var(--appearance-border)}
+html[data-theme="dark"] body #main-content .evidence-page .evidence-summary-icon{background:#332455;color:#dfc2ff}
+html[data-theme="dark"] body #main-content .evidence-page .evidence-summary-card:nth-child(2) .evidence-summary-icon{background:#482b38;color:#fca5a5}
+html[data-theme="dark"] body #main-content .evidence-page .evidence-summary-card:nth-child(3) .evidence-summary-icon{background:#203a60;color:#93c5fd}
+html[data-theme="dark"] body #main-content .evidence-page .evidence-summary-card:nth-child(4) .evidence-summary-icon{background:var(--appearance-elevated);color:var(--appearance-muted)}
+html[data-theme="dark"] body #main-content .evidence-page .evidence-card-icon{background:#203a60;color:#93c5fd}
+html[data-theme="dark"] body #main-content .evidence-page .evidence-empty-icon{background:#473720;color:#ffdf80}
+html[data-theme="dark"] body #main-content .evidence-page .evidence-status{background:var(--appearance-elevated);color:var(--appearance-text);border-color:var(--appearance-border)}
+html[data-theme="dark"] body #main-content .evidence-page .evidence-status:is([data-status="requested"],[data-status="needs_information"]),
+html[data-theme="dark"] body #main-content .evidence-page :is(.evidence-card-note,.evidence-review){background:#37301e;color:#f7e5b1;border-color:#705b27}
+html[data-theme="dark"] body #main-content .evidence-page .evidence-status[data-status="response_submitted"]{background:#203a60;color:#bfdbfe;border-color:#34578a}
+html[data-theme="dark"] body #main-content .evidence-page .evidence-status[data-status="reviewed"]{background:#153b32;color:#a7f3d0;border-color:#266052}
+html[data-theme="dark"] body #main-content .evidence-page .evidence-download{color:var(--appearance-link)}
+html[data-theme="dark"] body #main-content .evidence-page .evidence-loading>span{background-image:linear-gradient(100deg,var(--appearance-border),var(--appearance-elevated),var(--appearance-border))}

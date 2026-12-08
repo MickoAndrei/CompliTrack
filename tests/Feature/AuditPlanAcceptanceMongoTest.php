@@ -136,7 +136,9 @@ class AuditPlanAcceptanceMongoTest extends TestCase
         $makeFile = fn () => \Illuminate\Http\UploadedFile::fake()->createWithContent('dpm.pdf', "%PDF-1.4\nSynthetic reference");
         $this->actingAs($this->otherAuditee)->post('/api/v1/documents/upload', $payload + ['file' => $makeFile()], ['Accept' => 'application/json'])->assertForbidden();
         $this->actingAs($this->atl)->post('/api/v1/documents/upload', array_replace($payload, ['documentClass' => 'organizational_record', 'file' => $makeFile()]), ['Accept' => 'application/json'])->assertUnprocessable();
-        $this->get('/audit-plans')->assertOk()->assertSee('Upload reference standard or DPM')->assertSee('Upload and select');
+        $this->get('/admin/documents')->assertOk()->assertSee('Upload DPM or reference standard');
+        $this->get('/audit-plans')->assertOk()->assertSee('DPM / SCP and reference revisions')
+            ->assertDontSee('Upload reference standard or DPM');
         $id = $this->post('/api/v1/documents/upload', $payload + ['file' => $makeFile()], ['Accept' => 'application/json'])
             ->assertCreated()->assertJsonPath('data.referenceKind', 'dpm')->assertJsonPath('data.revisionKind', 'working')
             ->assertJsonPath('data.revisionState', 'draft')->json('data._id');
@@ -146,8 +148,12 @@ class AuditPlanAcceptanceMongoTest extends TestCase
         $this->post('/api/v1/documents/upload', array_replace($payload, ['referenceKind' => 'standard',
             'documentReference' => 'SYN-ISO-UPLOAD', 'title' => 'Synthetic standard', 'file' => $makeFile()]), ['Accept' => 'application/json'])
             ->assertCreated()->assertJsonPath('data.referenceKind', 'standard');
+        $references = '/api/v1/documents?repositoryArea=reference_standards&scope=authorized';
+        $this->getJson($references)->assertOk()->assertJsonCount(2, 'data')
+            ->assertJsonFragment(['title' => 'Synthetic DPM'])->assertJsonFragment(['title' => 'Synthetic standard']);
         $this->getJson('/api/v1/audit-plans')->assertOk()->assertJsonFragment(['revisionId' => $id]);
         $this->actingAs($this->otherAuditee)->getJson('/api/v1/documents/'.$id)->assertNotFound();
+        $this->getJson($references)->assertOk()->assertJsonCount(0, 'data');
         $this->actingAs($this->atl);
         $start = now(config('system.timezone', 'Asia/Manila'))->addDays(2)->toDateString();
         $header = ['cycle' => 'Reference draft test', 'objectives' => 'Verify synthetic reference selection.',
@@ -428,6 +434,47 @@ class AuditPlanAcceptanceMongoTest extends TestCase
         $this->assertCount(2, app(AuditPlanPublisher::class)->publish($this->atl, $this->planDocument->fresh()));
         $this->assertCount(2, app(AuditPlanPublisher::class)->publish($this->atl, $this->planDocument->fresh()));
         $this->assertSame(2, Audit::count(), 'A joint session produces only explicit pairs; meetings and breaks produce no tasks.');
+    }
+
+    public function test_only_super_admin_can_verify_and_publish_exact_evidence_and_notify_active_users_once(): void
+    {
+        [, $snapshot] = $this->submitSyntheticPlan();
+        $planId = $this->planDocument->getKey();
+        $this->postJson("/api/v1/audit-plans/{$planId}/authorization-evidence", [
+            'planVersion' => $snapshot['planVersion'], 'snapshotHash' => $snapshot['snapshotHash'],
+            'evidenceDocumentId' => (string) $this->authorizationDocument->getKey(),
+            'authorizationReference' => 'SYN-EXTERNAL-AUTH', 'issuerOrganizationType' => 'unit',
+            'issuerOrganizationId' => (string) $this->unit->getKey(),
+            'authorizationDate' => now(config('system.timezone', 'Asia/Manila'))->toDateString(),
+        ])->assertCreated();
+        $evidence = AuditPlanAuthorizationEvidence::firstOrFail();
+        $super = User::create(['fullName' => 'Synthetic Super Admin', 'roleId' => 0, 'isActive' => true]);
+        $inactive = User::create(['fullName' => 'Synthetic Inactive Account', 'roleId' => 3, 'isActive' => false]);
+        $request = [
+            'planVersion' => $snapshot['planVersion'], 'snapshotHash' => $snapshot['snapshotHash'],
+            'evidenceId' => (string) $evidence->getKey(), 'confirmed' => true, 'remarks' => 'Compared the signed approval to the submitted version.',
+        ];
+        $route = "/api/v1/audit-plans/{$planId}/publish";
+        $this->postJson($route, $request)->assertForbidden();
+        $this->actingAs($super)->get('/audit-plans')->assertOk();
+        $this->getJson('/api/v1/audit-plans')->assertOk()->assertJsonPath('plans.0.canPublish', true);
+        $this->postJson($route, array_replace($request, ['confirmed' => false]))->assertUnprocessable();
+        $this->postJson($route, array_replace($request, ['planVersion' => $snapshot['planVersion'] + 1]))->assertConflict();
+        $this->assertSame('unverified', $evidence->fresh()->verificationStatus);
+        $this->assertSame(0, Audit::count());
+
+        $this->postJson($route, $request)->assertOk();
+        $this->postJson($route, $request)->assertOk();
+        $this->assertSame('verified', $evidence->fresh()->verificationStatus);
+        $this->assertSame((string) $super->getKey(), (string) $evidence->fresh()->verifiedByUserId);
+        $this->assertSame('published', $this->planDocument->fresh()->auditPlan['status']);
+        $this->assertSame(1, Audit::count());
+        $this->assertSame((string) $this->atl->getKey(), (string) Audit::firstOrFail()->reviewerId);
+        foreach ([$this->auditor, $this->atl, $this->auditee, $this->otherAuditee, $super] as $recipient) {
+            $this->assertSame(1, Notification::where('recipientUserId', new ObjectId((string) $recipient->getKey()))
+                ->whereIn('type', ['audit_plan_published', 'audit_plan_published_assignment'])->count(), $recipient->fullName);
+        }
+        $this->assertSame(0, Notification::where('recipientUserId', new ObjectId((string) $inactive->getKey()))->count());
     }
 
     public function test_exact_evidence_and_verified_synthetic_publication_are_atomic_idempotent_and_visible(): void

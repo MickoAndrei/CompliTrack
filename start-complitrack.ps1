@@ -250,7 +250,11 @@ if ($LASTEXITCODE -ne 0) {
 if ($SkipMongoBootstrap) {
     Write-Host "MongoDB migrations and seeding explicitly skipped for this controlled restart."
 } else {
-    # Remember completion per active target without storing the credential-bearing URI.
+    Write-Host "Checking for pending migrations on the configured MongoDB database..."
+    php artisan migrate --force
+    if ($LASTEXITCODE -ne 0) { throw "MongoDB migrations failed. Check the active MongoDB configuration in .env." }
+
+    # Remember seeding completion per target without storing the credential-bearing URI.
     $mongoTargetHashInput = "{0}|{1}" -f $script:ActiveMongoUri, $script:ActiveMongoDatabase
     $sha256 = [System.Security.Cryptography.SHA256]::Create()
     try {
@@ -261,12 +265,8 @@ if ($SkipMongoBootstrap) {
     $bootstrapMarker = Join-Path $repoRoot "storage\app\mongo-bootstrap-$mongoTargetHash.done"
 
     if (Test-Path $bootstrapMarker) {
-        Write-Host "MongoDB migrations and seeding already completed for this .env database target; skipping."
+        Write-Host "MongoDB seeding already completed for this .env database target; skipping seeding."
     } else {
-        Write-Host "Running Laravel migrations against the configured MongoDB database..."
-        php artisan migrate --force
-        if ($LASTEXITCODE -ne 0) { throw "MongoDB migrations failed. Check the active MongoDB configuration in .env." }
-
         Write-Host "Seeding the configured MongoDB database..."
         php artisan db:seed --force
         if ($LASTEXITCODE -ne 0) { throw "MongoDB seeding failed. Check the active MongoDB configuration in .env." }
@@ -274,7 +274,7 @@ if ($SkipMongoBootstrap) {
         $markerDirectory = Split-Path -Parent $bootstrapMarker
         New-Item -ItemType Directory -Force -Path $markerDirectory | Out-Null
         Set-Content -Path $bootstrapMarker -Value "Completed $(Get-Date -Format o)"
-        Write-Host "  [OK] MongoDB migrations and seeding complete; future starts will skip them for this database target."
+        Write-Host "  [OK] MongoDB seeding complete for this database target."
     }
 }
 
@@ -327,7 +327,20 @@ if (-not $schedulerRunning) {
 
 if ($RebuildFrontend -and $SkipFrontendBuild) { throw "Choose either -RebuildFrontend or -SkipFrontendBuild." }
 $frontendManifest = Join-Path $repoRoot "public\build\manifest.json"
-if (-not $SkipFrontendBuild -and ($RebuildFrontend -or -not (Test-Path -LiteralPath $frontendManifest))) {
+$manifest = Get-Item -LiteralPath $frontendManifest -ErrorAction SilentlyContinue
+$frontendOutdated = -not $manifest
+if (-not $SkipFrontendBuild -and $manifest -and -not $RebuildFrontend) {
+    # Tunnel requests use the production build even when Vite is running locally.
+    $frontendInputs = @('resources\js', 'resources\css', 'resources\views', 'vite.config.js', 'package.json', 'package-lock.json')
+    $frontendOutdated = $null -ne ($frontendInputs | ForEach-Object {
+        $inputPath = Join-Path $repoRoot $_
+        Get-Item -LiteralPath $inputPath
+        if (Test-Path -LiteralPath $inputPath -PathType Container) {
+            Get-ChildItem -LiteralPath $inputPath -Recurse
+        }
+    } | Where-Object { $_.LastWriteTimeUtc -gt $manifest.LastWriteTimeUtc } | Select-Object -First 1)
+}
+if (-not $SkipFrontendBuild -and ($RebuildFrontend -or $frontendOutdated)) {
     Write-Host "Building frontend..."
     $buildArgs = "/d /s /c `"`"$npmCommand`" run build > `"$logDir\frontend-build.log`" 2>&1`""
     & $env:ComSpec $buildArgs | Out-Null

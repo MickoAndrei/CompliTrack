@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\{ArchiveDocument, Campus, Department, User};
-use App\Services\{AuditAssignment, AuditPlanAuthorization, AuditPlanPermissions, AuditPlanWorkflow, QmsArchiveAccess};
+use App\Services\{AuditAssignment, AuditPlanAuthorization, AuditPlanPermissions, AuditPlanPublisher, AuditPlanWorkflow, QmsArchiveAccess};
 use App\Support\MongoId;
 use Illuminate\Http\Request;
 
@@ -15,18 +15,24 @@ class AuditPlanController extends Controller
         $actor = User::query()->project(['avatarData' => 0])->find($request->user()->getKey());
         abort_unless($actor && $actor->isActive, 403);
         $approve = app(AuditPlanPermissions::class)->allows($actor, false);
+        $superAdmin = (int) $actor->roleId === 0;
         $prepare = app(\App\Services\QmsRepositoryPolicy::class)->leader($actor);
         if (!$approve && !$prepare && (int) $actor->roleId === 1) {
             abort(403, 'No active administrative unit scope is available for audit plan preparation. Ask a Super Admin to review your assigned administrative scope and enabled organizational units.');
         }
-        abort_unless($approve || $prepare, 403, 'Audit plan preparation or approval permission is required.');
+        abort_unless($approve || $prepare || $superAdmin, 403, 'Audit plan preparation or approval permission is required.');
         $workflow = app(AuditPlanWorkflow::class);
-        $query = $approve ? $workflow->approvalQuery($actor) : app(QmsArchiveAccess::class)->documents($actor);
-        $plans = $query->whereNotNull('auditPlan')->get()->map(function ($archive) use ($actor, $approve, $workflow) {
+        $query = $approve || $superAdmin ? $workflow->approvalQuery($actor) : app(QmsArchiveAccess::class)->documents($actor);
+        if ($superAdmin && !$approve) {
+            $query->where('auditPlan.workflowSchema', '>=', 2)->whereIn('auditPlan.status', ['submitted', 'published']);
+        }
+        $plans = $query->whereNull('deletedAt')->whereNotNull('auditPlan')->get()->map(function ($archive) use ($actor, $approve, $superAdmin, $workflow) {
             $plan = $archive->auditPlan;
             $canPrepare = $workflow->canPrepare($actor, $archive);
             $authorization = app(AuditPlanAuthorization::class);
             $evidence = $authorization->cards($archive);
+            $currentEvidence = collect($evidence)->contains('matchesCurrentSnapshot', true);
+            $externalAuthorization = (int) ($plan['workflowSchema'] ?? 1) >= 2;
             $snapshot = app(\App\Services\AuditPlanExport::class)->payload($archive);
             return ['id' => (string) $archive->getKey(), 'title' => $archive->title ?: $archive->originalName,
                 'reference' => $archive->documentReference ?: $archive->fileCode, 'plan' => $plan,
@@ -35,8 +41,8 @@ class AuditPlanController extends Controller
                 'attachment' => app(\App\Services\AuditPlanAttachment::class)->card($archive, $actor),
                 'legacyWarning' => !$archive->auditPlanInline && (!\App\Services\AuditPlanDocument::eligible($archive) || !\App\Support\IndependenceProcedure::meaningful($plan['header']['procedureReference'] ?? null))
                     ? 'Legacy plan: document classification or independence procedure needs confirmation on revision. Historical approval and assignment snapshots are preserved.' : null,
-                'stateLabel' => $plan['status'] === 'submitted' && (int) ($plan['workflowSchema'] ?? 1) >= 2
-                    ? ($evidence === [] ? 'Pending External Authorization' : 'Evidence Recorded — Verification Pending')
+                'stateLabel' => $plan['status'] === 'submitted' && $externalAuthorization
+                    ? ($currentEvidence ? 'Evidence Recorded — Verification Pending' : 'Pending External Authorization')
                     : (AuditPlanWorkflow::LABELS[$plan['status']] ?? 'Unknown'),
                 'canEdit' => $canPrepare && in_array($plan['status'], ['draft', 'returned'], true),
                 'canRevise' => $canPrepare && in_array($plan['status'], ['accepted', 'published'], true),
@@ -44,9 +50,12 @@ class AuditPlanController extends Controller
                 'canDecide' => $approve && $archive->revisionKind !== \App\Services\QmsDocumentIdentity::REVISION_OFFICIAL && $plan['status'] === 'submitted',
                 'canApprove' => $approve && $archive->revisionKind !== \App\Services\QmsDocumentIdentity::REVISION_OFFICIAL && $plan['status'] === 'submitted' && (int) ($plan['workflowSchema'] ?? 1) < 2 && empty($plan['header']['assignments']),
                 'canAttachEvidence' => $canPrepare && $plan['status'] === 'submitted' && (int) ($plan['workflowSchema'] ?? 1) >= 2,
-                'canPublish' => false,
-                'publicationBlocker' => (int) ($plan['workflowSchema'] ?? 1) >= 2 && $plan['status'] !== 'published'
-                    ? 'Publication remains unavailable until the authorized institutional verification procedure is established.' : null,
+                'canPublish' => $superAdmin && $externalAuthorization && $plan['status'] === 'submitted' && $currentEvidence
+                    && $archive->revisionKind !== \App\Services\QmsDocumentIdentity::REVISION_OFFICIAL,
+                'publicationBlocker' => $externalAuthorization && $plan['status'] === 'submitted'
+                    ? ($currentEvidence ? ($superAdmin ? null : 'A Super Admin must verify the evidence and publish this plan.')
+                        : 'Record authorization evidence for this submitted version before a Super Admin can publish it.')
+                    : null,
                 'authorizationEvidence' => $evidence,
                 'preparationSnapshotHash' => $snapshot['snapshotHash'],
                 'evidenceCandidates' => $canPrepare ? $authorization->evidenceCandidates($actor, $archive) : [],
@@ -268,5 +277,22 @@ class AuditPlanController extends Controller
                 : 'This exact authorization evidence was already recorded.',
             'evidence' => app(AuditPlanAuthorization::class)->cards($plan),
         ], $record->wasRecentlyCreated ? 201 : 200)->header('Cache-Control', 'private, no-store');
+    }
+
+    public function publish(Request $request, string $id)
+    {
+        $actor = User::query()->project(['avatarData' => 0])->find($request->user()->getKey());
+        abort_unless($actor && $actor->isActive && (int) $actor->roleId === 0, 403);
+        $data = $request->validate([
+            'planVersion' => 'required|integer|min:1',
+            'snapshotHash' => ['required', 'string', 'regex:/^sha256:[a-f0-9]{64}$/'],
+            'evidenceId' => ['required', 'string', 'regex:/^[a-f0-9]{24}$/'],
+            'remarks' => 'required|string|max:3000',
+            'confirmed' => 'accepted',
+        ]);
+        $plan = app(AuditPlanWorkflow::class)->approvalQuery($actor)->whereNull('deletedAt')->findOrFail(MongoId::parse($id));
+        app(AuditPlanPublisher::class)->publish($actor, $plan, $data);
+
+        return response()->json(['message' => 'Audit plan published. Active users were notified.']);
     }
 }

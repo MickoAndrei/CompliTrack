@@ -363,6 +363,11 @@ html[data-theme="dark"] .plan-page .audit-plans-table .plan-schedule-heading sma
 .plan-schedule-preserve { white-space:pre-wrap; }
 .plan-schedule-table td > div + div:not(.plan-schedule-row-actions) { margin-top:5px; }
 .plan-schedule-row-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
-.plan-schedule-row-actions button { min-height:32px; padding:5px 10px; font-size:.75rem; }
+.plan-prepare-editor .plan-schedule-row-actions > .plan-secondary {
+    min-height:32px;
+    padding:4px 10px;
+    font-size:.75rem;
+    line-height:1.25;
+}
 .plan-schedule-meeting { text-align:center !important; font-weight:600; }
 .plan-schedule-meeting .plan-schedule-row-actions { justify-content:flex-end; }

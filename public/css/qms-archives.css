@@ -226,6 +226,8 @@ html:has(.qms-explorer){height:100%;overflow:hidden;scrollbar-gutter:auto}body:h
 .qms-explorer .attention-pagination{margin-top:0;justify-content:space-between}
 @media(max-width:700px){
   .qms-explorer .qms-browser-controls{flex-wrap:wrap;gap:8px}
+  .qms-explorer .qms-browser-controls>.qms-search-actions{max-width:100%}
+  .qms-explorer .qms-browser-controls .qms-new-control{flex-wrap:wrap;gap:8px}
   .qms-explorer .qms-browser-controls>.qms-view-nav,
   .qms-explorer .qms-browser-controls>.qms-skeleton-view-nav{order:1;flex-basis:100%}
   .qms-explorer .qms-browser-controls>.qms-skeleton-layout{margin-left:auto}

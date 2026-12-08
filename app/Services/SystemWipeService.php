@@ -68,6 +68,7 @@ class SystemWipeService
             }
             app(SystemSettingsService::class)->update(function ($state) {
                 $state['lastBackup'] = null;
+                unset($state['lastRestoreDrillAt']);
                 $state['backupError'] = null;
                 $state['rotationPending'] = false;
 

@@ -34,18 +34,33 @@ Route::prefix('v1')->group(function () {
 
     Route::middleware(['auth:sanctum,api', EnsureUserIsActive::class, \App\Http\Middleware\SystemAccess::class])->group(function () {
         Route::get('/auth/me', [AuthController::class, 'me']);
-        Route::get('/organizations', [\App\Http\Controllers\Api\V1\OrganizationController::class, 'index']);
-        Route::middleware('role:0')->group(function () {
-            Route::get('/organizations/search', [\App\Http\Controllers\Api\V1\OrganizationController::class, 'search'])->middleware('throttle:60,1');
-            Route::get('/organizations/{level}/{id}/impact', [\App\Http\Controllers\Api\V1\OrganizationController::class, 'impact']);
-            Route::post('/organizations', [\App\Http\Controllers\Api\V1\OrganizationController::class, 'store']);
-            Route::patch('/organizations/{level}/{id}', [\App\Http\Controllers\Api\V1\OrganizationController::class, 'update']);
-            Route::patch('/users/{id}/organizational-scopes', [\App\Http\Controllers\Api\V1\OrganizationController::class, 'scopes']);
-        });
         Route::get('/auth/avatar', [AuthController::class, 'avatar']);
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::patch('/auth/password', [AuthController::class, 'changePassword']);
         Route::post('/auth/avatar', [AuthController::class, 'uploadAvatar']);
+    });
+});
+
+Route::prefix('v2')->group(function () {
+    Route::get('/version', fn () => response()->json([
+        'version' => config('app.version'),
+        'api' => 'v2',
+    ]));
+
+    // Auth (public)
+    Route::post('/auth/login', [AuthController::class, 'login'])->middleware(['throttle:5,1', \App\Http\Middleware\SystemAccess::class]);
+    Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword']);
+    Route::post('/auth/reset-password', [AuthController::class, 'resetPassword']);
+    Route::post('/auth/password-reset-status', [AuthController::class, 'resetStatus'])->middleware('throttle:60,1');
+
+    Route::middleware(['auth:sanctum,api', EnsureUserIsActive::class, \App\Http\Middleware\SystemAccess::class])->group(function () {
+        Route::get('/auth/me', [AuthController::class, 'me']);
+        Route::get('/auth/avatar', [AuthController::class, 'avatar']);
+        Route::post('/auth/logout', [AuthController::class, 'logout']);
+        Route::patch('/auth/password', [AuthController::class, 'changePassword']);
+        Route::post('/auth/avatar', [AuthController::class, 'uploadAvatar']);
+    });
+});
 
         Route::middleware('role:0,1,2')->get('/directory/auditees', [UserController::class, 'auditees']);
         Route::middleware('role:0,1,2,3')->get('/directory/departments', [DepartmentController::class, 'index']);
@@ -72,6 +87,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/audit-plans/{id}/export', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'export']);
         Route::get('/audit-plans/{id}/export/print', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'printableExport']);
         Route::post('/audit-plans/{id}/authorization-evidence', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'attachEvidence']);
+        Route::middleware('role:0')->post('/audit-plans/{id}/publish', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'publish']);
         Route::post('/audit-plans/{id}', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'update']);
         Route::middleware('role:0,1')->group(function () {
             Route::apiResource('users', UserController::class)->only(['index', 'show'])->parameters(['users' => 'id']);

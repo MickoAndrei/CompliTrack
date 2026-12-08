@@ -28,6 +28,8 @@ const requests = [];
 let failNotifications = false;
 let notificationDelay = 0;
 let origin;
+let sentBroadcast;
+let broadcastOptionsUnavailable = false;
 const json = (response, value, status = 200) => { response.writeHead(status, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(value)); };
 const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost');
@@ -38,7 +40,16 @@ const server = http.createServer(async (request, response) => {
         const payload = JSON.parse(body);
         assert.equal(payload.title, 'Audit review');
         assert.deepEqual(payload.recipientIds, [userRows[0]._id]);
+        sentBroadcast = {
+            _id: 'bbbbbbbbbbbbbbbbbbbbbbbb', title: payload.title, isSent: true, recipientCount: payload.recipientIds.length,
+            category: 'Announcement', createdAt: '2026-11-08T15:12:00Z',
+            announcement: { sender: 'Review coordinator', department: 'Engineering', priority: payload.priority,
+                details: { who: payload.who, what: payload.what, when: 'No specific schedule', where: payload.locationType, how: payload.how } },
+        };
         return json(response, { message: 'Broadcast notification sent successfully.' }, 201);
+    }
+    if (url.pathname === '/api/v1/notifications/broadcast-options' && broadcastOptionsUnavailable) {
+        return json(response, { departments: [], users: [], allDepartments: false, departmentUnavailableReason: 'cluster_assignment_required' });
     }
     if (url.pathname === '/api/v1/notifications/broadcast-options') return json(response, {
         departments: [{ id: departmentRows[0]._id, name: departmentRows[0].departmentName }],
@@ -49,6 +60,10 @@ const server = http.createServer(async (request, response) => {
         if (notificationDelay) await pause(notificationDelay);
         if (failNotifications) return json(response, { message: 'Notifications are temporarily unavailable.' }, 503);
         const status = url.searchParams.get('status');
+        if (status === 'sent') {
+            const data = sentBroadcast ? [sentBroadcast] : [];
+            return json(response, { data, meta: { total: data.length, currentPage: 1, lastPage: 1 } });
+        }
         const unread = url.searchParams.get('unread') === 'true' || status === 'unread';
         const search = (url.searchParams.get('search') || '').toLowerCase();
         const rows = notices.filter(row => (!unread || !row.isRead) && !row.isCleared && (status !== 'read' || row.isRead)
@@ -132,8 +147,26 @@ const server = http.createServer(async (request, response) => {
                 assert.equal(state.count, 3); assert.equal(state.overflow, false, `Inbox role ${role}, ${width}px fits`); assert.equal(state.table, false);
                 assert.ok(state.text.includes('Evidence uploaded'));
                 await waitFor("document.querySelector('.notification-item .broadcast-card')?.innerText.includes('Upload evidence')");
+                await waitFor("document.querySelector('.notification-item.is-announcement .notification-symbol svg.lucide-megaphone') && document.querySelector('.notification-item.is-announcement .broadcast-details svg.lucide-map-pin')");
+                assert.equal(await evaluate(`(() => {
+                    const card = document.querySelector('.notification-item.is-announcement');
+                    const details = card.querySelector('.broadcast-card').getBoundingClientRect();
+                    const symbol = card.querySelector('.notification-symbol').getBoundingClientRect();
+                    const metadata = card.querySelector('.notification-footer .notification-metadata').getBoundingClientRect();
+                    const action = card.querySelector('.notification-actions .is-primary').getBoundingClientRect();
+                    return ${width > 640
+                        ? 'Math.abs((metadata.top + metadata.bottom) - (action.top + action.bottom)) < 2'
+                        : 'Math.abs(details.left - symbol.left) < 1'};
+                })()`), true, `Announcement layout at ${width}px for role ${role}`);
                 if (role <= 1) {
+                    broadcastOptionsUnavailable = role === 1 && width === 390;
                     await evaluate('document.querySelector(".broadcast-trigger").click()');
+                    if (broadcastOptionsUnavailable) {
+                        await waitFor("document.querySelector('#broadcast-department-status')?.innerText.includes('active registered IQA cluster')");
+                        assert.equal(await evaluate("document.querySelector('#broadcast-department').disabled && document.querySelector('.broadcast-recipient-trigger').disabled"), true);
+                        broadcastOptionsUnavailable = false;
+                        await evaluate("document.querySelector('.broadcast-department-notice button').click()");
+                    }
                     await waitFor('document.querySelector(".broadcast-is-open") && document.querySelector(".broadcast-body option[value=\'777777777777777777777777\']")');
                     assert.equal(await evaluate(`(()=>{const form=document.querySelector('.attention-broadcast'),box=form.getBoundingClientRect();return box.left>=0&&box.right<=innerWidth&&box.top>=0&&box.bottom<=innerHeight&&getComputedStyle(form.querySelector('header')).backgroundColor==='rgb(0, 32, 91)'&&getComputedStyle(form.querySelector('.is-primary')).backgroundColor==='rgb(255, 199, 44)'&&getComputedStyle(form.querySelector('.broadcast-body')).overflowY==='auto'&&getComputedStyle(document.body).overflowY==='hidden';})()`), true, 'Broadcast matches Create User styling and fits the viewport');
                     assert.equal(await evaluate('document.querySelector(".attention-broadcast [type=submit]").disabled'), true);
@@ -158,14 +191,41 @@ const server = http.createServer(async (request, response) => {
                         };
                         fill('title', 'Audit review'); fill('departmentId', '777777777777777777777777');
                         fill('what', 'Review evidence'); fill('how', 'Upload records');
-                        fill('who', 'Unknown Recipient');
                     })()`);
-                    await waitFor("document.querySelector('.attention-broadcast [type=submit]').disabled");
+                    await waitFor("!document.querySelector('.broadcast-recipient-trigger').disabled");
+                    await evaluate("document.querySelector('.broadcast-recipient-trigger').click()");
+                    await waitFor("document.querySelector('.broadcast-recipient-dialog[open] .broadcast-recipient-results li')");
+                    assert.equal(await evaluate("document.querySelector('.broadcast-recipient-dialog').closest('.broadcast-dialog')"), null);
                     await evaluate(`(() => {
-                        const input = document.querySelector('input[aria-labelledby="broadcast-who"]');
-                        input.value = 'Test Auditor';
+                        const input = document.querySelector('.broadcast-recipient-dialog input[type=search]');
+                        input.value = 'No matching recipient';
                         input.dispatchEvent(new Event('input', { bubbles: true }));
                     })()`);
+                    await waitFor("document.querySelector('.broadcast-recipient-results p')?.innerText === 'No matching recipients.' && !document.querySelector('.broadcast-recipient-results li')");
+                    await evaluate(`(() => {
+                        const input = document.querySelector('.broadcast-recipient-dialog input[type=search]');
+                        input.value = 'test aud';
+                        input.dispatchEvent(new Event('input', { bubbles: true }));
+                    })()`);
+                    await waitFor("document.querySelector('.broadcast-recipient-results li')?.innerText.includes('Test Auditor')");
+                    await evaluate("document.querySelector('.broadcast-recipient-results input[type=checkbox]').click(); document.querySelector('.broadcast-recipient-dialog footer button').click()");
+                    assert.equal(await evaluate("document.querySelector('#broadcast-recipient-summary').textContent"), 'All Auditors and Auditees');
+                    await evaluate("document.querySelector('.broadcast-recipient-trigger').click()");
+                    await waitFor("document.querySelector('.broadcast-recipient-dialog[open] .broadcast-recipient-results li')");
+                    assert.equal(await evaluate(`(() => {
+                        const popup = document.querySelector('.broadcast-recipient-dialog');
+                        const box = popup.getBoundingClientRect();
+                        const search = popup.querySelector('input[type=search]').getBoundingClientRect();
+                        const results = popup.querySelector('.broadcast-recipient-results').getBoundingClientRect();
+                        return box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth && results.top >= search.bottom;
+                    })()`), true);
+                    await evaluate("document.querySelector('.broadcast-recipient-results input[type=checkbox]').click()");
+                    await waitFor("Alpine.$data(document.querySelector('.notification-inbox')).recipientDraft.audience === 'specific' && !document.querySelector('.broadcast-recipient-dialog .is-primary').disabled");
+                    await waitFor("getComputedStyle(document.querySelector('.broadcast-recipient-results')).display === 'none'");
+                    await evaluate("document.querySelector('.broadcast-recipient-dialog input[type=search]').click()");
+                    await waitFor("document.querySelector('.broadcast-recipient-results input:checked')?.getClientRects().length");
+                    await evaluate("document.querySelector('.broadcast-recipient-dialog .is-primary').click()");
+                    await waitFor("!document.querySelector('.broadcast-recipient-dialog').open && document.querySelector('#broadcast-recipient-summary').textContent === '1 recipient' && document.querySelector('.broadcast-preview').innerText.includes('Test Auditor')");
                     await waitFor("!document.querySelector('.attention-broadcast [type=submit]').disabled && document.querySelector('.broadcast-preview').innerText.includes('Upload records')");
                     await evaluate('document.querySelector(".broadcast-close").click()');
                     await waitFor('document.querySelector(".broadcast-confirmation[open]")?.innerText.includes("Discard announcement?")');
@@ -175,6 +235,14 @@ const server = http.createServer(async (request, response) => {
                     await waitFor('document.querySelector(".broadcast-confirmation[open]")?.innerText.includes("Engineering Department") && document.querySelector(".broadcast-confirmation").innerText.includes("1 eligible recipient")');
                     await evaluate('document.querySelector(".broadcast-confirmation .is-primary").click()');
                     await waitFor('!document.querySelector(".broadcast-is-open")');
+                    if (role === 1) {
+                        await waitFor("document.querySelector('.attention-tabs [aria-pressed=true]')?.textContent.trim() === 'Sent' && document.querySelector('.notification-item')?.innerText.includes('1 recipient')");
+                        assert.equal(await evaluate("document.querySelector('.notification-item').classList.contains('is-unread')"), false);
+                        await evaluate("document.querySelector('.notification-item .notification-actions .is-primary').click()");
+                        await waitFor("document.querySelector('.attention-dialog[open] .attention-dialog-body')?.innerText.includes('Upload records')");
+                        await evaluate("document.querySelector('.attention-dialog[open] footer button').click(); document.querySelector('.attention-tabs button').click()");
+                        await waitFor("document.querySelectorAll('.notification-item').length === 3");
+                    }
                 }
                 const header = await evaluate(`(() => {
                     const styles = (selector, properties) => {

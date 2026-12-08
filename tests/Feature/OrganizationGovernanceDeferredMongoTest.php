@@ -53,6 +53,41 @@ class OrganizationGovernanceDeferredMongoTest extends TestCase
 
     private function campusUrl(): string { return '/api/v1/organizations/campus/'.$this->campus->getKey(); }
 
+    public function test_cluster_administrative_access_follows_all_linked_campuses_and_ignores_manual_scopes(): void
+    {
+        $makeCampus = function (string $code, IqaCluster $cluster): array {
+            $this->postJson('/api/v1/organizations', [
+                'level' => 'campus', 'name' => $code, 'code' => $code, 'campusType' => 'satellite',
+                'clusterId' => (string) $cluster->getKey(),
+            ])->assertCreated();
+            $campus = (string) Campus::where('campusKey', strtolower($code))->sole()->getKey();
+            $unitCode = $code.'-OFFICE';
+            $this->postJson('/api/v1/organizations', [
+                'level' => 'unit', 'name' => $code.' Office', 'code' => $unitCode, 'kind' => 'office',
+                'parentLevel' => 'campus', 'parentId' => $campus,
+            ])->assertCreated();
+
+            return [$campus, (string) Department::where('departmentCode', $unitCode)->sole()->getKey()];
+        };
+
+        [$second, $secondUnit] = $makeCampus('SECOND', $this->alpha);
+        [$other, $otherUnit] = $makeCampus('OTHER', $this->beta);
+        $manual = ['administrativeScopes' => [['level' => 'unit', 'organizationId' => $otherUnit]]];
+        $this->atl->update($manual);
+
+        $scope = app(OrganizationScope::class);
+        $this->assertEqualsCanonicalizing([(string) $this->unit->getKey(), $secondUnit],
+            array_map('strval', $scope->administrativeIds($this->atl)));
+        $this->patchJson('/api/v1/users/'.$this->atl->getKey(), $manual)->assertUnprocessable();
+        $this->patchJson('/api/v1/users/'.$this->atl->getKey().'/organizational-scopes', $manual)->assertUnprocessable();
+        $this->assertSame($manual['administrativeScopes'], $this->atl->fresh()->administrativeScopes);
+
+        $this->patchJson('/api/v1/organizations/campus/'.$second, ['clusterId' => (string) $this->beta->getKey()])->assertOk();
+        $this->patchJson('/api/v1/organizations/campus/'.$other, ['clusterId' => (string) $this->alpha->getKey()])->assertOk();
+        $this->assertEqualsCanonicalizing([(string) $this->unit->getKey(), $otherUnit],
+            array_map('strval', $scope->administrativeIds($this->atl->fresh())));
+    }
+
     public function test_initial_assignment_is_immediately_usable_without_fabricating_verification_or_dates(): void
     {
         $relation = IqaClusterMembership::firstOrFail();

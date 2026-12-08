@@ -1,6 +1,6 @@
 # Audit Plan authorization
 
-## Current behavior (2026-12-05)
+## Current behavior
 
 The original implementation report below describes the historical schema-1 internal approval path. It does **not** describe the current schema-2 publication workflow. In particular, enabling `audit_plans.approve` does not authorize or publish a new schema-2 plan.
 
@@ -8,7 +8,7 @@ An ATL with preparation access can create a plan, choose eligible campuses and c
 
 For a submitted schema-2 plan, a preparer can record a separate accessible archive revision as authorization evidence, together with the reference, registered issuer and date. The service records the evidence revision and checksum against the exact submitted plan version and snapshot hash. Evidence candidates require a reference, checksum and verified ownership. The entry is **unverified**; recording an issuer or file does not establish institutional authority.
 
-The current controller does not expose publication (`canPublish` is false), and the workflow rejects internal approval for schema-2 plans and plans with proposed assignments. Institutional verification and publication remain unavailable until an authorized procedure is established. A return for correction may be available to a user with the relevant permission. Existing legacy decisions and historical assignment snapshots remain preserved; do not treat the historical workflow below as instructions for authorizing a new plan.
+After reviewing the institution’s signed authorization, an active Super Admin can select the matching evidence in Audit Plans, enter verification remarks, confirm that the issuing authority approved the exact submitted version, and choose **Verify and publish**. CompliTrack records the verification and publishes the assignments together. Assigned auditors receive their assignment notification, and other active users receive a general publication notice without plan details. A return for correction may be available to a user with the relevant permission. Existing legacy decisions and historical assignment snapshots remain preserved.
 
 Relevant implementation: `app/Http/Controllers/Api/V1/AuditPlanController.php`, `app/Services/AuditPlanAuthorization.php`, `AuditPlanWorkflow.php`, `AuditPlanPublisher.php`, and `resources/views/audit-plans/`.
 

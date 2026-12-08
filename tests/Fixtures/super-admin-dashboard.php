@@ -19,8 +19,11 @@ $bundle = 'file:///'.str_replace('\\', '/', public_path('build/'.$manifest['reso
 $selected = array_filter(explode(',', getenv('CT_BROWSER_VIEWS') ?: ''));
 foreach (['dashboard' => 'super-admin.dashboard', 'organizations' => 'super-admin.organizations', 'archives' => 'super-admin.archives', 'logs' => 'super-admin.logs', 'profile' => 'auth.profile', 'users' => 'super-admin.users'] as $view => $template) {
     if ($selected && !in_array($view, $selected, true)) { continue; }
-    $app->instance('request', Illuminate\Http\Request::create('/super-admin/'.$view));
-    $html = view($template)->render();
+    $path = $view === 'archives' ? 'documents' : $view;
+    $app->instance('request', Illuminate\Http\Request::create('/super-admin/'.$path));
+    $html = ($view === 'archives'
+        ? $app->call([app(App\Http\Controllers\Web\DocumentStorageController::class), 'index'])
+        : view($template))->render();
     // Keep production sidebar/appearance behavior. Session negotiation needs HTTP;
     // the file fixture intercepts requests and supplies its own bundle below.
     $html = preg_replace_callback('/<script\b[^>]*>.*?<\/script>/s',

@@ -79,8 +79,7 @@ document.addEventListener('alpine:init', () => {
             if (!this.ids.includes(id)) this.$dispatch('plan-selection-change', {value: this.multiple ? [...this.ids, id] : id});
             this.$refs.input.focus({preventScroll: true});
             this.query = this.multiple ? '' : option.name; this.term = ''; this.index = -1;
-            this.open = !!this.multiple;
-            this.$nextTick(() => this.position());
+            this.open = false;
         },
         remove(id) {
             this.$dispatch('plan-selection-change', {value: this.ids.filter(value => value !== id)});
@@ -130,10 +129,10 @@ document.addEventListener('alpine:init', () => {
         dateErrors: {scheduleStart: '', scheduleEnd: ''},
         dateText: {scheduleStart: datePattern, scheduleEnd: datePattern},
         attachment: null, uploadFile: null, uploadAttempt: null, uploadError: '', uploading: false, uploadProgress: 0, createRequestId: '',
-        referenceUploadOpen: false, referenceUploadError: '', referenceUpload: {kind:'standard', unitId:'', code:'', title:'', file:null, authorized:false, registrationMode:'working'},
+
         loading: true, saving: false, error: '', loadError: '', notice: '', editing: null, selected: '', remarks: {}, evidence: {}, draft: {},
         date: portalDate, statusFilter: '', search: '', unitFilter: '', sortBy: 'newest', page: 1, perPage: 10, detailId: null,
-        step: 1, dirty: false, selectAllUnits: true, scheduleDraft: {}, scheduleEditIndex: -1, dayPage: 0, selectionChanges: [], scheduleNotice: '',
+        step: 1, dirty: false, exitAction: 'discard', selectAllUnits: true, scheduleDraft: {}, scheduleEditIndex: -1, dayPage: 0, selectionChanges: [], scheduleNotice: '',
         detailTab: 'overview', detailTabs: ['overview', 'schedule', 'assignments', 'history'], historicalView: false,
         assignmentsLoading: false, assignmentsError: '', assignmentRequest: 0, assignmentAbort: null,
         assignmentData: { data: [], summary: {}, filters: { units: [], auditors: [] }, meta: {} },
@@ -296,43 +295,6 @@ document.addEventListener('alpine:init', () => {
                 reference.externalReferenceRegistration ? 'ATL-attested external approval' : '',
                 ...[reference.revisionKind, reference.revisionState].filter(Boolean).map(value => value[0].toUpperCase() + value.slice(1))].filter(Boolean).join(' · ')})); },
         get selectedReferenceOptions() { return this.referenceOptions.filter(reference => this.draft.referenceRevisionIds.includes(reference.id)); },
-        async uploadPlanReference() {
-            const input = this.referenceUpload;
-            this.referenceUploadError = '';
-            if (!['standard', 'dpm'].includes(input.kind) || !this.draft.unitIds.includes(input.unitId)
-                || !input.code.trim() || !input.title.trim() || !input.file || !input.authorized) {
-                this.referenceUploadError = 'Choose a covered department, reference type, code and file, and confirm you may upload it.'; return;
-            }
-            if (input.registrationMode === 'external_approved' && (!input.source?.trim() || !input.sourceRevision?.trim()
-                || !input.approvalAuthority?.trim() || !input.approvalReference?.trim() || !input.approvalDate || !input.effectiveDate || !input.approvalAttested)) {
-                this.referenceUploadError = 'Enter the source, revision and approval details, and attest to the existing approval.'; return;
-            }
-            this.uploading = true;
-            try {
-                const form = new FormData();
-                Object.entries({purpose:'qms', unitId:input.unitId, title:input.title.trim(), documentReference:input.code.trim(),
-                    referenceKind:input.kind, documentClass:'controlled_reference', repositoryArea:'reference_standards',
-                    recordType:'file', visibility:'department', copyAuthorized:'1'}).forEach(([key,value]) => form.append(key,value));
-                if (input.registrationMode === 'external_approved') {
-                    Object.entries({registrationMode:input.registrationMode, source:input.source.trim(), sourceRevision:input.sourceRevision.trim(),
-                        approvalAuthority:input.approvalAuthority.trim(), approvalReference:input.approvalReference.trim(),
-                        approvalDate:input.approvalDate, effectiveDate:input.effectiveDate, approvalAttested:'1'}).forEach(([key,value]) => form.append(key,value));
-                }
-                form.append('file', input.file);
-                const {data} = await window.axios.post('/api/v1/documents/upload', form);
-                const document = data.data;
-                this.data.references.push({documentId:document.canonicalDocumentId, revisionId:document._id,
-                    revisionNumber:document.versionNumber, title:document.title, reference:document.documentReference,
-                    revisionKind:document.revisionKind, revisionState:document.revisionState, referenceKind:document.referenceKind,
-                    externalReferenceRegistration:document.externalReferenceRegistration});
-                this.draft.referenceRevisionIds = [...this.draft.referenceRevisionIds, document._id];
-                this.dirty = true;
-                this.referenceUpload = {kind:'standard', unitId:'', code:'', title:'', file:null, authorized:false, registrationMode:'working'};
-                if (this.$refs.referenceFile) this.$refs.referenceFile.value = '';
-                this.referenceUploadOpen = false;
-            } catch (error) { this.referenceUploadError = errorMessage(error, 'Unable to upload the reference.'); }
-            finally { this.uploading = false; }
-        },
         scheduledAuditorOptions() { return this.eligibleTeamOptions.filter(person => this.teamIds.includes(person.id)); },
         mappingUnitOptions(mapping = this.scheduleDraft) { return this.campusUnits.filter(unit => this.draft.unitIds.includes(unit.id)
             && (mapping === this.scheduleDraft || unit.id !== this.scheduleDraft.unitId)
@@ -523,9 +485,12 @@ document.addEventListener('alpine:init', () => {
             return (items?.length ? items : ['']).flatMap(item => String(item).split(/\r?\n/))
                 .map((item, index) => `${index + 1}. ${item}`).join('\n');
         },
+        readNumberedItems(value) {
+            return value.split('\n').map(line => line.replace(/^\s*\d+[.)][ \t]*/, ''));
+        },
         syncNumberedItems(field, input) {
             const source = input.value, lines = source.split('\n');
-            const items = lines.map(line => line.replace(/^\s*\d+[.)][ \t]*/, ''));
+            const items = this.readNumberedItems(source);
             const formatted = items.map((item, index) => `${index + 1}. ${item}`);
             const translate = position => {
                 const before = source.slice(0, position), index = before.split('\n').length - 1;
@@ -574,14 +539,18 @@ document.addEventListener('alpine:init', () => {
         },
         timeOptionDisabled(value, field) {
             const entry = this.scheduleDraft;
+            const isStart = field === 'startTime';
+            const otherField = isStart ? 'endTime' : 'startTime';
+            const otherTime = entry[otherField];
+            if (otherTime && (isStart ? value >= otherTime : value <= otherTime)) return true;
             if (!entry.date) return false;
             const previous = this.scheduleEditIndex >= 0 ? this.draft.scheduleEntries[this.scheduleEditIndex] : null;
-            const otherField = field === 'startTime' ? 'endTime' : 'startTime';
-            if (previous && entry.date === previous.date && value === previous[field] && (entry[otherField] || '') === (previous[otherField] || '')) return false;
+            if (previous && entry.date === previous.date && value === previous[field] && (otherTime || '') === (previous[otherField] || '')) return false;
+            if (otherTime) return this.scheduleTimeConflict({...entry, [field]: value});
             return this.draft.scheduleEntries.some(other => {
                 if (other.id === entry.id || other.date !== entry.date || !other.startTime) return false;
-                if (!other.endTime) return field === 'startTime' && value === other.startTime;
-                return field === 'startTime' ? value >= other.startTime && value < other.endTime : value > other.startTime && value < other.endTime;
+                if (!other.endTime) return isStart && value === other.startTime;
+                return isStart ? value >= other.startTime && value < other.endTime : value > other.startTime && value < other.endTime;
             });
         },
         newScheduleEntry(day = '') {
@@ -736,7 +705,7 @@ document.addEventListener('alpine:init', () => {
             this.teamOptionsAbort?.abort(); this.teamOptionsRequest++; this.teamOptionsResult=null; this.teamOptionsError=''; this.teamOptionsLoading=false;
             this.editorGeneration++; this.scheduleDraft = {}; this.scheduleEditIndex = -1; this.scheduleNotice = '';
             this.attachment = row?.attachment || row?.plan?.header?.supportingAttachment || null; this.uploadFile = null; this.uploadAttempt = null; this.uploadError = ''; this.createRequestId = globalThis.crypto?.randomUUID?.() || '';
-            this.referenceUploadOpen = false; this.referenceUploadError = ''; this.referenceUpload = {kind:'standard', unitId:'', code:'', title:'', file:null, authorized:false, registrationMode:'working'};
+
             this.editing = row; this.selected = row?.id || ''; this.error = ''; this.notice = ''; this.step = 1; this.dayPage = 0; this.selectionChanges = [];
             const stored = clone(row?.plan?.header || {}); this.draft = { ...this.blank(), ...stored };
             this.draft.campusIds = stored.campusIds?.length ? [...stored.campusIds] : (stored.campusId ? [stored.campusId] : []);
@@ -771,7 +740,26 @@ document.addEventListener('alpine:init', () => {
         },
         closeEditor() {
             if (this.saving || this.uploading) return;
-            if (!this.dirty || window.confirm('Discard unsaved audit-plan changes?')) { this.dirty = false; this.$refs.editor.close(); }
+            if (this.dirty) this.showExitConfirmation('discard');
+            else this.$refs.editor.close();
+        },
+        confirmReloadShortcut(event) {
+            if (!this.dirty || event.defaultPrevented || event.altKey || event.shiftKey) return;
+            const modifier = event.ctrlKey || event.metaKey;
+            if (modifier ? event.key.toLowerCase() !== 'r' : event.key !== 'F5') return;
+            event.preventDefault();
+            this.showExitConfirmation('reload');
+        },
+        showExitConfirmation(action) {
+            if (this.$refs.exitConfirmation.open) return;
+            this.exitAction = action;
+            this.$refs.exitConfirmation.showModal();
+        },
+        confirmEditorExit() {
+            this.dirty = false;
+            this.$refs.exitConfirmation.close();
+            if (this.exitAction === 'reload') window.location.reload();
+            else this.$refs.editor.close();
         },
         clearPlanFieldErrors() {
             this.$refs.editorForm?.querySelectorAll('[data-plan-field-error]').forEach(node => node.remove());
@@ -804,6 +792,11 @@ document.addEventListener('alpine:init', () => {
         },
         buildPayload() {
             const payload = clone(this.draft);
+            const objectiveText = this.$refs?.objectivesText?.value;
+            const scopeText = this.$refs?.scopeText?.value;
+            payload.objectiveItems = objectiveText === undefined ? payload.objectiveItems : this.readNumberedItems(objectiveText);
+            payload.scopeItems = scopeText === undefined ? payload.scopeItems : this.readNumberedItems(scopeText);
+            payload.criteria = this.$refs?.criteriaText?.value ?? payload.criteria;
             payload.selectAllUnits = this.selectAllUnits;
             payload.campusId = this.selectedCampusIds[0] || '';
             if (this.selectedCampusIds.length > 1) payload.campusIds = [...this.selectedCampusIds];
@@ -818,7 +811,7 @@ document.addEventListener('alpine:init', () => {
             if (this.saving) return; this.error = ''; this.notice = '';
             if (this.uploading) return;
             if (this.legacySecretaryConflict) { this.error = 'Select one secretary for this audit plan before saving.'; this.step = 4; return; }
-            if (this.data.iqaRegistryVersion && (this.teamOptionsError || (this.draft.scheduleStart && this.draft.scheduleEnd && (this.teamOptionsLoading || this.teamOptionsResult?.key !== this.teamOptionsKey)))) {
+            if (submit && this.data.iqaRegistryVersion && (this.teamOptionsError || (this.draft.scheduleStart && this.draft.scheduleEnd && (this.teamOptionsLoading || this.teamOptionsResult?.key !== this.teamOptionsKey)))) {
                 this.error = this.teamOptionsError || 'Check campus-dependent team eligibility before saving.'; return;
             }
             if (!this.draft.campusId || !this.draft.unitIds.length || !this.draft.reviewerIds.length) { this.error = 'Select a campus and at least one covered unit.'; this.step = 1; return; }
@@ -863,6 +856,27 @@ document.addEventListener('alpine:init', () => {
                 this.notice = data.message; this.evidence[row.id] = { evidenceDocumentId: '', authorizationReference: '', issuer: '', authorizationDate: '' }; await this.load();
             } catch (error) { this.error = errorMessage(error); if (error.response?.status === 409) await this.load(); }
             finally { this.saving = false; }
+        },
+        async publishPlan(row, form) {
+            if (this.saving || !row.canPublish || !form.reportValidity()) return;
+            this.saving = true; this.error = ''; this.notice = '';
+            try {
+                const { data } = await window.axios.post(`/api/v1/audit-plans/${encodeURIComponent(row.id)}/publish`, {
+                    planVersion: row.plan.version,
+                    snapshotHash: row.preparationSnapshotHash,
+                    evidenceId: form.elements.namedItem('evidenceId').value,
+                    remarks: form.elements.namedItem('remarks').value,
+                    confirmed: form.elements.namedItem('confirmed').checked,
+                });
+                form.reset();
+                await this.load();
+                this.notice = data.message;
+            } catch (error) {
+                if (error.response?.status === 409) await this.load();
+                this.error = errorMessage(error, 'Unable to publish the audit plan.');
+            } finally {
+                this.saving = false;
+            }
         },
     }));
 });

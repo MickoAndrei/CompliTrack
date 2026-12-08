@@ -33,11 +33,22 @@ class StructuredBroadcast
     public function options(User $actor): array
     {
         $departments = $this->departments($actor);
+        $isSuperAdmin = (int) $actor->roleId === 0;
+        $unavailableReason = null;
+        if ($departments->isEmpty()) {
+            $unavailableReason = match (true) {
+                $isSuperAdmin => 'no_active_departments',
+                $actor->archiveResponsibility === 'cluster_administrator'
+                    && ! app(IqaClusterRegistry::class)->cluster($actor->archiveCluster)?->isActive => 'cluster_assignment_required',
+                default => 'no_department_access',
+            };
+        }
 
         return [
             'departments' => $departments->map(fn ($d) => ['id' => (string) $d->getKey(), 'name' => $d->departmentName])->values(),
-            'allDepartments' => (int) $actor->roleId === 0,
-            'users' => $this->recipients($actor, $departments)->map(fn ($user) => [
+            'allDepartments' => $isSuperAdmin && $departments->isNotEmpty(),
+            'departmentUnavailableReason' => $unavailableReason,
+            'users' => ($departments->isEmpty() ? collect() : $this->recipients($actor, $departments))->map(fn ($user) => [
                 'id' => (string) $user->getKey(), 'name' => $user->fullName,
                 'departmentId' => (string) $user->departmentId, 'role' => (int) $user->roleId,
             ])->values(),
@@ -87,7 +98,7 @@ class StructuredBroadcast
             $departments = $departments->filter(fn ($d) => (string) $d->getKey() === $data['departmentId']);
             abort_if($departments->isEmpty(), 404);
         }
-        $department = $all ? 'All Departments' : $departments->first()->departmentName;
+        $department = $all ? 'All Departments/Offices' : $departments->first()->departmentName;
         $id = new ObjectId(substr(hash('sha256', $actor->getKey().':'.$data['submissionId']), 0, 24));
         sort($data['recipientIds']);
         $fingerprint = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));

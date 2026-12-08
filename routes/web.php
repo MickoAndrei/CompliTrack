@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Web\AuthController;
+use App\Http\Controllers\Web\DocumentStorageController;
 use App\Http\Controllers\Web\ProfileController;
 use Illuminate\Support\Facades\Route;
 
@@ -30,7 +31,7 @@ Route::middleware(['auth', \App\Http\Middleware\SystemAccess::class])->group(fun
     Route::get('/account/setup', [\App\Http\Controllers\Web\AccountActivationController::class, 'show'])->name('account.setup');
     Route::post('/account/setup/password', [\App\Http\Controllers\Web\AccountActivationController::class, 'setPassword'])->middleware('throttle:5,1')->name('account.setup.password');
     Route::get('/audit-plans', function (\Illuminate\Http\Request $request) {
-        abort_unless($request->user()->isActive && ((int) $request->user()->roleId === 1
+        abort_unless($request->user()->isActive && (in_array((int) $request->user()->roleId, [0, 1], true)
             || app(\App\Services\AuditPlanPermissions::class)->allows($request->user())), 403);
         return view('audit-plans.index');
     });
@@ -63,9 +64,10 @@ Route::middleware(['auth', \App\Http\Middleware\SystemAccess::class])->group(fun
         Route::view('/roles', 'super-admin.roles');
         Route::get('/departments', fn (\Illuminate\Http\Request $request) => redirect('/super-admin/organizations'.($request->query('_tab') ? '?'.http_build_query(['_tab' => $request->query('_tab')]) : '')));
         Route::view('/organizations', 'super-admin.organizations');
-        Route::view('/documents', 'super-admin.archives');
-        Route::view('/documents/storage-status', 'super-admin.storage-status');
-        Route::view('/documents/integrity', 'super-admin.storage-integrity');
+        Route::get('/documents', [DocumentStorageController::class, 'index'])->name('super-admin.documents');
+        Route::get('/documents/storage-status', [DocumentStorageController::class, 'status'])->name('super-admin.documents.status');
+        Route::get('/documents/integrity', [DocumentStorageController::class, 'integrity'])->name('super-admin.documents.integrity');
+        Route::post('/documents/integrity', [DocumentStorageController::class, 'verify'])->name('super-admin.documents.verify');
         Route::view('/logs', 'super-admin.logs');
         Route::view('/notifications', 'super-admin.notifications');
         Route::view('/settings', 'super-admin.settings')->middleware('can:database.switch');

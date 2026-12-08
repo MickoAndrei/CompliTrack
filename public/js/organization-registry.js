@@ -9,6 +9,7 @@ window.organizationRegistry = function ({readOnly = false} = {}) {
         ref(value) { return value && typeof value === 'object' ? (value.$oid || value.oid || String(value)) : String(value || ''); },
         key(row) { return this.ref(row._id || row.id); },
         init() {
+            if (new URLSearchParams(location.search).get('level') === 'cluster') this.levelFilter = 'cluster';
             ['search', 'statusFilter', 'levelFilter', 'campusFilter', 'clusterFilter', 'perPage'].forEach(field => this.$watch(field, () => { this.page = 1; }));
             const toolbar = this.$el?.querySelector('.or-toolbar');
             if (toolbar && typeof ResizeObserver !== 'undefined') {
@@ -66,7 +67,16 @@ window.organizationRegistry = function ({readOnly = false} = {}) {
             else if (action === 'status') this.update(row, {isActive: !row.isActive});
             else if (action === 'scope') this.update(row, {pilotEnabled: !row.pilotEnabled});
         },
-        openCreate() { this.error = ''; this.selectedDetail = null; const level = ['campus', 'college', 'unit'].includes(this.levelFilter) ? this.levelFilter : 'unit'; this.form = {level, name: '', code: '', campusType: '', parentId: '', parentLevel: 'college', kind: level === 'college' ? 'administrative_office' : level === 'unit' ? 'academic_department' : ''}; this.resetParent(); this.resetMembership(); this.$refs.organizationEditor.showModal(); },
+        openCreate() {
+            this.error = '';
+            this.selectedDetail = null;
+            const level = this.levelFilter || 'unit';
+            this.form = {level, name: '', code: '', sourceReference: '', campusType: '', parentId: '', parentLevel: 'college',
+                kind: level === 'college' ? 'administrative_office' : level === 'unit' ? 'academic_department' : ''};
+            this.resetParent();
+            this.resetMembership();
+            this.$refs.organizationEditor.showModal();
+        },
         openDetails(row) { this.selectedDetail = row; this.error = ''; this.$refs.organizationDetails.showModal(); },
         openEdit(row) { this.selectedDetail = row; this.editName = row.label; this.editCampusType = row.campusType || ''; this.error = ''; this.editDescription=row.description || ''; this.editSource=row.sourceReference || ''; this.resetMembership(row.iqaCluster?.recorded); this.$refs.organizationRename.showModal(); },
         async saveName() {
@@ -122,7 +132,12 @@ window.organizationRegistry = function ({readOnly = false} = {}) {
                         accounts.push(...next.data);
                     }
                 }
-                this.data = data; this.users = accounts; this.page = Math.min(this.page, this.pageCount());
+                this.data = data; this.users = accounts.filter(account => account.archiveResponsibility !== 'cluster_administrator');
+                if (this.selectedUser && !this.users.some(account => this.key(account) === this.selectedUser)) {
+                    this.selectedUser = '';
+                    this.selectUser();
+                }
+                this.page = Math.min(this.page, this.pageCount());
                 return true;
             } catch (error) { this.loadError = (afterSave ? 'The change was saved, but the registry could not be refreshed. ' : '') + (error.message || 'The registry could not be loaded.'); return false; }
             finally { this.loading = false; this.loadingRequest = false; }
@@ -214,9 +229,10 @@ window.organizationRegistry = function ({readOnly = false} = {}) {
         },
         async create() {
             await this.action(async () => {
-                if (this.form.level !== 'campus' && !this.form.parentId) throw new Error('Choose a registered parent organization.');
+                if (['college', 'unit'].includes(this.form.level) && !this.form.parentId) throw new Error('Choose a registered parent organization.');
                 const payload = {...this.form};
                 if (payload.level !== 'campus') delete payload.campusType;
+                if (payload.level !== 'cluster' || !this.data.governanceEnforced) delete payload.sourceReference;
                 if (this.membershipChanged && payload.level==='campus') Object.assign(payload,this.data.governanceEnforced ? this.membership : {},{clusterId:this.membership.clusterId || null});
                 if (!payload.parentId) delete payload.parentId;
                 if (!payload.kind) delete payload.kind;

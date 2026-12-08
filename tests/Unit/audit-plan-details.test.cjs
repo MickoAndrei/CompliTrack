@@ -2,9 +2,9 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const source = fs.readFileSync('resources/js/audit-plans.js','utf8').replace(/^import .*;\r?\n/, 'const portalDate = value => value;\n');
-function fixture(axios = {}) {
+function fixture(axios = {}, browser = {}) {
     let make; const notifications=[];
-    new Function('document','window','Alpine',source)({addEventListener: (_, fn) => fn()}, {axios,notify:(message,type)=>notifications.push({message,type})}, {data: (name, factory) => {if(name === 'auditPlans') make = factory;}});
+    new Function('document','window','Alpine',source)({addEventListener: (_, fn) => fn()}, {axios,notify:(message,type)=>notifications.push({message,type}), ...browser}, {data: (name, factory) => {if(name === 'auditPlans') make = factory;}});
     const vm = make(); vm.draft = vm.blank(); vm.$nextTick = fn => fn();
     vm.notifications=notifications;
     vm.data.earliestStartDate = '2027-01-01';
@@ -15,6 +15,47 @@ function fixture(axios = {}) {
 function edit(vm, data, type = 'insertText', field = 'scheduleStart') {
     vm.editDate(field, {target:field === 'scheduleStart' ? vm.$refs.startText : vm.$refs.endText, inputType:type, data, preventDefault(){}});
 }
+test('dirty audit plans confirm discarding or reloading while keeping edits on cancel', () => {
+    let reloads = 0;
+    const vm = fixture({}, {location: {reload() { assert.equal(vm.dirty, false); reloads++; }}});
+    const dialog = open => ({open, showModal() { this.open = true; }, close() { this.open = false; }});
+    vm.$refs.editor = dialog(true);
+    vm.$refs.exitConfirmation = dialog(false);
+    const shortcut = (key, modifiers = {}) => ({
+        key, ...modifiers, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; },
+    });
+
+    const cleanRefresh = shortcut('F5');
+    vm.confirmReloadShortcut(cleanRefresh);
+    assert.equal(cleanRefresh.defaultPrevented, false);
+    vm.closeEditor();
+    assert.equal(vm.$refs.editor.open, false);
+
+    vm.$refs.editor.showModal();
+    vm.dirty = true;
+    vm.closeEditor();
+    assert.equal(vm.$refs.editor.open, true);
+    assert.equal(vm.$refs.exitConfirmation.open, true);
+    assert.equal(vm.exitAction, 'discard');
+    vm.$refs.exitConfirmation.close();
+    assert.equal(vm.dirty, true);
+
+    const refresh = shortcut('r', {ctrlKey: true});
+    vm.confirmReloadShortcut(refresh);
+    assert.equal(refresh.defaultPrevented, true);
+    assert.equal(vm.$refs.exitConfirmation.open, true);
+    assert.equal(vm.exitAction, 'reload');
+    vm.confirmEditorExit();
+    assert.equal(vm.$refs.exitConfirmation.open, false);
+    assert.equal(reloads, 1);
+
+    vm.dirty = true;
+    vm.closeEditor();
+    vm.confirmEditorExit();
+    assert.equal(vm.dirty, false);
+    assert.equal(vm.$refs.editor.open, false);
+    assert.equal(reloads, 1);
+});
 test('audit teams and schedule choices stay with their own plan when switching editors', () => {
     const vm = fixture();
     vm.data.currentPreparer = {id: 'atl'};
@@ -166,19 +207,44 @@ test('editing a legacy plan with different daily secretaries requires an explici
     vm.setSecretary('a'); assert.equal(vm.legacySecretaryConflict, false);
     assert.equal(vm.secretaryFor('2026-12-08'), 'a');
 });
+test('start and end time choices update together and allow either time to be cleared', () => {
+    const vm = fixture();
+    vm.scheduleDraft = {...vm.newScheduleEntry(''), date: '', startTime: '08:00', endTime: '09:00'};
+    assert.equal(vm.timeOptionDisabled('08:00', 'endTime'), true);
+    assert.equal(vm.timeOptionDisabled('09:00', 'startTime'), true);
+    assert.equal(vm.timeOptionDisabled('10:00', 'startTime'), true);
+    assert.equal(vm.timeOptionDisabled('10:00', 'endTime'), false);
+    vm.scheduleDraft.endTime = '11:00';
+    assert.equal(vm.timeOptionDisabled('10:00', 'startTime'), false);
+    vm.scheduleDraft.startTime = '10:00';
+    assert.equal(vm.timeOptionDisabled('09:00', 'endTime'), true);
+    vm.scheduleDraft.endTime = '';
+    assert.equal(vm.timeOptionDisabled('13:00', 'startTime'), false);
+    vm.scheduleDraft.startTime = '';
+    assert.equal(vm.timeOptionDisabled('09:00', 'endTime'), false);
+});
 test('used times are unavailable only on their date, allow adjacent entries, and preserve unchanged legacy overlaps', () => {
     const vm = fixture();
     vm.draft.scheduleEntries = [{id: 'busy', date: '2026-12-07', startTime: '09:00', endTime: '10:00', type: 'meeting'}];
     vm.scheduleDraft = {...vm.newScheduleEntry('2026-12-07'), startTime: '08:00', endTime: '09:00'};
     vm.scheduleEditIndex = -1;
     assert.equal(vm.timeOptionDisabled('09:30', 'startTime'), true);
-    assert.equal(vm.timeOptionDisabled('10:00', 'startTime'), false);
     assert.equal(vm.timeOptionDisabled('09:00', 'endTime'), false);
     assert.equal(vm.timeOptionDisabled('09:30', 'endTime'), true);
-    assert.equal(vm.timeOptionDisabled('10:00', 'endTime'), false);
-    vm.scheduleDraft.date = '2026-12-08'; assert.equal(vm.timeOptionDisabled('09:30', 'startTime'), false);
+    assert.equal(vm.timeOptionDisabled('10:00', 'endTime'), true);
+    assert.equal(vm.timeOptionDisabled('11:00', 'endTime'), true);
+    vm.scheduleDraft.endTime = '';
+    assert.equal(vm.timeOptionDisabled('10:00', 'startTime'), false);
+    vm.scheduleDraft.startTime = '10:00';
+    assert.equal(vm.timeOptionDisabled('11:00', 'endTime'), false);
+    vm.scheduleDraft.date = '2026-12-08';
+    vm.scheduleDraft.startTime = '08:00';
+    assert.equal(vm.timeOptionDisabled('11:00', 'endTime'), false);
     vm.scheduleDraft = {...vm.draft.scheduleEntries[0]}; vm.scheduleEditIndex = 0;
+    vm.draft.scheduleEntries.push({id: 'legacy-overlap', date: '2026-12-07', startTime: '08:30', endTime: '09:30'});
     assert.equal(vm.timeOptionDisabled('09:00', 'startTime'), false);
+    assert.equal(vm.timeOptionDisabled('10:00', 'endTime'), false);
+    vm.draft.scheduleEntries.pop();
     vm.$refs.scheduleForm = {reportValidity: () => true}; vm.$refs.scheduleEntry = {close() {}};
     vm.scheduleEditIndex = -1; vm.scheduleDraft = {...vm.newScheduleEntry('2026-12-07'), type: 'meeting', meetingTitle: 'Conflict', startTime: '08:30', endTime: '09:30'};
     vm.saveSchedule(); assert.match(vm.error, /overlaps/); assert.equal(vm.draft.scheduleEntries.length, 1);

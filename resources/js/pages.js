@@ -282,6 +282,7 @@ document.addEventListener('alpine:init', () => {
         directoryPage: config.directoryPage || false,
         unreadOnly: false,
         notificationStatus: 'all', notificationUnreadCount: 0,
+        get viewingSentBroadcasts() { return this.notificationStatus === 'sent'; },
         markingReadIds: [], markingAll: false,
         categoryFilter: '', actorFilter: '', outcomeFilter: '', summary: null,
         details: null, detailLoading: false, detailError: null, detailVersion: 0,
@@ -299,6 +300,7 @@ document.addEventListener('alpine:init', () => {
         allowDepartmentCreate: config.allowDepartmentCreate,
         allowDepartmentActions: config.allowDepartmentActions,
         allowBroadcast: config.allowBroadcast,
+        showSentBroadcasts: config.showSentBroadcasts,
         rows: [],
         meta: { total: 0, lastPage: 1 },
         page: 1,
@@ -468,7 +470,11 @@ document.addEventListener('alpine:init', () => {
                         page,
                         perPage: this.perPage,
                         ...(this.directoryPage ? { includeSummary: 1 } : {}),
-                        ...(this.endpoint === 'notifications' ? { status: this.unreadOnly ? 'unread' : this.notificationStatus, type: this.typeFilter, includeSummary: true } : {}),
+                        ...(this.endpoint === 'notifications' ? {
+                            status: this.unreadOnly ? 'unread' : this.notificationStatus,
+                            type: this.viewingSentBroadcasts ? '' : this.typeFilter,
+                            includeSummary: !this.viewingSentBroadcasts,
+                        } : {}),
                         ...(this.search ? { search: this.search } : {}),
                         ...(this.endpoint === 'departments' ? Object.fromEntries(Object.entries(this.departmentFilters).filter(([, value]) => value !== '')) : {}),
                         ...(['users', 'departments'].includes(this.endpoint) ? { sortBy: this.sortBy.split(':')[0], sortDirection: this.sortBy.split(':')[1] } : {}),
@@ -486,7 +492,12 @@ document.addEventListener('alpine:init', () => {
                 if (this.endpoint === 'notifications') this.notificationUnreadCount = Number(data.meta?.unreadCount ?? 0);
                 this.page = this.meta.currentPage || page;
             } catch (error) {
-                if (version === this.requestVersion && !this.resourceDisposed) this.error = responseMessage(error, 'Unable to load these records. Please try again.');
+                if (version === this.requestVersion && !this.resourceDisposed) {
+                    const fallback = this.endpoint === 'notifications'
+                        ? 'Unable to load notifications. Please try again.'
+                        : 'Unable to load these records. Please try again.';
+                    this.error = responseMessage(error, fallback);
+                }
             } finally {
                 if (version === this.requestVersion && !this.resourceDisposed) {
                     this.loading = false;
@@ -818,8 +829,14 @@ document.addEventListener('alpine:init', () => {
             }
         },
 
+        setNotificationStatus(status) {
+            if (this.viewingSentBroadcasts !== (status === 'sent')) this.rows = [];
+            this.notificationStatus = status;
+            return this.load(1);
+        },
+
         async markRead(row) {
-            if (this.endpoint !== 'notifications' || row.isRead || this.markingReadIds.includes(row._id)) return;
+            if (this.endpoint !== 'notifications' || row.isRead || row.isSent || this.markingReadIds.includes(row._id)) return;
             this.markingReadIds.push(row._id);
             this.error = null;
             try {
@@ -837,7 +854,7 @@ document.addEventListener('alpine:init', () => {
         },
 
         async markAllNotificationsRead() {
-            if (this.endpoint !== 'notifications' || this.markingAll || !this.notificationUnreadCount) return;
+            if (this.endpoint !== 'notifications' || this.viewingSentBroadcasts || this.markingAll || !this.notificationUnreadCount) return;
             this.markingAll = true;
             this.error = null;
             try {
@@ -861,6 +878,10 @@ document.addEventListener('alpine:init', () => {
             this.details = null; this.detailError = null; this.detailLoading = true;
             if (!this.$refs.recordDetails.open) this.$refs.recordDetails.showModal();
             try {
+                if (row.isSent) {
+                    this.details = row;
+                    return;
+                }
                 const { data } = await axios.get(apiPath(`${this.endpoint}/${encodeURIComponent(row._id)}`), { signal: this.detailController.signal });
                 if (version === this.detailVersion && !this.resourceDisposed) this.details = data.data;
             } catch (error) {

@@ -56,41 +56,42 @@
                 @if($audit->scheduleEntryId)<p class="aw-muted">Plan session {{ $audit->scheduleEntryId }} · {{ $audit->sessionStartTime }}–{{ $audit->sessionEndTime }} PHT (UTC+08:00)</p>@endif
                 <div class="aw-grid">
                     <article class="aw-card aw-stack"><div><h4>Objectives</h4><p class="aw-preserve">{{ $audit->objectives ?: 'Not recorded in this assignment snapshot.' }}</p></div><div><h4>Scope</h4><p class="aw-preserve">{{ $audit->scope ?: 'Not recorded.' }}</p></div><div><h4>Applicable process</h4><p class="aw-preserve">{{ $audit->process ?: 'Not recorded.' }}</p></div><div><h4>Audit criteria</h4><p class="aw-preserve">{{ $audit->criteria ?: 'Not recorded.' }}</p></div><div><h4>Exact pinned reference revisions</h4>@forelse($referenceRevisions as $revision)<p><strong>{{ $revision['title'] ?? $revision['reference'] ?? 'Authorized reference' }}</strong><br><small>{{ $revision['reference'] ?? 'No reference code' }} · Revision {{ $revision['revisionNumber'] ?? 'not recorded' }} · {{ $revision['revisionId'] ?? 'identity unavailable' }}</small></p>@empty<p class="aw-muted">No exact reference revision is recorded. Do not infer one from a filename or folder.</p>@endforelse</div><div><h4>Authorized audit attachments</h4>@forelse($audit->planArchiveIds ?? [] as $id) @if($attachment = $attachments->get((string) $id))<p>@if($attachment['canDownload'])<a href="/api/v1/documents/{{ $attachment['id'] }}/download">{{ $attachment['name'] }}</a>@else{{ $attachment['name'] }} <small>Download restricted</small>@endif</p>@endif @empty<p class="aw-muted">No plan attachments.</p>@endforelse</div></article>
-                    <article class="aw-card aw-stack"><h4>{{ $preparing ? 'Prepare checklist' : ($conducting ? 'Conduct audit' : 'Audit review') }}</h4><p class="aw-muted">{{ $preparing ? 'Add, edit, remove, and reorder questions. Mark the checklist ready when preparation is complete.' : ($conducting ? 'Review evidence, evaluate N/C/O, and record objective audit remarks.' : 'Results are locked. Submitted audits await the authorized reviewer’s decision.') }}</p><button type="button" class="aw-button aw-button-primary" @click="go('{{ $editable ? 'checklist' : 'review' }}')">{{ $editable ? 'Open checklist' : 'View review & submission' }} →</button><p class="aw-muted">Checklist completion measures evaluated items. It is not a compliance percentage.</p></article>
+                    <article class="aw-card aw-stack"><h4>{{ $preparing ? 'Prepare checklist' : ($conducting ? 'Conduct audit' : 'Audit review') }}</h4><p class="aw-muted">{{ $preparing ? 'Add questions and mark the checklist ready when preparation is complete.' : ($conducting ? 'Review evidence, evaluate N/C/O, and record objective audit remarks.' : 'Results are locked. Submitted audits await the authorized reviewer’s decision.') }}</p><button type="button" class="aw-button aw-button-primary" @click="go('{{ $editable ? 'checklist' : 'review' }}')">{{ $editable ? 'Open checklist' : 'View review & submission' }} →</button><p class="aw-muted">Checklist completion measures evaluated items. It is not a compliance percentage.</p></article>
                 </div>
             </section>
 
             <section x-show="tab === 'checklist'" x-cloak id="aw-panel-checklist" role="tabpanel" aria-labelledby="aw-tab-checklist" tabindex="0">
-                <div class="aw-section-heading"><div><h3>Audit Checklist</h3><p>{{ $preparing ? 'Prepare questions and applicable criteria for this audit.' : 'Review evidence and record compliance evaluations.' }}</p></div>@if($preparing)<button type="button" class="aw-button" @click="prepare()">＋ Add Checklist Item</button>@endif</div>
-                <div class="aw-phase">@if($preparing)<strong>Draft · Prepare checklist.</strong> Questions can be edited until the checklist is marked ready.@elseif($conducting)<strong>{{ \App\Support\AuditStatus::label($audit->status) }} · Conduct audit.</strong> Prepared questions are retained. Record an evidence review before choosing N/C/O.@else<strong>{{ \App\Support\AuditStatus::label($audit->status) }} · Results locked.</strong> @if($audit->status === 'submitted')Awaiting the authorized ATL's review.@elseThis workspace is read-only.@endif @endif</div>
-                <div class="aw-checklist">
-                    <aside class="aw-list" aria-label="Checklist items">
-                        <h4>Checklist items <small>({{ count($items) }})</small></h4>
-                        <label><span class="sr-only">Search checklist items</span><input type="search" placeholder="Search questions or criteria…" x-model="search"></label>
-                        <div class="aw-items">
-                            @foreach($items as $index => $item)
-                            <button type="button" class="aw-item" x-show="matches($el.dataset.search)" data-search="{{ ($index + 1).' '.$item['question'].' '.($item['criteria'] ?? $item['reference'] ?? '').' '.($item['result'] ?? 'Pending') }}" :aria-current="selected === {{ $index }}" @click="go('checklist', {{ $index }})" aria-controls="aw-item-{{ $index }}">
-                                <span class="aw-item-title">{{ str_pad($index + 1, 2, '0', STR_PAD_LEFT) }} · {{ $item['question'] }}</span>
-                                <span class="aw-item-meta"><span class="aw-badge aw-badge-{{ ($item['result'] ?? null) ?: 'pending' }}">{{ ($item['result'] ?? null) ?: 'Pending' }}</span><span>{{ count($item['evidence'] ?? []) ? '✓ '.count($item['evidence']).' evidence reviewed' : 'No evidence review' }}</span></span>
-                            </button>
-                            @endforeach
-                        </div>
-                        <p x-show="search && ![...$el.parentElement.querySelectorAll('.aw-item')].some(item => matches(item.dataset.search))" x-cloak class="aw-empty">No matching checklist items.</p>
-                        @if($preparing)<button type="button" class="aw-button aw-add" @click="prepare()">＋ Add checklist item</button>@endif
-                    </aside>
+                <div class="aw-section-heading">
+                    <div><h3>Audit Checklist</h3><p>{{ $preparing ? 'Prepare questions and applicable criteria for this audit.' : 'Review evidence and record compliance evaluations.' }}</p></div>
+                </div>
+                <div class="aw-phase">@if($preparing)<strong>Draft · Prepare checklist.</strong> Add questions before marking the checklist ready.@elseif($conducting)<strong>{{ \App\Support\AuditStatus::label($audit->status) }} · Conduct audit.</strong> Prepared questions are retained. Record an evidence review before choosing N/C/O.@else<strong>{{ \App\Support\AuditStatus::label($audit->status) }} · Results locked.</strong> @if($audit->status === 'submitted')Awaiting the authorized ATL's review.@elseThis workspace is read-only.@endif @endif</div>
+                <div @class(['aw-checklist' => count($items) > 0])>
+                    @if(count($items))
+                        <aside class="aw-list" aria-label="Checklist items">
+                            <h4>Checklist items <small>({{ count($items) }})</small></h4>
+                            <label class="aw-search"><span class="sr-only">Search checklist items</span><i data-lucide="search" aria-hidden="true"></i><input type="search" placeholder="Search questions or criteria…" x-model="search"></label>
+                            <div class="aw-items">
+                                @foreach($items as $index => $item)
+                                <button type="button" class="aw-item" x-show="matches($el.dataset.search)" data-search="{{ ($index + 1).' '.$item['question'].' '.($item['criteria'] ?? $item['reference'] ?? '').' '.($item['result'] ?? 'Pending') }}" :aria-current="selected === {{ $index }}" @click="go('checklist', {{ $index }})" aria-controls="aw-item-{{ $index }}">
+                                    <span class="aw-item-title">{{ str_pad($index + 1, 2, '0', STR_PAD_LEFT) }} · {{ $item['question'] }}</span>
+                                    <span class="aw-item-meta"><span class="aw-badge aw-badge-{{ ($item['result'] ?? null) ?: 'pending' }}">{{ ($item['result'] ?? null) ?: 'Pending' }}</span><span>{{ count($item['evidence'] ?? []) ? '✓ '.count($item['evidence']).' evidence reviewed' : 'No evidence review' }}</span></span>
+                                </button>
+                                @endforeach
+                            </div>
+                            <p x-show="search && ![...$el.parentElement.querySelectorAll('.aw-item')].some(item => matches(item.dataset.search))" x-cloak class="aw-empty">No matching checklist items.</p>
+                            @if($preparing)
+                                <button type="button" class="aw-button" @click="prepare()">＋ Add Checklist Item</button>
+                            @endif
+                        </aside>
+                    @endif
                     <div>
                         @forelse($items as $index => $item)
                         <article class="aw-detail" id="aw-item-{{ $index }}" x-show="selected === {{ $index }}" aria-label="Check item {{ $index + 1 }}">
                             <div class="aw-detail-header">
-                                <div class="aw-row"><span class="aw-eyebrow">Selected check item</span><div class="aw-actions"><span class="aw-badge">{{ str_pad($index + 1, 2, '0', STR_PAD_LEFT) }} / {{ str_pad(count($items), 2, '0', STR_PAD_LEFT) }}</span>
-                                @if($preparing)
-                                <details class="aw-menu"><summary>Item actions</summary><div class="aw-menu-content">
-                                    <button type="button" class="aw-button" @click="prepare({{ $index }}, @js($item['question']), @js($item['criteria'] ?? $item['reference'] ?? ''), @js($item['expectedEvidence'] ?? ''), @js($item['referenceRevisionIds'] ?? []))">Edit question</button>
-                                    <form method="POST">@csrf<input type="hidden" name="version" value="{{ $audit->version }}"><input type="hidden" name="item" value="{{ $index }}"><input type="hidden" name="direction" value="up"><button name="action" value="move" class="aw-button" @disabled($index === 0)>Move up</button></form>
-                                    <form method="POST">@csrf<input type="hidden" name="version" value="{{ $audit->version }}"><input type="hidden" name="item" value="{{ $index }}"><input type="hidden" name="direction" value="down"><button name="action" value="move" class="aw-button" @disabled($index === count($items) - 1)>Move down</button></form>
-                                    <form method="POST" data-confirm="Remove this draft question?">@csrf<input type="hidden" name="version" value="{{ $audit->version }}"><input type="hidden" name="item" value="{{ $index }}"><button name="action" value="remove" class="aw-button">Remove item</button></form>
-                                </div></details>
-                                @endif</div></div>
+                                <div class="aw-row">
+                                    <span class="aw-eyebrow">Selected check item</span>
+                                    <span class="aw-badge">{{ str_pad($index + 1, 2, '0', STR_PAD_LEFT) }} / {{ str_pad(count($items), 2, '0', STR_PAD_LEFT) }}</span>
+                                </div>
                                 <h4>{{ $item['question'] }}</h4><p class="aw-muted">Criterion: {{ ($item['criteria'] ?? $item['reference'] ?? '') ?: 'Not specified' }}</p>@if(!empty($item['expectedEvidence']))<p class="aw-muted">Expected objective evidence: {{ $item['expectedEvidence'] }}</p>@endif<div class="aw-reference-list">@forelse($item['referenceRevisionIds'] ?? [] as $revisionId) @if($revision = $referenceById->get((string) $revisionId))<span class="aw-badge">{{ $revision['reference'] ?? $revision['title'] ?? 'Pinned revision' }} · R{{ $revision['revisionNumber'] ?? '?' }}</span>@endif @empty<span class="aw-badge aw-badge-N">Exact revision not linked</span>@endforelse</div>
                             </div>
                             <div class="aw-subtabs" role="tablist" aria-label="Selected item sections" @keydown="tabKey($event)">
@@ -123,10 +124,26 @@
                             </div>
                             <footer class="aw-footer"><button type="button" class="aw-button" @disabled($index === 0) @click="go('checklist', {{ max(0, $index - 1) }})">← Previous</button><button type="button" class="aw-button" @disabled($index === count($items) - 1) @click="go('checklist', {{ min(count($items) - 1, $index + 1) }})">Next item →</button></footer>
                         </article>
-                        @empty<div class="aw-empty"><h4>No checklist items yet</h4><p>Prepare the questions and criteria for this audit.</p>@if($preparing)<button type="button" class="aw-button aw-button-primary" @click="prepare()">＋ Add first checklist item</button>@endif</div>@endforelse
+                        @empty
+                        <div class="aw-empty">
+                            <h4>No checklist items yet</h4>
+                            @if($preparing)
+                                <button type="button" class="aw-button aw-button-primary" @click="prepare()">＋ Add first checklist item</button>
+                            @endif
+                        </div>
+                        @endforelse
                     </div>
                 </div>
-                @if($preparing && count($items))<footer class="aw-footer"><p class="aw-muted">{{ count($referenceRevisions) ? 'Readiness requires a question, criterion and exact pinned revision on every item.' : 'This legacy assignment has no exact pinned revision; readiness preserves compatibility but does not verify or infer a reference identity.' }} It is an advisory preparation record, not approval or an execution gate.</p><form method="POST" data-confirm="Record this checklist as ready for the assigned audit?">@csrf<input type="hidden" name="version" value="{{ $audit->version }}"><button name="action" value="ready" class="aw-button aw-button-gold" @disabled(!$preparation['eligible'])>Mark checklist ready →</button></form></footer>@endif
+                @if($preparing && count($items))
+                    <footer class="aw-footer aw-readiness-footer">
+                        <p class="aw-muted">{{ count($referenceRevisions) ? 'Readiness requires a question, criterion and exact pinned revision on every item.' : 'This legacy assignment has no exact pinned revision; readiness preserves compatibility but does not verify or infer a reference identity.' }} It is an advisory preparation record, not approval or an execution gate.</p>
+                        <form method="POST" data-confirm="Record this checklist as ready for the assigned audit?">
+                            @csrf
+                            <input type="hidden" name="version" value="{{ $audit->version }}">
+                            <button type="submit" name="action" value="ready" class="aw-button aw-button-gold" @disabled(!$preparation['eligible'])>Mark checklist ready <span aria-hidden="true">→</span></button>
+                        </form>
+                    </footer>
+                @endif
             </section>
 
             <section x-show="tab === 'requests'" x-cloak id="aw-panel-requests" role="tabpanel" aria-labelledby="aw-tab-requests" tabindex="0">@include('auditor.evidence-requests')</section>

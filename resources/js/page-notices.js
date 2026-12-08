@@ -32,12 +32,27 @@ export function notify(message, type = 'info', actions = []) {
         for (const item of active.values()) { item.popup.style.top = `${offset}px`; offset += item.popup.offsetHeight + 10; }
     };
     let timer;
-    const dismiss = () => { clearTimeout(timer); active.delete(key); popup.remove(); reposition(); };
+    const dismiss = () => {
+        if (active.get(key)?.popup !== popup) return;
+        clearTimeout(timer);
+        active.delete(key);
+        popup.remove();
+        reposition();
+    };
     close.addEventListener('click', dismiss);
     const dialogs = document.querySelectorAll('dialog[open]');
     (dialogs[dialogs.length - 1] || document.body).append(popup); active.set(key, { popup, dismiss });
     popup.showPopover?.(); reposition();
-    timer = setTimeout(dismiss, 3000);
+    timer = setTimeout(() => {
+        popup.inert = true;
+        popup.classList.add('is-dismissing');
+        const animations = popup.getAnimations?.() ?? [];
+        if (animations.length) {
+            Promise.allSettled(animations.map(animation => animation.finished)).then(dismiss);
+        } else {
+            dismiss();
+        }
+    }, 6000);
     return dismiss;
 }
 

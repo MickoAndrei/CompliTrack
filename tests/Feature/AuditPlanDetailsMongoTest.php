@@ -178,9 +178,16 @@ class AuditPlanDetailsMongoTest extends TestCase
         $this->getJson('/api/v1/audit-plans')->assertOk()->assertJsonCount(1,'campuses')->assertJsonPath('governanceEnforced',false);
         $id=$this->postJson('/api/v1/audit-plans',$this->header())->assertCreated()->json('id');
         $upload=$this->postJson('/api/v1/audit-plans/'.$id.'/attachment', ['version'=>1,'requestId'=>(string)Str::uuid(),'file'=>$this->file()])->assertOk();
-        $this->postJson('/api/v1/audit-plans/'.$id,$this->header(true)+['action'=>'save','version'=>$upload->json('version'),'remarks'=>'Synthetic operational draft'])->assertOk();
+        $text = ['objectiveItems' => ['Review covered processes', 'Verify supporting records'],
+            'scopeItems' => ['Selected department and supporting offices'], 'criteria' => 'Documented audit criteria'];
+        $this->postJson('/api/v1/audit-plans/'.$id, $text + $this->header(true) + [
+            'action' => 'save', 'version' => $upload->json('version'), 'remarks' => 'Synthetic operational draft',
+        ])->assertOk();
         $this->getJson('/api/v1/audit-plans')->assertOk()->assertJsonPath('plans.0.canEdit',true)->assertJsonPath('plans.0.canPublish',false)
-            ->assertJsonPath('plans.0.attachment.revisionId',$upload->json('attachment.revisionId'));
+            ->assertJsonPath('plans.0.attachment.revisionId',$upload->json('attachment.revisionId'))
+            ->assertJsonPath('plans.0.plan.header.objectiveItems', $text['objectiveItems'])
+            ->assertJsonPath('plans.0.plan.header.scopeItems', $text['scopeItems'])
+            ->assertJsonPath('plans.0.plan.header.criteria', $text['criteria']);
         $header=ArchiveDocument::findOrFail($id)->auditPlan['header'];
         $this->assertSame([], $header['iqaContext']['designations']);
         $this->assertSame('unverified',array_values($header['iqaContext']['unitMemberships'])[0]['verificationStatus']);

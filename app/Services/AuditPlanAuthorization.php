@@ -97,7 +97,7 @@ class AuditPlanAuthorization
             'evidenceRevisionKind' => $evidence->revisionKind ?: 'unresolved',
             'issuerOrganizationId' => MongoId::parse($issuer['id']), 'issuerOrganizationType' => $issuer['type'], 'issuerName' => $issuer['name'],
             'authorizationDate' => $data['authorizationDate'], 'verificationStatus' => 'unverified',
-            'verificationReason' => 'Institutional verification procedure is not configured.',
+            'verificationReason' => 'Awaiting Super Admin review of external authorization.',
             'recordedByUserId' => $actor->getKey(), 'recordedAt' => now()->utc()->toIso8601String(),
         ]);
     }

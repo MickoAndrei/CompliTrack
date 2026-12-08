@@ -46,7 +46,7 @@ async function verifyAttention({width,evaluate,waitFor,send,directory}) {
   await evaluate(`document.querySelector('.appearance-controls--header button[data-appearance="${theme}"]').click();document.querySelector('.sa-attention-link').focus();document.querySelector('.sa-attention').scrollIntoView({block:'start'})`);
   await waitFor('getComputedStyle(document.querySelector(".sa-stat")).backgroundColor===getComputedStyle(document.querySelector(".sa-attention")).backgroundColor');
   assert.equal(await evaluate('document.documentElement.dataset.theme'),theme,'The actual theme control updates the dashboard');
-  assert.equal(await evaluate('localStorage.getItem("complitrack.appearance")'),theme,'Theme preference is stored');
+  assert.equal(await evaluate('sessionStorage.getItem("complitrack.appearance")'),theme,'Theme preference is stored in this tab');
   const pairs=await evaluate(`(()=>{const panel=document.querySelector('.sa-attention'),css=getComputedStyle(panel),background=css.backgroundColor;return ['.sa-attention-copy strong','.sa-attention-detail','.sa-attention-action','.sa-attention-count','.sa-attention-status','.sa-attention-list > li:not(.is-warning) .sa-attention-status','.is-warning .sa-attention-status','.sa-attention-icon','header p'].map(selector=>{const el=panel.querySelector(selector),style=getComputedStyle(el);return {selector,foreground:style.color,background:['.sa-attention-count','.sa-attention-status','.sa-attention-list > li:not(.is-warning) .sa-attention-status','.is-warning .sa-attention-status'].includes(selector)?style.backgroundColor:background};});})()`);
   const luminance=rgb=>rgb.match(/[\d.]+/g).slice(0,3).map(Number).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;}).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);
   for(const pair of pairs){
@@ -112,7 +112,7 @@ async function verifyAttention({width,evaluate,waitFor,send,directory}) {
         await send('Page.enable'); await send('Runtime.enable');
         await send('Emulation.setFocusEmulationEnabled', { enabled: true });
         await send('Page.addScriptToEvaluateOnNewDocument', { source: `
-            localStorage.setItem('complitrack.appearance','light');
+            sessionStorage.setItem('complitrack.appearance','light');
             const id=n=>String(n).padStart(24,'0');
             const units=Object.entries(${JSON.stringify(names)}).map(([code,name],i)=>({_id:id(i+10),collegeId:id(1),name,code,unitType:'academic_department',canCreate:true,count:0}));
             units.push({_id:id(20),collegeId:id(1),name:'Office of the Dean',unitType:'college_office',canCreate:true,count:0});

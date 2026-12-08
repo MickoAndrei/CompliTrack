@@ -53,6 +53,7 @@
 .dashboard-audit-filter select + :is(i, svg) { inset-inline-end: 12px; }
 html[data-theme="dark"] .dashboard-audit-filter select { color-scheme: dark; color: var(--appearance-text); background: var(--appearance-elevated); border-color: var(--appearance-border); }
 html[data-theme="dark"] .dashboard-audit-filter :is(i, svg) { color: var(--appearance-text); }
+html[data-theme="dark"] .app-header .header-divider { background: var(--appearance-border); }
 @media (max-width: 680px) {
     .app-header.top-header-bar.app-header--audit-filter { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
     .dashboard-audit-filter { grid-column: 1 / -1; grid-row: 2; width: 100%; margin: 0; }

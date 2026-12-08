@@ -17,7 +17,7 @@ class ApiConstants {
     'http://10.0.2.2:4000',
   );
 
-  static const apiPrefix = '/api/v1';
+  static const apiPrefix = '/api/v2';
 
   static String _configuredUrl(
     String key,

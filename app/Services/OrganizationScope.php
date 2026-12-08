@@ -126,24 +126,25 @@ class OrganizationScope
         $scopes = $actor->administrativeScopes;
         $units = $this->units($includeInactive)->get();
         if ((int) $actor->roleId === 0) { return $units->modelKeys(); }
-        $registry = app(IqaClusterRegistry::class);
-        $today = now(config('system.timezone', 'Asia/Manila'))->toDateString();
-        $clusterIds = $actor->archiveResponsibility === 'cluster_administrator' && $registry->cluster($actor->archiveCluster)?->isActive
-            ? $units->filter(fn ($unit) => $registry->assignedMembership($actor, $registry->context('unit', $unit), $today, $today))->modelKeys()
-            : [];
-        if ((int) $actor->roleId === 1 && ($scopes === []
-            || ($scopes === null && !$actor->departmentId && ($actor->archiveCollegeIds ?? []) === []))) { return $clusterIds; }
+        // Registered cluster assignments replace manual scope. Legacy aliases retain their scope for conversion.
+        if ($actor->archiveResponsibility === 'cluster_administrator' && preg_match('/^[a-f0-9]{24}$/i', $actor->archiveCluster ?? '')) {
+            $registry = app(IqaClusterRegistry::class);
+            if (!$registry->cluster($actor->archiveCluster)?->isActive) { return []; }
+            $today = now(config('system.timezone', 'Asia/Manila'))->toDateString();
+            return $units->filter(fn ($unit) => $registry->assignedMembership($actor, $registry->context('unit', $unit), $today, $today))->modelKeys();
+        }
+        if ($scopes === [] || ($scopes === null && !$actor->departmentId && ($actor->archiveCollegeIds ?? []) === [])) { return []; }
         // Existing Admin accounts retain their actual college/home-unit scope.
         // An explicitly empty scope revokes that compatibility behavior.
         if ($scopes === null) {
             $collegeIds = array_map('strval', $actor->archiveCollegeIds ?? []);
             $home = Department::find($actor->departmentId);
             if ($home?->collegeId) { $collegeIds[] = (string) $home->collegeId; }
-            return array_values(array_unique(array_merge($clusterIds, $units->filter(fn ($u) => in_array((string) $u->collegeId, $collegeIds, true))->modelKeys()), SORT_REGULAR));
+            return $units->filter(fn ($u) => in_array((string) $u->collegeId, $collegeIds, true))->modelKeys();
         }
         $colleges = $this->colleges()->get()->keyBy(fn ($c) => (string) $c->getKey());
         $campuses = Campus::where('isActive', true)->get(['_id'])->map(fn ($record) => (string) $record->getKey())->all();
-        $explicitIds = $units->filter(function ($unit) use ($scopes, $colleges, $campuses) {
+        return $units->filter(function ($unit) use ($scopes, $colleges, $campuses) {
             foreach ($scopes as $scope) {
                 $id = (string) ($scope['organizationId'] ?? '');
                 if (($scope['level'] ?? '') === 'university' && $id === config('organization.universityKey')) { return true; }
@@ -154,7 +155,6 @@ class OrganizationScope
             }
             return false;
         })->modelKeys();
-        return array_values(array_unique(array_merge($clusterIds, $explicitIds), SORT_REGULAR));
     }
 
     public function manages(User $actor, mixed $unitId): bool

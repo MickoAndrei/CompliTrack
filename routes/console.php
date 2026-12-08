@@ -30,9 +30,17 @@ Artisan::command('complitrack:backup-verify {file}', function () {
     $this->info("Verified {$count} encrypted records.");
 })->purpose('Verify backup authentication, record order and completeness');
 
-Artisan::command('complitrack:backup-restore {file} {database} {directory}', function () {
+Artisan::command('complitrack:backup-restore {file} {database} {directory} {--drill : Record this isolated restore as a drill}', function () {
     app(SystemBackupService::class)->restore($this->argument('file'), $this->argument('database'), $this->argument('directory'));
     $this->info('Backup restored into the new database and directory. Live configuration was not changed.');
+    if ($this->option('drill')) {
+        app(SystemSettingsService::class)->update(function ($state) {
+            $state['lastRestoreDrillAt'] = now()->toIso8601String();
+
+            return $state;
+        });
+        $this->info('Restore drill recorded.');
+    }
 })->purpose('Restore a backup into a NEW database and a NEW directory only');
 
 Artisan::command('complitrack:database-switch:resolve {requestId} {outcome}', function (DatabaseSwitchService $switch) {

@@ -19,33 +19,50 @@ function plan(fakeWindow = {}) {
         secretaryId: 'a1', dailySecretaries: [], scheduleEntries: [{id: 'stable-joint', type: 'audit_session', date: '2027-01-02', startTime: '08:00', endTime: '09:00', processArea: 'Preserve descriptive process', unitId: 'u1', auditorIds: ['a1'], additionalUnitMappings: [{unitId: 'u2', auditorIds: ['a1','a2']}], controlledRevisionIds: ['r1'], standardRevisionIds: ['r1','r2']}, {id: 'meeting', type: 'meeting', participantGroups: ['top_management'], processArea: 'Opening'}, {id: 'break', type: 'break', endTime: '', processArea: 'Break'}]};
     return vm;
 }
-test('uploading a reference selects its exact working revision and requires an authorized covered unit', async () => {
-    let posted;
-    const vm = plan({axios:{post:async (url, data) => {posted = {url, data}; return {data:{data:{_id:'new-revision', canonicalDocumentId:'new-document',
-        title:'Reference title', documentReference:'DPM-1', versionNumber:1, revisionKind:'working', revisionState:'draft', referenceKind:'dpm'}}};}}});
-    vm.$refs = {referenceFile:{value:'file'}};
-    vm.referenceUpload = {kind:'dpm', unitId:'u3', code:'DPM-1', title:'Reference title', file:new Blob(['x']), authorized:true};
-    await vm.uploadPlanReference();
-    assert.equal(posted, undefined); assert.match(vm.referenceUploadError, /covered department/);
-    vm.referenceUpload.unitId = 'u1'; await vm.uploadPlanReference();
+test('Documents uploads DPMs and external standards as typed controlled references', async () => {
+    let createArchive, posted, listing, closed = false;
+    const archiveSource = fs.readFileSync('resources/js/qms-archives.js', 'utf8').replace(/^import.*$/gm, '');
+    const fakeWindow = {Alpine: {data: (_, factory) => createArchive = factory},
+        axios: {
+            post: async (url, data) => {posted = {url, data};},
+            get: async (url, {params}) => {
+                listing = {url, params};
+                return {data: {data: [], meta: {total: 0}}};
+            },
+        }};
+    const fakeDocument = {addEventListener: (_, init) => init()};
+    new Function('document', 'window', 'FormData', archiveSource)(fakeDocument, fakeWindow, Map);
+    const archive = createArchive();
+    archive.$refs = {referenceUploadDialog: {close() {closed = true;}}};
+    archive.refreshTree = async () => {};
+
+    await archive.saveReference([['referenceKind', 'dpm'], ['unitId', 'u1'], ['documentReference', 'DPM-1']]);
     assert.equal(posted.url, '/api/v1/documents/upload');
-    assert.equal(posted.data.get('referenceKind'), 'dpm'); assert.equal(posted.data.get('repositoryArea'), 'reference_standards');
+    assert.equal(posted.data.get('referenceKind'), 'dpm');
+    assert.equal(posted.data.get('unitId'), 'u1');
+    assert.equal(posted.data.get('documentClass'), 'controlled_reference');
+    assert.equal(posted.data.get('repositoryArea'), 'reference_standards');
     assert.equal(posted.data.get('documentReference'), 'DPM-1');
-    assert.ok(vm.draft.referenceRevisionIds.includes('new-revision')); assert.match(vm.referenceName('new-revision'), /Working draft/);
-    assert.equal(vm.referenceUploadOpen, false); assert.equal(vm.dirty, true);
+    assert.equal(closed, true);
+    assert.equal(archive.viewName, 'Reference Standards');
+    assert.equal(listing.url, '/api/v1/documents');
+    assert.equal(listing.params.repositoryArea, 'reference_standards');
+    assert.equal(listing.params.scope, 'authorized');
+
+    await archive.saveReference([['referenceKind', 'standard'], ['registrationMode', 'external_approved'],
+        ['approvalReference', 'APP-1'], ['approvalAttested', '1']]);
+    assert.equal(posted.data.get('registrationMode'), 'external_approved');
+    assert.equal(posted.data.get('approvalReference'), 'APP-1');
+    assert.equal(posted.data.get('approvalAttested'), '1');
 });
-test('registering an external reference requires attestation and selects the returned official revision', async () => {
-    let posted;
-    const registration = {status:'atl_attested', source:'Source', sourceRevision:'2025', approvalReference:'APP-1'};
-    const vm = plan({axios:{post:async (url, data) => {posted = {url, data}; return {data:{data:{_id:'official-revision', canonicalDocumentId:'doc', title:'Standard', documentReference:'STD-1', versionNumber:1, revisionKind:'official', revisionState:'active', referenceKind:'standard', externalReferenceRegistration:registration}}};}}});
-    vm.$refs = {referenceFile:{value:'file'}};
-    vm.referenceUpload = {kind:'standard', unitId:'u1', code:'STD-1', title:'Standard', file:new Blob(['x']), authorized:true,
-        registrationMode:'external_approved', source:'Source', sourceRevision:'2025', approvalAuthority:'Authority', approvalReference:'APP-1', approvalDate:'2025-01-01', effectiveDate:'2025-01-02', approvalAttested:false};
-    await vm.uploadPlanReference(); assert.equal(posted, undefined); assert.match(vm.referenceUploadError, /attest/);
-    vm.referenceUpload.approvalAttested = true; await vm.uploadPlanReference();
-    assert.equal(posted.data.get('registrationMode'), 'external_approved'); assert.equal(posted.data.get('approvalReference'), 'APP-1');
-    assert.equal(posted.data.get('approvalAttested'), '1'); assert.ok(vm.draft.referenceRevisionIds.includes('official-revision'));
-    assert.match(vm.referenceName('official-revision'), /ATL-attested external approval/);
+test('a loaded DPM working revision is selectable by exact revision ID', () => {
+    const vm = plan();
+    vm.data.references.push({revisionId: 'new-revision', documentId: 'new-document', reference: 'DPM-1',
+        title: 'Reference title', revisionNumber: 1, revisionKind: 'working', revisionState: 'draft'});
+    assert.ok(vm.referenceOptions.some(option => option.id === 'new-revision'));
+    vm.setPlanSelection('referenceRevisionIds', [...vm.draft.referenceRevisionIds, 'new-revision']);
+    assert.ok(vm.draft.referenceRevisionIds.includes('new-revision'));
+    assert.match(vm.referenceName('new-revision'), /Working draft/);
 });
 function selector(multiple = true) {
     const vm = factories().auditPlanSelector({multiple, required: false, clearable: !multiple, label: 'Fixture options'});
@@ -59,9 +76,12 @@ test('shared selector filters names and exact-revision details without accepting
     const vm = selector(); vm.reveal(); vm.query = 'dpm-01'; vm.term = vm.query;
     assert.equal(vm.matches[0].id, 'registered-one'); vm.choose(vm.matches[0].id);
     assert.deepEqual(vm.ids, ['registered-one']); assert.equal(vm.query, '');
+    assert.equal(vm.open, false);
     vm.choose('registered-one'); assert.equal(vm.events.length, 1);
     vm.choose('Manually entered name'); assert.equal(vm.events.length, 1);
+    vm.reveal();
     vm.choose('registered-two'); assert.deepEqual(vm.ids, ['registered-one','registered-two']);
+    assert.equal(vm.open, false);
     vm.remove('registered-one'); assert.deepEqual(vm.ids, ['registered-two']);
 });
 test('single selections restore their saved names after dismissed searches and support the existing optional clear', () => {

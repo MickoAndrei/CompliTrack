@@ -9,7 +9,7 @@
     <div x-page-notice x-cloak x-show="error" class="auditor-load-error" role="alert"><span x-text="error"></span><button @click="load()">Retry</button></div>
     <div class="ad-kpis">
         @foreach([['Assigned Audits','assignedAudits','clipboard-list','blue'],['Pending Checks','pendingChecks','clock-3','amber'],['Open CARs','openCars','triangle-alert','red'],['Closed CARs','closedCars','check-check','green']] as [$label,$key,$icon,$tone])
-        <article class="ad-card ad-kpi"><div><span class="ad-muted">{{ $label }}</span><strong :class="{'ad-loading-number':initialLoading}" x-text="initialLoading || error ? '—' : count(stats.{{ $key }})"></strong></div><span class="ad-icon ad-{{ $tone }}"><i data-lucide="{{ $icon }}" aria-hidden="true"></i></span></article>
+        <article class="ad-card ad-kpi"><div><span class="ad-muted">{{ $label }}</span><strong :class="{'ad-loading-number':initialLoading}" x-text="stats.{{ $key }} ?? '—'">—</strong></div><span class="ad-icon ad-{{ $tone }}"><i data-lucide="{{ $icon }}" aria-hidden="true"></i></span></article>
         @endforeach
     </div>
     <div class="ad-card ad-progress-card">
@@ -30,7 +30,7 @@
                 <div class="ad-ring" :style="`background:${ring({{ $parts }})}`" role="img" :aria-label="{{ $parts }}.map(s=>`${s.label}: ${s.count}`).join(', ')"><div class="ad-ring-center"><strong x-text="{{ $total }}"></strong><small>{{ $center }}</small></div></div>
                 <div class="ad-legend"><template x-for="s in {{ $parts }}" :key="s.key"><div><i class="ad-dot" :style="`background:${s.color}`"></i><span x-text="s.label"></span><strong x-text="s.count"></strong></div></template></div>
             </div>
-            <div class="ad-chart-footer"><span class="ad-muted">{{ $rateLabel }}</span><strong class="ad-success" x-text="initialLoading || error ? '—' : {{ $rate }}"></strong></div>
+            <div class="ad-chart-footer"><span class="ad-muted">{{ $rateLabel }}</span><strong class="ad-success" x-text="telemetryHasData ? {{ $rate }} : '—'">—</strong></div>
         </article>
         @endforeach
         <article class="ad-card ad-compact">

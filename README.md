@@ -181,7 +181,7 @@ For local development on Windows, an automated startup script manages service or
    - Validates installed prerequisites (PHP 8.2+, Node.js 20+, Composer, npm).
    - Generates `.env` and `realtime\.env` if missing and generates application keys.
    - Verifies the MongoDB connection configured in `.env`.
-   - Runs database migrations and seeders (one-time initialization per database target).
+   - Applies pending database migrations and runs seeders once per database target.
    - Clears stale web sessions when starting Laravel, then launches Laravel, Vite, and the Node.js realtime microservice.
    - Builds frontend assets if no build exists and starts the configured ngrok tunnel. Use `-RebuildFrontend` after frontend changes to refresh the public build, or `-DisableNgrok` for local-only startup. The tunnel helper updates `APP_URL` and disables debug mode for the public URL.
    - Requires an installed, authenticated ngrok agent for tunnel startup. A running tunnel for the configured domain is reused.
@@ -265,6 +265,8 @@ cd ..
 *Configure MongoDB URI, JWT secret, and Socket.IO port inside `realtime/.env` as needed.*
 
 #### 7. (Optional) Install Mobile App Dependencies (Flutter)
+If you do not already have a `mobile/.env` file, create it from `mobile/.env.example`. Set `COMPLITRACK_API_URL` and `COMPLITRACK_REALTIME_URL` to addresses your device or emulator can reach.
+
 ```bash
 cd mobile
 flutter pub get

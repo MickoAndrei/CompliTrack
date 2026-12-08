@@ -110,6 +110,8 @@ body[data-portal-role="0"] :is(.um-password-reset,.um-deactivate) .um-dialog-bod
 .um-deactivate .um-primary:hover:not(:disabled) { background:#991b1b; border-color:#991b1b; }
 body[data-portal-role="0"] .um-dialog:is([x-ref="userEditor"],[x-ref="userDetails"]) header .um-eyebrow { color:#e2e8f0; }
 .um-dialog[x-ref="userEditor"] .um-field-hint { color:#475569; font-size:13px; line-height:1.6; }
+#um-cluster-status { margin-block-start:8px; }
+#um-cluster-status p { margin:0; }
 .um-dialog[x-ref="userEditor"] #um-responsibility-hint { font-size:11px; line-height:1.5; }
 .um-dialog[x-ref="userEditor"] .um-audit-assignment { margin-top:22px; padding:18px; border:1px solid #d9e2ee; border-radius:10px; background:#f8fafc; }
 .um-dialog[x-ref="userEditor"] .um-audit-assignment > p { margin:0 0 16px; }

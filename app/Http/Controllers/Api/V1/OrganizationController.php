@@ -199,6 +199,8 @@ class OrganizationController extends Controller
         $data = $request->validate(['administrativeScopes' => 'present|array|max:100',
             'administrativeScopes.*.level' => 'required|in:university,campus,college,unit',
             'administrativeScopes.*.organizationId' => 'required|string']);
+        abort_if($data['administrativeScopes'] !== [] && $user->archiveResponsibility === 'cluster_administrator', 422,
+            'Administrative access for a Cluster Administrator comes from the assigned IQA cluster.');
         $user->administrativeScopes = app(OrganizationScope::class)->normalizeAdministrativeScopes($data['administrativeScopes']); $user->save();
         app(AuditLogService::class)->record($request, 'Updated administrative organizational scope', 'user', $user->getKey());
         return response()->json(['administrativeScopes' => $user->administrativeScopes]);

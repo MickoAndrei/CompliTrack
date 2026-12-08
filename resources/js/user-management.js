@@ -22,23 +22,27 @@ export function enhancedUserManagement(config) {
         filters: { roleId: '', departmentId: '', responsibility: '', status: '' },
         requestNumber: 0, detailRequest: 0, details: null, detailLoading: false, detailError: '',
         emailCheckText: '', emailCheckVersion: 0, emailCheckTimer: null,
-        scopeSearch: '', scopeTerm: '', scopeOpen: false, scopeIndex: 0, scopesChanged: false,
+        scopeSearch: '', scopeOpen: false, scopeIndex: 0, scopesChanged: false,
         formError: '', fieldErrors: {}, originalUser: null, menuTarget: null, menuTrigger: null, actionTarget: null, action: '', actionError: '',
         creationRequestKey: null, creationRequestPayload: null, creationOutcomeUnknown: false,
         scopeResults() {
-            const term = this.scopeTerm.trim().toLocaleLowerCase();
+            const term = this.scopeSearch.trim().toLocaleLowerCase();
             return this.options.departments.filter(unit => unit.active && (!this.options.governanceEnforced || unit.verified) && unit.auditEligible && !this.userForm.administrativeScopes.some(scope => scope.level === 'unit' && scope.organizationId === unit._id) && (!term || `${unit.name} ${unit.code || ''}`.toLocaleLowerCase().includes(term))).slice(0, 20);
         },
         addScope(unit) {
             if (!unit || this.userForm.administrativeScopes.some(scope => scope.level === 'unit' && scope.organizationId === unit._id)) return;
             this.userForm.administrativeScopes.push({level: 'unit', organizationId: unit._id});
-            this.scopesChanged = true; this.scopeSearch = ''; this.scopeTerm = ''; this.scopeIndex = 0; this.scopeOpen = true;
-            this.$nextTick(() => this.$refs.scopeSearch?.focus());
+            this.scopesChanged = true;
+            this.scopeSearch = '';
+            this.scopeIndex = 0;
+            this.$refs.scopeSearch?.focus({preventScroll: true});
+            this.scopeOpen = false;
         },
         removeScope(index) { this.userForm.administrativeScopes.splice(index, 1); this.scopesChanged = true; },
         scopeLabel(scope) { return this.options.departments.find(unit => scope.level === 'unit' && unit._id === scope.organizationId)?.name || `${scope.level}: ${scope.organizationId}`; },
         collegeResponsibility() { return ['college_dean', 'college_secretary', 'cluster_administrator'].includes(this.userForm.archiveResponsibility); },
         clusterPosition() { return this.userForm.archiveResponsibility === 'cluster_administrator'; },
+        selectedCluster() { return this.options.clusters?.find(cluster => cluster.id === this.userForm.archiveCluster); },
         changeCluster() {
             this.userForm.archiveUnitIds = []; this.userForm.archiveCollegeIds = [];
             if (!this.originalUser?.isAuditTeamLeader && Number(this.userForm.roleId) !== 2) this.userForm.departmentId = '';
@@ -135,7 +139,7 @@ export function enhancedUserManagement(config) {
         openUserEditor(row = null) {
             this.refreshUserOptions();
             this.closeUserMenu(); this.originalUser = row ? structuredClone(Alpine.raw(row)) : null;
-            this.formError = ''; this.fieldErrors = {}; this.reviewingUser = false; this.resetOrganizationFilters(); this.orgFiltersInitialized = false; this.auditUnitSelection = ''; this.scopesChanged = false; this.scopeSearch = ''; this.scopeTerm = ''; this.scopeOpen = false;
+            this.formError = ''; this.fieldErrors = {}; this.reviewingUser = false; this.resetOrganizationFilters(); this.orgFiltersInitialized = false; this.auditUnitSelection = ''; this.scopesChanged = false; this.scopeSearch = ''; this.scopeOpen = false; this.scopeIndex = 0;
             this.creationRequestKey = null; this.creationRequestPayload = null; this.creationOutcomeUnknown = false;
             clearTimeout(this.emailCheckTimer); this.emailCheckVersion++; this.emailCheckText = '';
             this.userForm = { _id: row?._id || null, fullName: row?.fullName || '', email: row?.email || '', roleId: Number(row?.roleId ?? 3),
@@ -161,7 +165,13 @@ export function enhancedUserManagement(config) {
                 }
             }, 350);
         },
-        reviewUser() { if (this.creationOutcomeUnknown) return this.saveUser(); this.formError = ''; this.reviewingUser = true; this.$nextTick(() => this.$refs.userReview?.focus()); },
+        reviewUser() {
+            if (this.creationOutcomeUnknown) return this.saveUser();
+            if (this.clusterPosition() && (this.userOptionsLoading || !this.selectedCluster())) return;
+            this.formError = '';
+            this.reviewingUser = true;
+            this.$nextTick(() => this.$refs.userReview?.focus());
+        },
         async saveUser() {
             if (this.saving) return;
             this.saving = true; this.formError = ''; this.fieldErrors = {};
@@ -173,7 +183,7 @@ export function enhancedUserManagement(config) {
                 delete payload.isActive; delete payload.designationReference; delete payload.issuingAuthority; delete payload.assignedDepartmentIds;
                 payload.departmentId ||= null; payload.archiveResponsibility ||= null; payload.archiveCluster ||= null;
                 payload.designationEffectiveDate ||= null; payload.designationExpirationDate ||= null;
-                if (Number(payload.roleId) !== 1 || (this.originalUser && !this.scopesChanged)) delete payload.administrativeScopes;
+                if (Number(payload.roleId) !== 1 || this.clusterPosition() || (this.originalUser && !this.scopesChanged)) delete payload.administrativeScopes;
                 if (['department_head'].includes(payload.archiveResponsibility) && !payload.departmentId) payload.departmentId = payload.archiveUnitIds[0] || null;
                 if (this.originalUser) {
                     // Send only changed values so existing credentials and legacy relationships keep their BSON representation.

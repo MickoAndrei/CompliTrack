@@ -21,7 +21,7 @@ class AuthRepository {
     required String password,
   }) async {
     final response = await _apiClient.dio.post(
-      '/api/v1/auth/login',
+      '/api/v2/auth/login',
       data: {
         'email': email,
         'password': password,
@@ -48,7 +48,7 @@ class AuthRepository {
 
   Future<void> logout() async {
     try {
-      await _apiClient.dio.post('/api/v1/auth/logout');
+      await _apiClient.dio.post('/api/v2/auth/logout');
     } finally {
       await _storageService.clearAll();
     }
@@ -57,7 +57,7 @@ class AuthRepository {
   Future<Uint8List?> fetchAvatar() async {
     try {
       final response = await _apiClient.dio.get<List<int>>(
-        '/api/v1/auth/avatar',
+        '/api/v2/auth/avatar',
         options: Options(responseType: ResponseType.bytes),
       );
       return response.data == null ? null : Uint8List.fromList(response.data!);
@@ -72,7 +72,7 @@ class AuthRepository {
     required String filename,
   }) async {
     await _apiClient.dio.post(
-      '/api/v1/auth/avatar',
+      '/api/v2/auth/avatar',
       data: FormData.fromMap({
         'avatar': MultipartFile.fromBytes(bytes, filename: filename),
       }),
@@ -81,7 +81,7 @@ class AuthRepository {
 
   Future<void> requestPasswordReset(String email) async {
     await _apiClient.dio.post(
-      '/api/v1/auth/forgot-password',
+      '/api/v2/auth/forgot-password',
       data: {'email': email},
     );
   }
@@ -92,7 +92,7 @@ class AuthRepository {
     required String password,
   }) async {
     await _apiClient.dio.post(
-      '/api/v1/auth/reset-password',
+      '/api/v2/auth/reset-password',
       data: {
         'email': email,
         'token': token,
@@ -107,7 +107,7 @@ class AuthRepository {
     required String newPassword,
   }) async {
     await _apiClient.dio.patch(
-      '/api/v1/auth/password',
+      '/api/v2/auth/password',
       data: {
         'currentPassword': currentPassword,
         'password': newPassword,
@@ -140,7 +140,7 @@ class AuthRepository {
         user = UserModel.fromJson(decoded);
       } else {
         // Migrate sessions created before the user profile was cached locally.
-        final response = await _apiClient.dio.get('/api/v1/auth/me');
+        final response = await _apiClient.dio.get('/api/v2/auth/me');
         final body = _requireMap(response.data);
         final userJson = body['data'] ?? body['user'];
         if (userJson is! Map<String, dynamic>) {
