@@ -38,4 +38,32 @@ class OrganizationRepository {
     }
     return const [];
   }
+
+  Future<Map<String, dynamic>> createOrganization({
+    required String level,
+    required String name,
+    required String code,
+    String? parentId,
+    String? campusType,
+    String? kind,
+    String? parentLevel,
+    String? description,
+    String? sourceReference,
+  }) async {
+    final response = await _dio.post(
+      '/api/v2/organizations',
+      data: {
+        'level': level,
+        'name': name,
+        'code': code,
+        if (parentId != null && parentId.isNotEmpty) 'parentId': parentId,
+        if (campusType != null && campusType.isNotEmpty) 'campusType': campusType,
+        if (kind != null && kind.isNotEmpty) 'kind': kind,
+        if (parentLevel != null && parentLevel.isNotEmpty) 'parentLevel': parentLevel,
+        if (description != null && description.isNotEmpty) 'description': description,
+        if (sourceReference != null && sourceReference.isNotEmpty) 'sourceReference': sourceReference,
+      },
+    );
+    return ApiResponse.object(response.data);
+  }
 }

@@ -35,38 +35,175 @@ class _OrganizationRegistryScreenState extends State<OrganizationRegistryScreen>
     await _registryFuture;
   }
 
-  void _showRegisterDialog(BuildContext context) {
+  void _showRegisterDialog(BuildContext context, OrganizationRegistryModel registry) {
+    String level = 'campus';
+    final nameController = TextEditingController();
+    final codeController = TextEditingController();
+    final descController = TextEditingController();
+    String? parentId;
+    String campusType = 'main';
+    String kind = 'college';
+    String parentLevel = 'campus';
+    bool isSubmitting = false;
+
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Icons.apartment_rounded, color: AppColors.ustpNavy),
-            SizedBox(width: 8),
-            Text('Register Organization', style: TextStyle(fontFamily: 'Poppins', fontSize: 16, fontWeight: FontWeight.bold)),
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Row(
+            children: [
+              Icon(Icons.apartment_rounded, color: AppColors.ustpNavy),
+              SizedBox(width: 8),
+              Text('Register Organization', style: TextStyle(fontFamily: 'Poppins', fontSize: 16, fontWeight: FontWeight.bold)),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Organization Level', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpMuted)),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<String>(
+                  initialValue: level,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'campus', child: Text('Campus')),
+                    DropdownMenuItem(value: 'college', child: Text('College')),
+                    DropdownMenuItem(value: 'unit', child: Text('Department / Office')),
+                    DropdownMenuItem(value: 'cluster', child: Text('IQA Cluster')),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) {
+                      setDialogState(() => level = val);
+                    }
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: nameController,
+                  decoration: const InputDecoration(labelText: 'Organization Name', isDense: true),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: codeController,
+                  decoration: const InputDecoration(labelText: 'Code / Key (e.g. CET, CITO)', isDense: true),
+                ),
+                if (level == 'campus') ...[
+                  const SizedBox(height: 12),
+                  const Text('Campus Type', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpMuted)),
+                  DropdownButtonFormField<String>(
+                    initialValue: campusType,
+                    decoration: const InputDecoration(isDense: true),
+                    items: const [
+                      DropdownMenuItem(value: 'main', child: Text('Main Campus')),
+                      DropdownMenuItem(value: 'major', child: Text('Major Campus')),
+                      DropdownMenuItem(value: 'satellite', child: Text('Satellite Campus')),
+                    ],
+                    onChanged: (val) => setDialogState(() => campusType = val ?? 'main'),
+                  ),
+                ],
+                if (level == 'college') ...[
+                  const SizedBox(height: 12),
+                  const Text('Parent Campus', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpMuted)),
+                  DropdownButtonFormField<String>(
+                    initialValue: parentId,
+                    decoration: const InputDecoration(isDense: true),
+                    items: registry.campuses.map((c) => DropdownMenuItem(
+                      value: c['id']?.toString() ?? c['_id']?.toString(),
+                      child: Text(c['campusName']?.toString() ?? 'Campus'),
+                    )).toList(),
+                    onChanged: (val) => setDialogState(() => parentId = val),
+                  ),
+                ],
+                if (level == 'unit') ...[
+                  const SizedBox(height: 12),
+                  const Text('Parent Level', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpMuted)),
+                  DropdownButtonFormField<String>(
+                    initialValue: parentLevel,
+                    decoration: const InputDecoration(isDense: true),
+                    items: const [
+                      DropdownMenuItem(value: 'campus', child: Text('Satellite Campus')),
+                      DropdownMenuItem(value: 'college', child: Text('College')),
+                    ],
+                    onChanged: (val) => setDialogState(() => parentLevel = val ?? 'college'),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('Parent Organization', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpMuted)),
+                  DropdownButtonFormField<String>(
+                    initialValue: parentId,
+                    decoration: const InputDecoration(isDense: true),
+                    items: (parentLevel == 'campus' ? registry.campuses : registry.colleges).map((o) => DropdownMenuItem(
+                      value: o['id']?.toString() ?? o['_id']?.toString(),
+                      child: Text(o['campusName']?.toString() ?? o['collegeName']?.toString() ?? 'Organization'),
+                    )).toList(),
+                    onChanged: (val) => setDialogState(() => parentId = val),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                TextField(
+                  controller: descController,
+                  decoration: const InputDecoration(labelText: 'Description (Optional)', isDense: true),
+                  maxLines: 2,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSubmitting ? null : () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: isSubmitting
+                  ? null
+                  : () async {
+                      if (nameController.text.trim().isEmpty || codeController.text.trim().isEmpty) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Please enter organization name and code.')),
+                        );
+                        return;
+                      }
+                      setDialogState(() => isSubmitting = true);
+                      try {
+                        await _repository.createOrganization(
+                          level: level,
+                          name: nameController.text.trim(),
+                          code: codeController.text.trim(),
+                          parentId: parentId,
+                          campusType: level == 'campus' ? campusType : null,
+                          kind: kind,
+                          parentLevel: level == 'unit' ? parentLevel : null,
+                          description: descController.text.trim(),
+                        );
+                        if (context.mounted) {
+                          Navigator.pop(context);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Organization registered successfully!')),
+                          );
+                          _refresh();
+                        }
+                      } catch (e) {
+                        setDialogState(() => isSubmitting = false);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Failed to register organization: $e')),
+                          );
+                        }
+                      }
+                    },
+              style: ElevatedButton.styleFrom(backgroundColor: AppColors.ustpNavy),
+              child: isSubmitting
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Text('Register'),
+            ),
           ],
         ),
-        content: const Text(
-          'Organization registration, restructuring, and institutional source verification require Super Admin governance approval and are managed securely via the web management portal.',
-          style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 13, color: AppColors.ustpDark),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Redirecting to web portal for organization registration...')),
-              );
-            },
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.ustpNavy),
-            child: const Text('Open Web Portal'),
-          ),
-        ],
       ),
     );
   }
@@ -162,7 +299,7 @@ class _OrganizationRegistryScreenState extends State<OrganizationRegistryScreen>
                     ),
                     const SizedBox(width: 8),
                     ElevatedButton.icon(
-                      onPressed: () => _showRegisterDialog(context),
+                      onPressed: () => _showRegisterDialog(context, registry),
                       icon: const Icon(Icons.add_rounded, size: 16, color: AppColors.ustpWhite),
                       label: const Text('Register', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpWhite)),
                       style: ElevatedButton.styleFrom(
