@@ -132,6 +132,14 @@ class InstitutionalNavigationDrawer extends StatelessWidget {
         },
       ),
       ListTile(
+        leading: const Icon(Icons.account_tree_rounded, color: AppColors.ustpNavy),
+        title: const Text('Organization Registry', style: TextStyle(fontFamily: 'Instrument Sans')),
+        onTap: () {
+          Navigator.pop(context);
+          context.go('/super-admin/organizations');
+        },
+      ),
+      ListTile(
         leading: const Icon(Icons.security_rounded, color: AppColors.ustpNavy),
         title: const Text('Role & Permissions', style: TextStyle(fontFamily: 'Instrument Sans')),
         onTap: () {
