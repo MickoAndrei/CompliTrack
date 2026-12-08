@@ -1,8 +1,8 @@
 class SuperAdminDashboardModel {
   final int totalUsers;
   final int? activeUsers;
-  final int activeAudits;
-  final double storageUsedGb;
+  final int? activeAudits;
+  final double? storageUsedGb;
   final List<UserGrowthData> userGrowth;
   final List<DepartmentComplianceData> deptCompliance;
   final String? growthUnavailable;
@@ -12,8 +12,8 @@ class SuperAdminDashboardModel {
   const SuperAdminDashboardModel({
     required this.totalUsers,
     this.activeUsers,
-    this.activeAudits = 0,
-    this.storageUsedGb = 0.0,
+    this.activeAudits,
+    this.storageUsedGb,
     required this.userGrowth,
     this.deptCompliance = const [],
     this.growthUnavailable,
@@ -21,8 +21,9 @@ class SuperAdminDashboardModel {
     this.generatedAt,
   });
 
-  String get storageUsedLabel {
-    var size = storageUsedGb * 1024 * 1024 * 1024;
+  String? get storageUsedLabel {
+    if (storageUsedGb == null) return 'Not available';
+    var size = storageUsedGb! * 1024 * 1024 * 1024;
     const units = ['B', 'KB', 'MB', 'GB', 'TB'];
     var unit = 0;
     while (size >= 1024 && unit < units.length - 1) {
@@ -38,9 +39,11 @@ class SuperAdminDashboardModel {
     final activeUsers = stats.containsKey('activeUsers') && stats['activeUsers'] != null
         ? _requiredInt(stats, 'activeUsers')
         : null;
-    final activeAudits = json.containsKey('activeAudits') ? _requiredInt(json, 'activeAudits') : 0;
+    final activeAudits = json.containsKey('activeAudits') && json['activeAudits'] != null
+        ? _requiredInt(json, 'activeAudits')
+        : null;
 
-    final growth = json['userGrowth'] ?? json['monthlyComplianceTrend'] ?? const [];
+    final growth = json['userGrowth'] ?? const [];
     final departments = json['deptCompliance'] ?? const [];
     final activity = json['recentTechnicalActivity'] ?? const [];
 
@@ -57,7 +60,7 @@ class SuperAdminDashboardModel {
     );
   }
 
-  static double _storageUsedGb(Map<String, dynamic> json) {
+  static double? _storageUsedGb(Map<String, dynamic> json) {
     final stats = json['databaseStats'];
     if (stats is Map &&
         stats['storageSizeBytes'] != null &&
@@ -69,14 +72,14 @@ class SuperAdminDashboardModel {
       }
       return (storage + indexes) / (1024 * 1024 * 1024);
     }
-    if (json.containsKey('storageUsedGb')) {
+    if (json.containsKey('storageUsedGb') && json['storageUsedGb'] != null) {
       final val = _requiredDouble(json, 'storageUsedGb');
       if (val < 0 || !val.isFinite) {
         throw const FormatException('Invalid database storage size.');
       }
       return val;
     }
-    return 0.0;
+    return null;
   }
 
   static int _requiredInt(Map<dynamic, dynamic> json, String key) {

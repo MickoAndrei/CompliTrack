@@ -72,6 +72,7 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
         }
 
         final dashboard = snapshot.data!;
+        final parsedGeneratedAt = dashboard.generatedAt != null ? DateTime.tryParse(dashboard.generatedAt!) : null;
 
         return RefreshIndicator(
           color: AppColors.ustpNavy,
@@ -93,9 +94,9 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
                     ),
                   ),
                   Text(
-                    dashboard.generatedAt != null
-                        ? 'Updated: ${DateFormat('MMM d, y • HH:mm').format(DateTime.parse(dashboard.generatedAt!))}'
-                        : 'Updated: Live',
+                    parsedGeneratedAt != null
+                        ? 'Updated: ${DateFormat('MMM d, y • HH:mm').format(parsedGeneratedAt)}'
+                        : 'Timestamp unavailable',
                     style: const TextStyle(
                       fontFamily: 'Instrument Sans',
                       fontSize: 11,
@@ -121,7 +122,7 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
                   Expanded(
                     child: _KpiCard(
                       title: 'Active Accounts',
-                      value: dashboard.activeUsers != null ? '${dashboard.activeUsers}' : 'N/A',
+                      value: dashboard.activeUsers != null ? '${dashboard.activeUsers}' : 'Not recorded',
                       icon: Icons.verified_user_rounded,
                       color: AppColors.success,
                     ),
@@ -361,7 +362,7 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
                               ),
                               title: Text(activity.label, style: const TextStyle(fontFamily: 'Instrument Sans', fontSize: 13, fontWeight: FontWeight.w600)),
                               subtitle: Text(
-                                activity.at != null ? DateFormat('MMM d, y • HH:mm').format(DateTime.parse(activity.at!)) : 'Timestamp not recorded',
+                                activity.at != null ? DateFormat('MMM d, y • HH:mm').format(DateTime.parse(activity.at!)) : 'Timestamp unavailable',
                                 style: const TextStyle(fontFamily: 'Instrument Sans', fontSize: 11, color: AppColors.ustpMuted),
                               ),
                             )),
