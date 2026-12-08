@@ -59,6 +59,11 @@ Route::prefix('v2')->group(function () {
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::patch('/auth/password', [AuthController::class, 'changePassword']);
         Route::post('/auth/avatar', [AuthController::class, 'uploadAvatar']);
+
+        Route::middleware('role:0')->group(function () {
+            Route::get('/system/dashboard', [\App\Http\Controllers\Api\V1\SuperAdminDashboardController::class, 'summary']);
+            Route::get('/system/dashboard/health', [\App\Http\Controllers\Api\V1\SuperAdminDashboardController::class, 'health']);
+        });
     });
 });
 

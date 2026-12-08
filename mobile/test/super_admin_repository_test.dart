@@ -3,7 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('loads only technical dashboard metrics', () async {
+  test('loads only technical dashboard metrics via API v2', () async {
     final dio = Dio();
     addTearDown(() => dio.close());
     final paths = <String>[];
@@ -17,7 +17,7 @@ void main() {
       }));
     }));
     final metrics = await SuperAdminRepository(dio: dio).getDashboardMetrics();
-    expect(paths, ['/api/v1/system/dashboard']);
+    expect(paths, ['/api/v2/system/dashboard']);
     expect(metrics.totalUsers, 10);
     expect(metrics.totalDepts, 3);
     expect(metrics.userGrowth.single.count, 2);

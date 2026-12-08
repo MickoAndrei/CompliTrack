@@ -51,7 +51,7 @@ class SystemHealthRepository {
   Future<SystemHealthStatus> check() async {
     try {
       final response = await _dio.get(
-        '/api/v1/system/dashboard/health',
+        '/api/v2/system/dashboard/health',
         options: Options(
           receiveTimeout: const Duration(seconds: 10),
           sendTimeout: const Duration(seconds: 10),

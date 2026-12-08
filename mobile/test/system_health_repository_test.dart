@@ -3,13 +3,13 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('reads all service states from the authenticated dashboard endpoint',
+  test('reads all service states from the authenticated API v2 dashboard health endpoint',
       () async {
     final dio = Dio();
     addTearDown(() => dio.close());
     var realtime = 'Operational';
     dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
-      expect(options.path, '/api/v1/system/dashboard/health');
+      expect(options.path, '/api/v2/system/dashboard/health');
       handler.resolve(Response(requestOptions: options, statusCode: 200, data: {
         'data': {
           'components': [
