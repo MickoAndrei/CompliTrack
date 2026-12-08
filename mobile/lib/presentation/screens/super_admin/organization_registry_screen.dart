@@ -36,14 +36,13 @@ class _OrganizationRegistryScreenState extends State<OrganizationRegistryScreen>
   }
 
   void _showRegisterDialog(BuildContext context, OrganizationRegistryModel registry) {
-    String level = 'campus';
+    String level = 'unit';
     final nameController = TextEditingController();
     final codeController = TextEditingController();
-    final descController = TextEditingController();
     String? parentId;
     String campusType = 'main';
-    String kind = 'college';
-    String parentLevel = 'campus';
+    String parentLevel = 'college';
+    String kind = 'academic_department';
     bool isSubmitting = false;
 
     showDialog(
@@ -55,7 +54,7 @@ class _OrganizationRegistryScreenState extends State<OrganizationRegistryScreen>
             children: [
               Icon(Icons.apartment_rounded, color: AppColors.ustpNavy),
               SizedBox(width: 8),
-              Text('Register Organization', style: TextStyle(fontFamily: 'Poppins', fontSize: 16, fontWeight: FontWeight.bold)),
+              Text('Register organization', style: TextStyle(fontFamily: 'Poppins', fontSize: 16, fontWeight: FontWeight.bold)),
             ],
           ),
           content: SingleChildScrollView(
@@ -63,8 +62,13 @@ class _OrganizationRegistryScreenState extends State<OrganizationRegistryScreen>
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Organization Level', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpMuted)),
-                const SizedBox(height: 6),
+                const Text(
+                  'Choose the college or Satellite Campus this department or office belongs to.',
+                  style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, color: AppColors.ustpMuted),
+                ),
+                const SizedBox(height: 14),
+                const Text('Level *', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
+                const SizedBox(height: 4),
                 DropdownButtonFormField<String>(
                   initialValue: level,
                   decoration: InputDecoration(
@@ -73,33 +77,57 @@ class _OrganizationRegistryScreenState extends State<OrganizationRegistryScreen>
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                   items: const [
-                    DropdownMenuItem(value: 'campus', child: Text('Campus')),
-                    DropdownMenuItem(value: 'college', child: Text('College')),
-                    DropdownMenuItem(value: 'unit', child: Text('Department / Office')),
                     DropdownMenuItem(value: 'cluster', child: Text('IQA Cluster')),
+                    DropdownMenuItem(value: 'campus', child: Text('Campus')),
+                    DropdownMenuItem(value: 'college', child: Text('College / administrative office')),
+                    DropdownMenuItem(value: 'unit', child: Text('Department / Office unit')),
                   ],
                   onChanged: (val) {
                     if (val != null) {
-                      setDialogState(() => level = val);
+                      setDialogState(() {
+                        level = val;
+                        parentId = null;
+                        if (level == 'college') kind = 'administrative_office';
+                        if (level == 'unit') kind = 'academic_department';
+                      });
                     }
                   },
                 ),
                 const SizedBox(height: 12),
+                const Text('Name *', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
+                const SizedBox(height: 4),
                 TextField(
                   controller: nameController,
-                  decoration: const InputDecoration(labelText: 'Organization Name', isDense: true),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    hintText: 'Organization Name',
+                  ),
                 ),
                 const SizedBox(height: 12),
+                const Text('Code *', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
+                const SizedBox(height: 4),
                 TextField(
                   controller: codeController,
-                  decoration: const InputDecoration(labelText: 'Code / Key (e.g. CET, CITO)', isDense: true),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    hintText: 'Code / Key (e.g. CET, CITO)',
+                  ),
                 ),
                 if (level == 'campus') ...[
                   const SizedBox(height: 12),
-                  const Text('Campus Type', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpMuted)),
+                  const Text('Campus type *', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
+                  const SizedBox(height: 4),
                   DropdownButtonFormField<String>(
                     initialValue: campusType,
-                    decoration: const InputDecoration(isDense: true),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
                     items: const [
                       DropdownMenuItem(value: 'main', child: Text('Main Campus')),
                       DropdownMenuItem(value: 'major', child: Text('Major Campus')),
@@ -110,10 +138,16 @@ class _OrganizationRegistryScreenState extends State<OrganizationRegistryScreen>
                 ],
                 if (level == 'college') ...[
                   const SizedBox(height: 12),
-                  const Text('Parent Campus', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpMuted)),
+                  const Text('Parent campus *', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
+                  const SizedBox(height: 4),
                   DropdownButtonFormField<String>(
                     initialValue: parentId,
-                    decoration: const InputDecoration(isDense: true),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                      hintText: 'Select a Main or Major Campus',
+                    ),
                     items: registry.campuses.map((c) => DropdownMenuItem(
                       value: c['id']?.toString() ?? c['_id']?.toString(),
                       child: Text(c['campusName']?.toString() ?? 'Campus'),
@@ -123,34 +157,71 @@ class _OrganizationRegistryScreenState extends State<OrganizationRegistryScreen>
                 ],
                 if (level == 'unit') ...[
                   const SizedBox(height: 12),
-                  const Text('Parent Level', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpMuted)),
+                  const Text('Parent level *', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
+                  const SizedBox(height: 4),
                   DropdownButtonFormField<String>(
                     initialValue: parentLevel,
-                    decoration: const InputDecoration(isDense: true),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
                     items: const [
+                      DropdownMenuItem(value: 'college', child: Text('College / administrative office')),
                       DropdownMenuItem(value: 'campus', child: Text('Satellite Campus')),
-                      DropdownMenuItem(value: 'college', child: Text('College')),
                     ],
-                    onChanged: (val) => setDialogState(() => parentLevel = val ?? 'college'),
+                    onChanged: (val) {
+                      setDialogState(() {
+                        parentLevel = val ?? 'college';
+                        parentId = null;
+                      });
+                    },
                   ),
                   const SizedBox(height: 12),
-                  const Text('Parent Organization', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpMuted)),
+                  const Text('Parent *', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
+                  const SizedBox(height: 4),
                   DropdownButtonFormField<String>(
                     initialValue: parentId,
-                    decoration: const InputDecoration(isDense: true),
-                    items: (parentLevel == 'campus' ? registry.campuses : registry.colleges).map((o) => DropdownMenuItem(
-                      value: o['id']?.toString() ?? o['_id']?.toString(),
-                      child: Text(o['campusName']?.toString() ?? o['collegeName']?.toString() ?? 'Organization'),
-                    )).toList(),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                      hintText: parentLevel == 'college' ? 'Select a college' : 'Select a Satellite Campus',
+                    ),
+                    items: (parentLevel == 'campus'
+                            ? registry.campuses.where((c) => c['campusType'] == 'satellite').toList()
+                            : registry.colleges)
+                        .map((o) => DropdownMenuItem(
+                              value: o['id']?.toString() ?? o['_id']?.toString(),
+                              child: Text(o['campusName']?.toString() ?? o['collegeName']?.toString() ?? 'Organization'),
+                            ))
+                        .toList(),
                     onChanged: (val) => setDialogState(() => parentId = val),
                   ),
                 ],
-                const SizedBox(height: 12),
-                TextField(
-                  controller: descController,
-                  decoration: const InputDecoration(labelText: 'Description (Optional)', isDense: true),
-                  maxLines: 2,
-                ),
+                if (level != 'cluster' && level != 'campus') ...[
+                  const SizedBox(height: 12),
+                  const Text('Type *', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
+                  const SizedBox(height: 4),
+                  DropdownButtonFormField<String>(
+                    initialValue: kind,
+                    decoration: InputDecoration(
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                    items: level == 'college'
+                        ? const [
+                            DropdownMenuItem(value: 'administrative_office', child: Text('Administrator Office')),
+                            DropdownMenuItem(value: 'department_office', child: Text('Department Office')),
+                          ]
+                        : const [
+                            DropdownMenuItem(value: 'academic_department', child: Text('Department')),
+                            DropdownMenuItem(value: 'office', child: Text('Office')),
+                          ],
+                    onChanged: (val) => setDialogState(() => kind = val ?? kind),
+                  ),
+                ],
               ],
             ),
           ),
@@ -169,6 +240,12 @@ class _OrganizationRegistryScreenState extends State<OrganizationRegistryScreen>
                         );
                         return;
                       }
+                      if ((level == 'college' || level == 'unit') && parentId == null) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Please select a parent organization.')),
+                        );
+                        return;
+                      }
                       setDialogState(() => isSubmitting = true);
                       try {
                         await _repository.createOrganization(
@@ -179,7 +256,6 @@ class _OrganizationRegistryScreenState extends State<OrganizationRegistryScreen>
                           campusType: level == 'campus' ? campusType : null,
                           kind: kind,
                           parentLevel: level == 'unit' ? parentLevel : null,
-                          description: descController.text.trim(),
                         );
                         if (context.mounted) {
                           Navigator.pop(context);
@@ -200,7 +276,7 @@ class _OrganizationRegistryScreenState extends State<OrganizationRegistryScreen>
               style: ElevatedButton.styleFrom(backgroundColor: AppColors.ustpNavy),
               child: isSubmitting
                   ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : const Text('Register'),
+                  : const Text('Register organization'),
             ),
           ],
         ),
