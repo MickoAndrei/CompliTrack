@@ -15,8 +15,11 @@
 - `role:0` middleware enforced. Returns operational stats, growth, technical activity, and 6-component health telemetry.
 
 ### User Directory (`GET /api/v2/users`, `GET /api/v2/users/{id}`, `GET /api/v2/users/options`)
-- *Middleware*: `auth:sanctum,api`, `EnsureUserIsActive`, `SystemAccess`, `role:0,1` (Super Admin & ATL).
-- *Parameters*: `roleId`, `departmentId`, `responsibility`, `status`, `search`, `page`, `perPage`, `management`.
+- *Endpoints*:
+  - `GET /api/v2/users` (Middleware: `role:0,1` — Super Admin & ATL scoped directory listing with pagination and filters).
+  - `GET /api/v2/users/{id}` (Middleware: `role:0,1` — User detail inspection).
+  - `GET /api/v2/users/options` (Middleware: `role:0` — Super Admin only administrative reference options).
+- *Parameters for list*: `roleId`, `departmentId`, `responsibility`, `status`, `search`, `page`, `perPage`, `management`, `includeSummary`, `includeOptions`.
 - *Response Schema (200 OK)*:
   ```json
   {
