@@ -47,4 +47,18 @@ void main() {
     expect(status.components, isEmpty);
     expect(status.error, isNotNull);
   });
+
+  test('missing or unexpected component states remain unknown', () {
+    final status = SystemHealthStatus.fromJson({
+      'overall': 'Degraded',
+      'components': [
+        {'name': 'Laravel web application', 'status': 'unexpected_state'},
+        {'name': 'MongoDB', 'status': 'Degraded'},
+      ],
+      'database': {},
+      'checkedAt': '2026-12-05T08:00:00Z',
+    });
+    expect(status.components[0].status, 'Unknown');
+    expect(status.components[1].status, 'Degraded');
+  });
 }

@@ -14,9 +14,12 @@ class SystemHealthComponent {
   });
 
   factory SystemHealthComponent.fromJson(Map<String, dynamic> json) {
+    final rawStatus = json['status'] as String? ?? 'Unknown';
+    const validStates = ['Operational', 'Degraded', 'Unavailable', 'Unknown', 'Not monitored', 'Not configured'];
+    final status = validStates.contains(rawStatus) ? rawStatus : 'Unknown';
     return SystemHealthComponent(
       name: json['name'] as String? ?? 'Service',
-      status: json['status'] as String? ?? 'Unknown',
+      status: status,
       detail: json['detail'] as String? ?? '',
     );
   }
@@ -26,14 +29,18 @@ class SystemHealthStatus {
   final String overall;
   final List<SystemHealthComponent> components;
   final Map<String, dynamic> database;
+  final List<dynamic> attention;
   final DateTime? checkedAt;
+  final int validForSeconds;
   final String? error;
 
   const SystemHealthStatus({
     required this.overall,
     required this.components,
     required this.database,
+    this.attention = const [],
     this.checkedAt,
+    this.validForSeconds = 120,
     this.error,
   });
 
@@ -47,7 +54,9 @@ class SystemHealthStatus {
       overall: json['overall'] as String? ?? 'Unknown',
       components: rows.map((r) => SystemHealthComponent.fromJson(r is Map ? Map<String, dynamic>.from(r) : {})).toList(),
       database: json['database'] is Map ? Map<String, dynamic>.from(json['database']) : {},
+      attention: json['attention'] is List ? json['attention'] as List : const [],
       checkedAt: checkedAt,
+      validForSeconds: json['validForSeconds'] is int ? json['validForSeconds'] as int : 120,
     );
   }
 }
@@ -71,7 +80,7 @@ class SystemHealthRepository {
         overall: 'Unavailable',
         components: const [],
         database: const {},
-        error: 'Unable to check system health. Try again.',
+        error: 'Telemetry unavailable',
       );
     }
   }

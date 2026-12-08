@@ -2,9 +2,10 @@
 
 All notable changes to the mobile modernization project are documented here.
 
-## [Phase 2.1 - Super Admin Dashboard] - 2026-12-05
+## [Phase 2.2 - System Health Monitoring] - 2026-12-05
 
 ### Added
-- **API v2 Super Admin Dashboard**: Implemented versioned API v2 endpoints (`GET /api/v2/system/dashboard`, `GET /api/v2/system/dashboard/health`) mapped to authoritative Laravel services (`SuperAdminDashboard`, `SuperAdminDashboardHealth`) under `role:0` authorization.
-- **Flutter Dashboard Repository Migration**: Migrated `SuperAdminRepository` and `SystemHealthRepository` to consume API v2 endpoints explicitly.
-- **Physical Device & Test Verification**: Updated unit test suites for API v2 repository endpoints; all 39 mobile tests passed successfully (`All tests passed!`). Logged Figma MCP usage for Super Admin dashboard (`188:11997`).
+- **System Health Monitoring**: Integrated all 6 authoritative backend health components (`Laravel web application`, `MongoDB`, `Node.js realtime service`, `Document storage`, `ONLYOFFICE`, `Mobile API`) with accurate state handling (`Operational`, `Degraded`, `Unavailable`, `Unknown`, `Not monitored`, `Not configured`).
+- **Dashboard Data Corrections**: Removed activeUsers fallback and zero defaults, refined growth chart terminology ("Cumulative Account Growth"), and ensured robust timestamp parsing.
+- **Regression Coverage**: Restored and adapted test coverage for unexpected component states (`missing or unexpected component states remain unknown`). All 39 mobile tests passed successfully.
+- **Figma MCP Usage**: Logged targeted calls for nodes `188:11912`, `188:11930`, `188:11966`, `188:12051`, `188:12591`, `188:13300`, `188:13741`, and `188:11997`.
