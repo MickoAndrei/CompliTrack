@@ -96,24 +96,31 @@ class _OrganizationRegistryScreenState extends State<OrganizationRegistryScreen>
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Organization Registry',
-                      style: TextStyle(
-                        fontFamily: 'Poppins',
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.ustpDark,
+                    const Expanded(
+                      child: Text(
+                        'Organization Registry',
+                        style: TextStyle(
+                          fontFamily: 'Poppins',
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.ustpDark,
+                        ),
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: AppColors.ustpNavy.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        registry.university['name']?.toString() ?? 'USTP System',
-                        style: const TextStyle(fontFamily: 'Instrument Sans', fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.ustpNavy),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: AppColors.ustpNavy.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          registry.university['name']?.toString() ?? 'USTP System',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontFamily: 'Instrument Sans', fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.ustpNavy),
+                        ),
                       ),
                     ),
                   ],
