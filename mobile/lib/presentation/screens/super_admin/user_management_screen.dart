@@ -23,15 +23,20 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
 
   int? _selectedRoleId;
   String? _selectedStatus;
+  String? _selectedDepartmentId;
   bool _isLoading = true;
   List<UserModel> _users = [];
+  Map<String, dynamic> _meta = {};
   Map<String, dynamic>? _summary;
+  Map<String, dynamic>? _options;
   int _currentPage = 1;
+  int _requestSequence = 0;
   String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
+    _loadOptions();
     _loadUsers();
   }
 
@@ -42,7 +47,24 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     super.dispose();
   }
 
+  Future<void> _loadOptions() async {
+    try {
+      final authProvider = context.read<AuthProvider>();
+      if (authProvider.roleId == 0) {
+        final options = await _userRepository.getOptions();
+        if (mounted) {
+          setState(() {
+            _options = options;
+          });
+        }
+      }
+    } catch (_) {
+      // Non-critical background failure for options reference
+    }
+  }
+
   Future<void> _loadUsers() async {
+    final currentSeq = ++_requestSequence;
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -55,26 +77,41 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       final result = await _userRepository.getUsersPaged(
         roleId: _selectedRoleId,
         status: _selectedStatus,
+        departmentId: _selectedDepartmentId,
         search: _searchController.text.trim(),
         page: _currentPage,
         perPage: 20,
         management: isSuperAdmin,
         includeSummary: isSuperAdmin,
+        includeOptions: isSuperAdmin,
       );
 
-      if (mounted) {
+      if (mounted && currentSeq == _requestSequence) {
         setState(() {
           _users = result.users;
+          _meta = result.meta;
           _summary = result.summary;
+          if (_options == null && result.options != null) {
+            _options = result.options;
+          }
           _isLoading = false;
         });
       }
     } catch (error) {
-      if (mounted) {
+      if (mounted && currentSeq == _requestSequence) {
+        String friendlyMessage = 'Could not load user directory.';
+        final errStr = error.toString().toLowerCase();
+        if (errStr.contains('401') || errStr.contains('unauthorized')) {
+          friendlyMessage = 'Session expired. Please sign in again.';
+        } else if (errStr.contains('403') || errStr.contains('forbidden')) {
+          friendlyMessage = 'Access denied. Insufficient administrative privileges.';
+        } else if (errStr.contains('socket') || errStr.contains('network') || errStr.contains('timeout')) {
+          friendlyMessage = 'Network connection error. Please verify ngrok / backend connectivity.';
+        }
         setState(() {
           _users = [];
           _isLoading = false;
-          _errorMessage = 'Could not load user directory: $error';
+          _errorMessage = friendlyMessage;
         });
       }
     }
@@ -83,7 +120,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
   void _onSearchChanged(String query) {
     if (_debounce?.isActive ?? false) _debounce!.cancel();
     _debounce = Timer(const Duration(milliseconds: 500), () {
-      _currentPage = 1;
+      setState(() => _currentPage = 1);
       _loadUsers();
     });
   }
@@ -91,6 +128,18 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<CompliTrackTokens>() ?? CompliTrackTokens.light;
+    final totalPages = (_meta['lastPage'] as num?)?.toInt() ?? 1;
+    final totalUsers = (_meta['total'] as num?)?.toInt() ?? _users.length;
+
+    // Correct account summaries: derive inactive if missing
+    int totalCount = (_summary?['total'] as num?)?.toInt() ?? totalUsers;
+    int activeCount = (_summary?['active'] as num?)?.toInt() ?? _users.where((u) => u.isActive).length;
+    int inactiveCount = _summary?['inactive'] != null
+        ? (_summary!['inactive'] as num).toInt()
+        : (totalCount >= activeCount ? totalCount - activeCount : 0);
+
+    // Departments list from options if available
+    final depts = _options?['departments'] is List ? (_options!['departments'] as List) : [];
 
     return Scaffold(
       backgroundColor: tokens.bg,
@@ -122,18 +171,16 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                if (_summary != null) ...[
-                  Row(
-                    children: [
-                      _SummaryChip(label: 'Total: ${_summary!['total'] ?? 0}', color: AppColors.ustpNavy),
-                      const SizedBox(width: 8),
-                      _SummaryChip(label: 'Active: ${_summary!['active'] ?? 0}', color: AppColors.success),
-                      const SizedBox(width: 8),
-                      _SummaryChip(label: 'Inactive: ${_summary!['inactive'] ?? 0}', color: AppColors.warning),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                ],
+                Row(
+                  children: [
+                    _SummaryChip(label: 'Total: $totalCount', color: AppColors.ustpNavy),
+                    const SizedBox(width: 8),
+                    _SummaryChip(label: 'Active: $activeCount', color: AppColors.success),
+                    const SizedBox(width: 8),
+                    _SummaryChip(label: 'Inactive: $inactiveCount', color: AppColors.warning),
+                  ],
+                ),
+                const SizedBox(height: 12),
                 TextField(
                   controller: _searchController,
                   onChanged: _onSearchChanged,
@@ -145,7 +192,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                             icon: const Icon(Icons.clear_rounded),
                             onPressed: () {
                               _searchController.clear();
-                              _currentPage = 1;
+                              setState(() => _currentPage = 1);
                               _loadUsers();
                             },
                           )
@@ -160,6 +207,51 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                // Status Filter Chips
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      FilterChip(
+                        label: const Text('All Status'),
+                        selected: _selectedStatus == null,
+                        onSelected: (selected) {
+                          setState(() {
+                            _selectedStatus = null;
+                            _currentPage = 1;
+                          });
+                          _loadUsers();
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      FilterChip(
+                        label: const Text('Active'),
+                        selected: _selectedStatus == 'active',
+                        onSelected: (selected) {
+                          setState(() {
+                            _selectedStatus = selected ? 'active' : null;
+                            _currentPage = 1;
+                          });
+                          _loadUsers();
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      FilterChip(
+                        label: const Text('Inactive'),
+                        selected: _selectedStatus == 'inactive',
+                        onSelected: (selected) {
+                          setState(() {
+                            _selectedStatus = selected ? 'inactive' : null;
+                            _currentPage = 1;
+                          });
+                          _loadUsers();
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                // Role Filter Chips
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
@@ -226,6 +318,33 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                     ],
                   ),
                 ),
+                if (depts.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: _selectedDepartmentId,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                      hintText: 'Filter by Department / Office',
+                    ),
+                    items: [
+                      const DropdownMenuItem<String>(value: null, child: Text('All Departments')),
+                      ...depts.map((d) => DropdownMenuItem<String>(
+                            value: d['id']?.toString() ?? d['_id']?.toString(),
+                            child: Text(d['name']?.toString() ?? 'Department'),
+                          )),
+                    ],
+                    onChanged: (val) {
+                      setState(() {
+                        _selectedDepartmentId = val;
+                        _currentPage = 1;
+                      });
+                      _loadUsers();
+                    },
+                  ),
+                ],
               ],
             ),
           ),
@@ -344,6 +463,42 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                             ),
                           ),
           ),
+
+          // Pagination Footer
+          if (totalPages > 1)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              color: AppColors.ustpWhite,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  TextButton.icon(
+                    onPressed: _currentPage > 1
+                        ? () {
+                            setState(() => _currentPage--);
+                            _loadUsers();
+                          }
+                        : null,
+                    icon: const Icon(Icons.chevron_left_rounded),
+                    label: const Text('Previous'),
+                  ),
+                  Text(
+                    'Page $_currentPage of $totalPages',
+                    style: const TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                  TextButton.icon(
+                    onPressed: _currentPage < totalPages
+                        ? () {
+                            setState(() => _currentPage++);
+                            _loadUsers();
+                          }
+                        : null,
+                    icon: const Icon(Icons.chevron_right_rounded),
+                    label: const Text('Next'),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );
@@ -357,48 +512,69 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (context) => Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      builder: (context) => FutureBuilder<UserModel>(
+        future: _userRepository.getUser(user.id),
+        builder: (context, snapshot) {
+          final detailUser = snapshot.hasData ? snapshot.data! : user;
+          return Padding(
+            padding: const EdgeInsets.all(24.0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'User Account Details',
-                  style: TextStyle(
-                    fontFamily: 'Poppins',
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.ustpDark,
-                  ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'User Account Details',
+                      style: TextStyle(
+                        fontFamily: 'Poppins',
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.ustpDark,
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ],
                 ),
-                IconButton(
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () => Navigator.pop(context),
+                const Divider(),
+                if (snapshot.connectionState == ConnectionState.waiting)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 32),
+                    child: Center(child: CircularProgressIndicator(color: AppColors.ustpNavy)),
+                  )
+                else if (snapshot.hasError)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 24),
+                    child: Text(
+                      'Could not load live details: ${snapshot.error}',
+                      style: const TextStyle(fontFamily: 'Instrument Sans', color: AppColors.error),
+                    ),
+                  )
+                else ...[
+                  const SizedBox(height: 8),
+                  _DetailRow(label: 'Full Name', value: detailUser.fullName),
+                  _DetailRow(label: 'Email', value: detailUser.email),
+                  _DetailRow(label: 'User Code', value: detailUser.userCode),
+                  _DetailRow(label: 'Role', value: RoleHelper.getRoleName(detailUser.roleId)),
+                  _DetailRow(label: 'Office / Unit', value: detailUser.officeName),
+                  _DetailRow(label: 'Status', value: detailUser.isActive ? 'Active' : 'Inactive'),
+                ],
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Close'),
+                  ),
                 ),
               ],
             ),
-            const Divider(),
-            const SizedBox(height: 8),
-            _DetailRow(label: 'Full Name', value: user.fullName),
-            _DetailRow(label: 'Email', value: user.email),
-            _DetailRow(label: 'User Code', value: user.userCode),
-            _DetailRow(label: 'Role', value: RoleHelper.getRoleName(user.roleId)),
-            _DetailRow(label: 'Office / Unit', value: user.officeName),
-            _DetailRow(label: 'Status', value: user.isActive ? 'Active' : 'Inactive'),
-            const SizedBox(height: 24),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Close'),
-              ),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

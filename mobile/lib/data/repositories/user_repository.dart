@@ -44,9 +44,9 @@ class UserRepository {
         if (search != null && search.isNotEmpty) 'search': search,
         'page': page,
         'perPage': perPage,
-        'management': management,
-        'includeSummary': includeSummary,
-        'includeOptions': includeOptions,
+        'management': management ? 1 : 0,
+        'includeSummary': includeSummary ? 1 : 0,
+        'includeOptions': includeOptions ? 1 : 0,
       },
     );
 
