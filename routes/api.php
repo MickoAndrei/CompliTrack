@@ -193,6 +193,11 @@ Route::prefix('v2')->group(function () {
         Route::middleware('role:0')->group(function () {
             Route::get('/system/dashboard', [\App\Http\Controllers\Api\V1\SuperAdminDashboardController::class, 'summary']);
             Route::get('/system/dashboard/health', [\App\Http\Controllers\Api\V1\SuperAdminDashboardController::class, 'health']);
+            Route::get('/users/options', [UserController::class, 'options']);
+        });
+
+        Route::middleware('role:0,1')->group(function () {
+            Route::apiResource('users', UserController::class)->only(['index', 'show'])->parameters(['users' => 'id']);
         });
     });
 });

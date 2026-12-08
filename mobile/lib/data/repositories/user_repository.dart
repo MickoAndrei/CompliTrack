@@ -14,18 +14,19 @@ class UserRepository {
     int perPage = 20,
   }) async {
     final response = await _dio.get(
-      '/api/v1/users',
+      '/api/v2/users',
       queryParameters: {
         if (roleId != null) 'roleId': roleId,
         if (search != null && search.isNotEmpty) 'search': search,
         'perPage': perPage,
+        'management': true,
       },
     );
     return ApiResponse.list(response.data).map(UserModel.fromJson).toList();
   }
 
   Future<Map<String, dynamic>> getOptions() async {
-    final response = await _dio.get('/api/v1/users/options');
+    final response = await _dio.get('/api/v2/users/options');
     return response.data['options'] as Map<String, dynamic>;
   }
 
