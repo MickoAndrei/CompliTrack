@@ -2,19 +2,37 @@ import 'package:dio/dio.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/api_response.dart';
 
+class SystemHealthComponent {
+  final String name;
+  final String status;
+  final String detail;
+
+  const SystemHealthComponent({
+    required this.name,
+    required this.status,
+    required this.detail,
+  });
+
+  factory SystemHealthComponent.fromJson(Map<String, dynamic> json) {
+    return SystemHealthComponent(
+      name: json['name'] as String? ?? 'Service',
+      status: json['status'] as String? ?? 'Unknown',
+      detail: json['detail'] as String? ?? '',
+    );
+  }
+}
+
 class SystemHealthStatus {
-  static const serviceNames = [
-    'Laravel',
-    'Node.js Service',
-    'MongoDB Cluster',
-    'FCM Push Service'
-  ];
-  final Map<String, String> components;
+  final String overall;
+  final List<SystemHealthComponent> components;
+  final Map<String, dynamic> database;
   final DateTime? checkedAt;
   final String? error;
 
   const SystemHealthStatus({
+    required this.overall,
     required this.components,
+    required this.database,
     this.checkedAt,
     this.error,
   });
@@ -22,25 +40,15 @@ class SystemHealthStatus {
   factory SystemHealthStatus.fromJson(Map<String, dynamic> json) {
     final rows = json['components'];
     final checkedAt = DateTime.tryParse('${json['checkedAt']}');
-    if (rows is! List || checkedAt == null) {
-      throw const FormatException('Invalid system health response.');
+    if (rows is! List) {
+      throw const FormatException('Invalid system health response components.');
     }
-    final components = {for (final name in serviceNames) name: 'Unknown'};
-    for (final row in rows) {
-      if (row is Map && components.containsKey(row['name'])) {
-        final status = row['status'];
-        if (const [
-          'Operational',
-          'Unavailable',
-          'Configured',
-          'Not Configured',
-          'Unknown'
-        ].contains(status)) {
-          components[row['name'] as String] = status as String;
-        }
-      }
-    }
-    return SystemHealthStatus(components: components, checkedAt: checkedAt);
+    return SystemHealthStatus(
+      overall: json['overall'] as String? ?? 'Unknown',
+      components: rows.map((r) => SystemHealthComponent.fromJson(r is Map ? Map<String, dynamic>.from(r) : {})).toList(),
+      database: json['database'] is Map ? Map<String, dynamic>.from(json['database']) : {},
+      checkedAt: checkedAt,
+    );
   }
 }
 
@@ -60,9 +68,9 @@ class SystemHealthRepository {
       return SystemHealthStatus.fromJson(ApiResponse.object(response.data));
     } catch (_) {
       return SystemHealthStatus(
-        components: {
-          for (final name in SystemHealthStatus.serviceNames) name: 'Unknown'
-        },
+        overall: 'Unavailable',
+        components: const [],
+        database: const {},
         error: 'Unable to check system health. Try again.',
       );
     }
