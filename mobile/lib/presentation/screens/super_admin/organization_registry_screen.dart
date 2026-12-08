@@ -57,172 +57,181 @@ class _OrganizationRegistryScreenState extends State<OrganizationRegistryScreen>
               Text('Register organization', style: TextStyle(fontFamily: 'Poppins', fontSize: 16, fontWeight: FontWeight.bold)),
             ],
           ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Choose the college or Satellite Campus this department or office belongs to.',
-                  style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, color: AppColors.ustpMuted),
-                ),
-                const SizedBox(height: 14),
-                const Text('Level *', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
-                const SizedBox(height: 4),
-                DropdownButtonFormField<String>(
-                  initialValue: level,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+          content: SizedBox(
+            width: MediaQuery.of(context).size.width * 0.85,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Choose the college or Satellite Campus this department or office belongs to.',
+                    style: TextStyle(fontFamily: 'Instrument Sans', height: 1.3, fontSize: 12, color: AppColors.ustpMuted),
                   ),
-                  items: const [
-                    DropdownMenuItem(value: 'cluster', child: Text('IQA Cluster')),
-                    DropdownMenuItem(value: 'campus', child: Text('Campus')),
-                    DropdownMenuItem(value: 'college', child: Text('College / administrative office')),
-                    DropdownMenuItem(value: 'unit', child: Text('Department / Office unit')),
-                  ],
-                  onChanged: (val) {
-                    if (val != null) {
-                      setDialogState(() {
-                        level = val;
-                        parentId = null;
-                        if (level == 'college') kind = 'administrative_office';
-                        if (level == 'unit') kind = 'academic_department';
-                      });
-                    }
-                  },
-                ),
-                const SizedBox(height: 12),
-                const Text('Name *', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
-                const SizedBox(height: 4),
-                TextField(
-                  controller: nameController,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                    hintText: 'Organization Name',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Text('Code *', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
-                const SizedBox(height: 4),
-                TextField(
-                  controller: codeController,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                    hintText: 'Code / Key (e.g. CET, CITO)',
-                  ),
-                ),
-                if (level == 'campus') ...[
-                  const SizedBox(height: 12),
-                  const Text('Campus type *', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
+                  const SizedBox(height: 14),
+                  const Text('Level *', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
                   const SizedBox(height: 4),
                   DropdownButtonFormField<String>(
-                    initialValue: campusType,
+                    initialValue: level,
+                    isExpanded: true,
                     decoration: InputDecoration(
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                     ),
                     items: const [
-                      DropdownMenuItem(value: 'main', child: Text('Main Campus')),
-                      DropdownMenuItem(value: 'major', child: Text('Major Campus')),
-                      DropdownMenuItem(value: 'satellite', child: Text('Satellite Campus')),
-                    ],
-                    onChanged: (val) => setDialogState(() => campusType = val ?? 'main'),
-                  ),
-                ],
-                if (level == 'college') ...[
-                  const SizedBox(height: 12),
-                  const Text('Parent campus *', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
-                  const SizedBox(height: 4),
-                  DropdownButtonFormField<String>(
-                    initialValue: parentId,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                      hintText: 'Select a Main or Major Campus',
-                    ),
-                    items: registry.campuses.map((c) => DropdownMenuItem(
-                      value: c['id']?.toString() ?? c['_id']?.toString(),
-                      child: Text(c['campusName']?.toString() ?? 'Campus'),
-                    )).toList(),
-                    onChanged: (val) => setDialogState(() => parentId = val),
-                  ),
-                ],
-                if (level == 'unit') ...[
-                  const SizedBox(height: 12),
-                  const Text('Parent level *', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
-                  const SizedBox(height: 4),
-                  DropdownButtonFormField<String>(
-                    initialValue: parentLevel,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                    items: const [
-                      DropdownMenuItem(value: 'college', child: Text('College / administrative office')),
-                      DropdownMenuItem(value: 'campus', child: Text('Satellite Campus')),
+                      DropdownMenuItem(value: 'cluster', child: Text('IQA Cluster', overflow: TextOverflow.ellipsis)),
+                      DropdownMenuItem(value: 'campus', child: Text('Campus', overflow: TextOverflow.ellipsis)),
+                      DropdownMenuItem(value: 'college', child: Text('College / administrative office', overflow: TextOverflow.ellipsis)),
+                      DropdownMenuItem(value: 'unit', child: Text('Department / Office unit', overflow: TextOverflow.ellipsis)),
                     ],
                     onChanged: (val) {
-                      setDialogState(() {
-                        parentLevel = val ?? 'college';
-                        parentId = null;
-                      });
+                      if (val != null) {
+                        setDialogState(() {
+                          level = val;
+                          parentId = null;
+                          if (level == 'college') kind = 'administrative_office';
+                          if (level == 'unit') kind = 'academic_department';
+                        });
+                      }
                     },
                   ),
                   const SizedBox(height: 12),
-                  const Text('Parent *', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
+                  const Text('Name *', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
                   const SizedBox(height: 4),
-                  DropdownButtonFormField<String>(
-                    initialValue: parentId,
+                  TextField(
+                    controller: nameController,
                     decoration: InputDecoration(
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                      hintText: parentLevel == 'college' ? 'Select a college' : 'Select a Satellite Campus',
+                      hintText: 'Organization Name',
                     ),
-                    items: (parentLevel == 'campus'
-                            ? registry.campuses.where((c) => c['campusType'] == 'satellite').toList()
-                            : registry.colleges)
-                        .map((o) => DropdownMenuItem(
-                              value: o['id']?.toString() ?? o['_id']?.toString(),
-                              child: Text(o['campusName']?.toString() ?? o['collegeName']?.toString() ?? 'Organization'),
-                            ))
-                        .toList(),
-                    onChanged: (val) => setDialogState(() => parentId = val),
                   ),
-                ],
-                if (level != 'cluster' && level != 'campus') ...[
                   const SizedBox(height: 12),
-                  const Text('Type *', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
+                  const Text('Code *', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
                   const SizedBox(height: 4),
-                  DropdownButtonFormField<String>(
-                    initialValue: kind,
+                  TextField(
+                    controller: codeController,
                     decoration: InputDecoration(
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                      hintText: 'Code / Key (e.g. CET, CITO)',
                     ),
-                    items: level == 'college'
-                        ? const [
-                            DropdownMenuItem(value: 'administrative_office', child: Text('Administrator Office')),
-                            DropdownMenuItem(value: 'department_office', child: Text('Department Office')),
-                          ]
-                        : const [
-                            DropdownMenuItem(value: 'academic_department', child: Text('Department')),
-                            DropdownMenuItem(value: 'office', child: Text('Office')),
-                          ],
-                    onChanged: (val) => setDialogState(() => kind = val ?? kind),
                   ),
+                  if (level == 'campus') ...[
+                    const SizedBox(height: 12),
+                    const Text('Campus type *', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
+                    const SizedBox(height: 4),
+                    DropdownButtonFormField<String>(
+                      initialValue: campusType,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'main', child: Text('Main Campus', overflow: TextOverflow.ellipsis)),
+                        DropdownMenuItem(value: 'major', child: Text('Major Campus', overflow: TextOverflow.ellipsis)),
+                        DropdownMenuItem(value: 'satellite', child: Text('Satellite Campus', overflow: TextOverflow.ellipsis)),
+                      ],
+                      onChanged: (val) => setDialogState(() => campusType = val ?? 'main'),
+                    ),
+                  ],
+                  if (level == 'college') ...[
+                    const SizedBox(height: 12),
+                    const Text('Parent campus *', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
+                    const SizedBox(height: 4),
+                    DropdownButtonFormField<String>(
+                      initialValue: parentId,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                        hintText: 'Select a Main or Major Campus',
+                      ),
+                      items: registry.campuses.map((c) => DropdownMenuItem(
+                        value: c['id']?.toString() ?? c['_id']?.toString(),
+                        child: Text(c['campusName']?.toString() ?? 'Campus', overflow: TextOverflow.ellipsis),
+                      )).toList(),
+                      onChanged: (val) => setDialogState(() => parentId = val),
+                    ),
+                  ],
+                  if (level == 'unit') ...[
+                    const SizedBox(height: 12),
+                    const Text('Parent level *', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
+                    const SizedBox(height: 4),
+                    DropdownButtonFormField<String>(
+                      initialValue: parentLevel,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'college', child: Text('College / administrative office', overflow: TextOverflow.ellipsis)),
+                        DropdownMenuItem(value: 'campus', child: Text('Satellite Campus', overflow: TextOverflow.ellipsis)),
+                      ],
+                      onChanged: (val) {
+                        setDialogState(() {
+                          parentLevel = val ?? 'college';
+                          parentId = null;
+                        });
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    const Text('Parent *', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
+                    const SizedBox(height: 4),
+                    DropdownButtonFormField<String>(
+                      initialValue: parentId,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                        hintText: parentLevel == 'college' ? 'Select a college' : 'Select a Satellite Campus',
+                      ),
+                      items: (parentLevel == 'campus'
+                              ? registry.campuses.where((c) => c['campusType'] == 'satellite').toList()
+                              : registry.colleges)
+                          .map((o) => DropdownMenuItem(
+                                value: o['id']?.toString() ?? o['_id']?.toString(),
+                                child: Text(o['campusName']?.toString() ?? o['collegeName']?.toString() ?? 'Organization', overflow: TextOverflow.ellipsis),
+                              ))
+                          .toList(),
+                      onChanged: (val) => setDialogState(() => parentId = val),
+                    ),
+                  ],
+                  if (level != 'cluster' && level != 'campus') ...[
+                    const SizedBox(height: 12),
+                    const Text('Type *', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpDark)),
+                    const SizedBox(height: 4),
+                    DropdownButtonFormField<String>(
+                      initialValue: kind,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                      ),
+                      items: level == 'college'
+                          ? const [
+                              DropdownMenuItem(value: 'administrative_office', child: Text('Administrator Office', overflow: TextOverflow.ellipsis)),
+                              DropdownMenuItem(value: 'department_office', child: Text('Department Office', overflow: TextOverflow.ellipsis)),
+                            ]
+                          : const [
+                              DropdownMenuItem(value: 'academic_department', child: Text('Department', overflow: TextOverflow.ellipsis)),
+                              DropdownMenuItem(value: 'office', child: Text('Office', overflow: TextOverflow.ellipsis)),
+                            ],
+                      onChanged: (val) => setDialogState(() => kind = val ?? kind),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
           actions: [
