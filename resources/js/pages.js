@@ -1008,7 +1008,7 @@ document.addEventListener('alpine:init', () => {
                     actions: [
                         ['Historical Compliance Records', '/auditor/historical-records', 'history'],
                         ['My Assigned Audits', '/audits', 'clipboard-list'],
-                        ['Corrective Actions', '/auditor/corrective-actions', 'kanban'],
+                        ['Corrective Actions', '/auditor/corrective-actions', 'file-warning'],
                         ['Archive Review', '/auditor/documents', 'archive'],
                     ],
                 },

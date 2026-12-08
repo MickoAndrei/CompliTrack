@@ -320,6 +320,14 @@ html[data-theme="dark"] body #main-content .car-register .car-register-controls{
 html[data-theme="dark"] body #main-content .car-register :is(.car-register-pagination,.um-table td){border-color:var(--appearance-border)}
 html[data-theme="dark"] body #main-content .car-register .um-table th{background:var(--appearance-elevated);color:var(--appearance-muted);border-color:var(--appearance-border)}
 html[data-theme="dark"] body #main-content .car-register .um-table :is(td,strong){color:var(--appearance-text)}
+html[data-theme="dark"] body #main-content .car-register .um-table tbody tr:hover{background:var(--appearance-hover)}
+html[data-theme="dark"] .um-table tbody tr:hover{background:var(--appearance-hover)}
+html[data-theme="dark"] body #main-content .car-register .car-reset{background:var(--appearance-elevated);color:var(--appearance-text);border-color:var(--appearance-border)}
+html[data-theme="dark"] body #main-content .car-register .car-reset:hover{background:var(--appearance-hover);color:var(--appearance-text);border-color:var(--appearance-border)}
+html[data-theme="dark"] body #main-content .car-register .car-view{background:var(--appearance-elevated);color:var(--appearance-link);border-color:var(--appearance-border)}
+html[data-theme="dark"] body #main-content .car-register .car-view:hover{background:var(--appearance-hover);color:var(--appearance-link);border-color:var(--appearance-border)}
+html[data-theme="dark"] body #main-content .car-register .car-export{background:#ffc72c;border-color:#eab308;color:#00205b}
+html[data-theme="dark"] body #main-content .car-register .car-export:hover{background:#eab308;border-color:#ca8a04;color:#00205b}
 
 /* Shared pagination, including disabled controls and page-size labels. */
 html[data-theme="dark"] body #main-content :is(.app-pagination,.attention-pagination,.app-page-size){color:var(--appearance-muted)}
@@ -418,7 +426,7 @@ html[data-theme="dark"] body #main-content .directory-page :is(.search-box,.sear
 html[data-theme="dark"] body #main-content .directory-page :is(.search-box,.search-input-wrapper) input::placeholder{color:var(--appearance-muted);opacity:1}
 html[data-theme="dark"] body #main-content .directory-page :is(.directory-table,.um-table) thead :is(tr,th){background:var(--appearance-elevated);color:var(--appearance-text);border-color:var(--appearance-border)}
 html[data-theme="dark"] body #main-content .directory-page :is(.directory-table,.um-table) tbody :is(th,td){color:var(--appearance-text);border-color:var(--appearance-border)}
-html[data-theme="dark"] body #main-content .directory-page :is(.directory-table,.um-table) tbody tr:hover{background:var(--appearance-hover)}
+html[data-theme="dark"] body #main-content :is(.directory-page,.car-register,.um-page,.attention-page) :is(.directory-table,.um-table) tbody tr:hover{background:var(--appearance-hover)}
 html[data-theme="dark"] body #main-content .directory-page :is(.directory-table,.um-table) td::before{color:var(--appearance-muted)}
 html[data-theme="dark"] body #main-content .directory-page .user-role-pill.text-ustp-purple{background:#332455;color:#dfc2ff}
 html[data-theme="dark"] body #main-content .directory-page .user-role-pill.text-ustp-gray{background:#29384f;color:#c2d0e1}

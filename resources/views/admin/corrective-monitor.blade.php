@@ -16,7 +16,7 @@
             <label>Sort by<select name="sort">@foreach(['target'=>'Target date','reference'=>'Reference','newest'=>'Newest first'] as $value=>$label)<option value="{{ $value }}" @selected(request('sort','target')===$value)>{{ $label }}</option>@endforeach</select></label>
             <label class="car-check ct-filter-check"><input type="checkbox" name="overdue" value="1" @checked(request()->boolean('overdue'))>Overdue only</label><a class="car-reset" href="/admin/compliance-records?monitor=1">Reset Filter</a>
             </x-filter-popover>
-            <a class="car-export" target="_blank" rel="noopener" href="{{ request()->fullUrlWithQuery(['export'=>'log','car'=>null,'history'=>null,'page'=>null]) }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 15v6h14v-6"/></svg>Export CAR Log</a>
+            <a class="um-primary user-create-trigger car-export" target="_blank" rel="noopener" href="{{ request()->fullUrlWithQuery(['export'=>'log','car'=>null,'history'=>null,'page'=>null]) }}"><i data-lucide="download" aria-hidden="true"></i>Export CAR Log</a>
         </form></div>
         <div class="um-table-wrap"><table class="um-table"><thead><tr><th>CAR / Issue</th><th>Department / Responsible</th><th>Target Closed-Out Date <small class="car-date-format">MM/DD/YYYY</small></th><th>Workflow Status</th><th>Verification Results</th><th>Details</th></tr></thead><tbody>
         @forelse($cars as $car)<tr>

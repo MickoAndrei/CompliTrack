@@ -9,7 +9,10 @@ export function assignedAuditFilters({ root, document, window, fetch, DOMParser 
     if (!form || !results) return;
     let pending, timer, retryUrl, disposed = false;
     const sync = url => {
-        ['search', 'departmentId', 'status'].forEach(name => { form.elements.namedItem(name).value = url.searchParams.get(name) || ''; });
+        ['search', 'departmentId', 'status'].forEach(name => {
+            const field = form.querySelector(`[name="${name}"]`);
+            if (field) field.value = url.searchParams.get(name) || '';
+        });
         for (const tab of results.querySelectorAll('.maa-pills a')) {
             if ((new URL(tab.href).searchParams.get('status') || '') === (url.searchParams.get('status') || '')) tab.setAttribute('aria-current', 'page');
             else tab.removeAttribute('aria-current');
@@ -21,7 +24,11 @@ export function assignedAuditFilters({ root, document, window, fetch, DOMParser 
         pending?.abort();
         const request = new AbortController(); pending = request; retryUrl = url;
         sync(url);
-        loading.hidden = true; results.querySelector('[data-my-audit-content]').hidden = false;
+        if (animateTab) {
+            loading.hidden = true; results.querySelector('[data-my-audit-content]').hidden = false;
+        } else {
+            loading.hidden = false; results.querySelector('[data-my-audit-content]').hidden = true;
+        }
         error.hidden = true; results.setAttribute('aria-busy', 'true');
         try {
             const response = await fetch(url, { signal: request.signal, credentials: 'same-origin',
@@ -51,7 +58,8 @@ export function assignedAuditFilters({ root, document, window, fetch, DOMParser 
         const tab = new URL(window.location.href).searchParams.get('_tab');
         if (tab) url.searchParams.set('_tab', tab);
         for (const name of ['search', 'departmentId', 'status']) {
-            const value = form.elements.namedItem(name).value.trim(); if (value) url.searchParams.set(name, value);
+            const field = form.querySelector(`[name="${name}"]`);
+            const value = field?.value.trim(); if (value) url.searchParams.set(name, value);
         }
         return load(url);
     };
@@ -59,7 +67,10 @@ export function assignedAuditFilters({ root, document, window, fetch, DOMParser 
         const reset = event.target.closest('[data-my-audit-reset]');
         if (reset) {
             event.preventDefault();
-            for (const name of ['search', 'departmentId', 'status']) form.elements.namedItem(name).value = '';
+            for (const name of ['search', 'departmentId', 'status']) {
+                const field = form.querySelector(`[name="${name}"]`);
+                if (field) field.value = '';
+            }
             return submit();
         }
         const link = event.target.closest('a[href]');
@@ -69,12 +80,12 @@ export function assignedAuditFilters({ root, document, window, fetch, DOMParser 
         event.preventDefault(); return load(url, true, !!link.closest('.maa-pills'));
     };
     form.addEventListener('submit', submit);
-    form.elements.namedItem('search').addEventListener('input', () => {
+    form.querySelector('[name="search"]')?.addEventListener('input', () => {
         pending?.abort(); pending = undefined;
-        loading.hidden = true; results.querySelector('[data-my-audit-content]').hidden = false; results.setAttribute('aria-busy', 'false');
+        loading.hidden = false; results.querySelector('[data-my-audit-content]').hidden = true; results.setAttribute('aria-busy', 'false');
         clearTimeout(timer); timer = setTimeout(submit, 300);
     });
-    for (const name of ['departmentId', 'status']) form.elements.namedItem(name).addEventListener('change', submit);
+    for (const name of ['departmentId', 'status']) form.querySelector(`[name="${name}"]`)?.addEventListener('change', submit);
     root.addEventListener('click', navigate);
     root.querySelector('[data-my-audit-retry]').addEventListener('click', () => retryUrl && load(retryUrl));
     const pop = () => load(window.location.href, false);

@@ -34,6 +34,7 @@ body[data-portal-role="2"]:has(.maa-page) {
     max-height:100dvh;
     overflow:hidden;
     overscroll-behavior:none;
+    scrollbar-width:none;
 }
 body[data-portal-role="2"]:has(.maa-page) > .app-container {
     height:100dvh;
@@ -73,3 +74,5 @@ body[data-portal-role="2"]:has(.maa-page) #main-content {
 .maa-assignment-context{margin:0 0 14px;padding:10px 12px;border:1px solid #e6ebf2;border-radius:9px;background:#f8fafc;font-size:11px}.maa-assignment-context summary{cursor:pointer;font-weight:650}.maa-assignment-context p{margin-top:8px;line-height:1.55;overflow-wrap:anywhere}
 @media(max-width:480px){.maa-filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.maa-filters>.maa-button{grid-column:auto}.maa-filters>.maa-reset{align-self:center}[data-portal-role="2"] #main-content .maa-page .maa-heading h2{font-size:20px}[data-portal-role="2"] #main-content .maa-page .maa-card h3{font-size:14px}}
 @media(min-width:851px) and (max-width:1150px){.maa-filters{grid-template-columns:minmax(150px,1.4fr) minmax(140px,1fr) minmax(130px,1fr) auto}.maa-filters>.maa-button{grid-column:auto}}
+
+.maa-page details.ct-filter-popover { padding:0!important; border:0!important; border-radius:0!important; background:transparent!important; box-shadow:none!important; }

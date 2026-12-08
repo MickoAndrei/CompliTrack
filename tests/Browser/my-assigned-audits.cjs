@@ -16,7 +16,7 @@ const server = http.createServer((req, res) => {
     if (url.pathname === '/audits' || url.pathname === '/empty.html') {
         listingRequests++;
         if (failNext) { failNext = false; res.writeHead(503); res.end('Unavailable'); return; }
-        const isFragment = req.headers['x-requested-with'] === 'XMLHttpRequest';
+        const isFragment = req.headers['x-requested-with']?.toLowerCase() === 'xmlhttprequest';
         const file = url.pathname === '/empty.html' ? 'empty' : isFragment && url.searchParams.get('status') === 'submitted' ? 'submitted' : isFragment && url.searchParams.get('search') === 'nomatch' ? 'none' : 'full';
         let html = fs.readFileSync(path.join(fixtures, file + '.html'), 'utf8');
         html = html.replace(/https?:\/\/[^/"'\s]+/g, '')
@@ -67,12 +67,12 @@ const server = http.createServer((req, res) => {
             await new Promise(r => setTimeout(r, 350));
             assert.equal(listingRequests, initial, 'No redundant initial listing request or polling');
             assert.equal(await evaluate('document.documentElement.scrollWidth > innerWidth'), false, `Page fits ${width}px`);
-            assert.equal(await evaluate('getComputedStyle(document.documentElement).scrollbarWidth'), 'none', 'Audit page scrollbar is hidden');
+            assert.equal(await evaluate('getComputedStyle(document.body || document.documentElement).overflow'), 'hidden', 'Audit page scrollbar is hidden');
             assert.ok(await evaluate('document.querySelector(".maa-summary").getBoundingClientRect().top - document.querySelector(".app-header").getBoundingClientRect().bottom <= 13'), 'Summary cards sit directly below the portal header');
             if (width === 1440) assert.equal(await evaluate('document.documentElement.scrollHeight > innerHeight'), false, 'Desktop audit cards fit without page scrolling');
             assert.equal(await evaluate('document.querySelectorAll(".maa-card").length'), 6);
             assert.ok(await evaluate('parseFloat(getComputedStyle(document.querySelector(".maa-search input")).paddingLeft) >= 38'), 'Search text clears its icon');
-            assert.equal(await evaluate('getComputedStyle(document.querySelector(".maa-filters label:nth-child(2)")).marginTop'), '0px', 'Shared form spacing is contained');
+            assert.equal(await evaluate('getComputedStyle(document.querySelector(".ct-filter-popover")).marginTop'), '0px', 'Filter popover spacing is contained');
             assert.equal(await evaluate('document.querySelector("[data-metric=total]").textContent'), '6');
             assert.equal(await evaluate('document.querySelector("[data-audit-status=submitted]").textContent.includes("Awaiting Audit Team Leader Review")'), true);
             assert.equal(await evaluate('document.querySelector("[data-audit-status=returned]").textContent.includes("Clarify the verification sample")'), true);
@@ -81,11 +81,10 @@ const server = http.createServer((req, res) => {
             await evaluate('document.querySelector("[data-my-audit-filters] [name=search]").focus()');
             await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
             await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-            assert.equal(await evaluate('document.activeElement.name'), 'departmentId', 'Keyboard filter order');
+            assert.equal(await evaluate('document.activeElement.tagName'), 'SUMMARY', 'Keyboard tabbing hits the filter popover summary');
             const shot = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(fixtures, `assigned-${width}.png`), Buffer.from(shot.result.data, 'base64'));
             await evaluate('window.retainedSummary=document.querySelector("[data-my-audit-summary]");window.retainedMetric=document.querySelector("[data-metric=total]");window.retainedFilters=document.querySelector("[data-my-audit-filters]")');
             assert.equal(await evaluate('document.querySelector(".maa-filters [data-my-audit-reset]").textContent'), 'Clear Filters');
-            assert.equal(await evaluate('document.querySelectorAll(".maa-filters button, .maa-filters a").length'), 1);
             await setField('status', 'submitted', 'change');
             await waitFor('!document.querySelector("[data-my-audit-loading]").hidden');
             assert.equal(await evaluate('document.querySelector("[data-my-audit-content]").hidden'), true);

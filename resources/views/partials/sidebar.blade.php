@@ -27,7 +27,7 @@
             ['Dashboard', '/auditor/dashboard', 'layout-dashboard'],
             ['My Assigned Audits', '/audits', 'clipboard-list'],
             ['Documents', '/auditor/documents', 'archive'],
-            ['Corrective Actions', '/auditor/corrective-actions', 'kanban'],
+            ['Corrective Actions', '/auditor/corrective-actions', 'file-warning'],
             ['Notifications', '/auditor/notifications', 'bell'],
             ['Help & Standards', '/auditor/help', 'circle-help'],
         ],

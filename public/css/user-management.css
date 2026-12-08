@@ -61,6 +61,7 @@ body[data-portal-role="0"] .um-page > .um-summary { margin-top:12px; }
 .um-table strong { display:block; min-width:110px; color:#00205b; font-size:13px; }
 .um-table small { display:block; margin-top:5px; font-size:10px; color:#64748b; }
 .um-table tbody tr:hover { background:#fafcff; }
+.um-table tbody tr:has(.car-register-empty, .um-empty):hover { background: transparent; }
 .um-role { display:inline-block; justify-self:start; border-radius:9999px; padding:5px 8px; white-space:nowrap; }
 .um-status { display:inline-block; justify-self:start; color:#15803d; background:#f0fdf4; border-radius:20px; padding:5px 9px; }
 .um-status.is-inactive { color:#64748b; background:#f1f5f9; }

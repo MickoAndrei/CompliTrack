@@ -23,8 +23,10 @@
 .car-register .car-filters > .ct-filter-search { flex:1 1 200px; max-width:320px; }
 .car-register .car-filters :is(input:not([type=checkbox]),select) { height:44px; padding:8px 12px; font-size:13px; }
 .car-register .car-filters .car-check { flex:0 0 auto; display:flex; gap:5px; padding:0 0 10px; white-space:nowrap; }
-.car-register .car-reset, .car-register .car-export { flex:0 0 auto; min-height:36px; box-sizing:border-box; padding:8px 10px; font-size:11px; white-space:nowrap; }
-.car-register .car-export { min-height:44px; padding-inline:12px; }
+.car-register .car-reset { flex:0 0 auto; min-height:36px; box-sizing:border-box; padding:8px 10px; font-size:11px; white-space:nowrap; }
+.car-register .car-export { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:44px; box-sizing:border-box; padding:10px 18px; border:1px solid #eab308; border-radius:999px; background:#ffc72c; color:#00205b; font-size:13px; font-weight:650; line-height:1.2; text-decoration:none; white-space:nowrap; box-shadow:0 1px 2px rgba(15, 23, 42, .08); transition:background-color .15s ease, border-color .15s ease, box-shadow .15s ease; }
+.car-register .car-export:hover { background:#eab308; border-color:#ca8a04; color:#00205b; box-shadow:0 3px 8px rgba(15, 23, 42, .12); filter:none; }
+.car-register .car-export :is(svg, i) { width:18px; height:18px; flex-shrink:0; }
 .car-register .car-register-empty { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; min-height:160px; padding:16px; text-align:center; }
 .car-register .car-register-empty-icon { display:grid; place-items:center; width:48px; height:48px; border-radius:50%; background:var(--appearance-elevated,#f5f7fa); color:var(--appearance-muted,#64748b); }
 .car-register .car-register-empty-icon svg { width:26px; height:26px; }
