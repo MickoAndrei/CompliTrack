@@ -35,6 +35,42 @@ class _OrganizationRegistryScreenState extends State<OrganizationRegistryScreen>
     await _registryFuture;
   }
 
+  void _showRegisterDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.apartment_rounded, color: AppColors.ustpNavy),
+            SizedBox(width: 8),
+            Text('Register Organization', style: TextStyle(fontFamily: 'Poppins', fontSize: 16, fontWeight: FontWeight.bold)),
+          ],
+        ),
+        content: const Text(
+          'Organization registration, restructuring, and institutional source verification require Super Admin governance approval and are managed securely via the web management portal.',
+          style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 13, color: AppColors.ustpDark),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(context);
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Redirecting to web portal for organization registration...')),
+              );
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.ustpNavy),
+            child: const Text('Open Web Portal'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<CompliTrackTokens>() ?? CompliTrackTokens.light;
@@ -92,40 +128,54 @@ class _OrganizationRegistryScreenState extends State<OrganizationRegistryScreen>
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                // Header
+                // Header with Zero Overflow & Register Button
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Expanded(
-                      child: Text(
-                        'Organization Registry',
-                        style: TextStyle(
-                          fontFamily: 'Poppins',
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.ustpDark,
-                        ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Organization Registry',
+                            style: TextStyle(
+                              fontFamily: 'Poppins',
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.ustpDark,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            registry.university['name']?.toString() ?? 'USTP System',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontFamily: 'Instrument Sans',
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.ustpNavy,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Flexible(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: AppColors.ustpNavy.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          registry.university['name']?.toString() ?? 'USTP System',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontFamily: 'Instrument Sans', fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.ustpNavy),
-                        ),
+                    ElevatedButton.icon(
+                      onPressed: () => _showRegisterDialog(context),
+                      icon: const Icon(Icons.add_rounded, size: 16, color: AppColors.ustpWhite),
+                      label: const Text('Register', style: TextStyle(fontFamily: 'Instrument Sans', fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ustpWhite)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.ustpNavy,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 6),
                 Text(
                   registry.notice,
                   style: const TextStyle(
@@ -141,10 +191,12 @@ class _OrganizationRegistryScreenState extends State<OrganizationRegistryScreen>
                   onChanged: (val) => setState(() => _searchQuery = val.trim()),
                   decoration: InputDecoration(
                     hintText: 'Search campuses, colleges, units...',
-                    prefixIcon: const Icon(Icons.search_rounded, color: AppColors.ustpMuted),
+                    hintStyle: const TextStyle(fontFamily: 'Instrument Sans', fontSize: 13, color: AppColors.ustpMuted),
+                    prefixIcon: const Icon(Icons.search_rounded, color: AppColors.ustpMuted, size: 20),
                     filled: true,
                     fillColor: AppColors.ustpWhite,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                       borderSide: BorderSide(color: tokens.borderSubtle),
