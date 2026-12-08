@@ -44,6 +44,43 @@ class SystemHealthStatus {
     this.error,
   });
 
+  bool get isStale {
+    if (checkedAt == null) return true;
+    final age = DateTime.now().toUtc().difference(checkedAt!.toUtc()).inSeconds;
+    return age > validForSeconds;
+  }
+
+  String? get allocatedBytesFormatted {
+    final bytes = database['allocatedBytes'];
+    if (bytes is num && bytes >= 0) return _formatBytes(bytes.toDouble());
+    return 'Not available';
+  }
+
+  String? get capacityBytesFormatted {
+    final bytes = database['capacityBytes'];
+    if (bytes is num && bytes >= 0) return _formatBytes(bytes.toDouble());
+    return 'Not monitored';
+  }
+
+  String? get availableBytesFormatted {
+    final bytes = database['availableBytes'];
+    if (bytes is num && bytes >= 0) return _formatBytes(bytes.toDouble());
+    return 'Not monitored';
+  }
+
+  String get lastSuccessfulBackup => (database['lastSuccessfulBackup'] as String?) ?? 'Not recorded';
+  String get lastSuccessfulRestorationTest => (database['lastSuccessfulRestorationTest'] as String?) ?? 'Not recorded';
+
+  static String _formatBytes(double bytes) {
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    var unit = 0;
+    while (bytes >= 1024 && unit < units.length - 1) {
+      bytes /= 1024;
+      unit++;
+    }
+    return '${bytes.toStringAsFixed(unit == 0 ? 0 : 2)} ${units[unit]}';
+  }
+
   factory SystemHealthStatus.fromJson(Map<String, dynamic> json) {
     final rows = json['components'];
     final checkedAt = DateTime.tryParse('${json['checkedAt']}');
@@ -77,7 +114,7 @@ class SystemHealthRepository {
       return SystemHealthStatus.fromJson(ApiResponse.object(response.data));
     } catch (_) {
       return SystemHealthStatus(
-        overall: 'Unavailable',
+        overall: 'Unknown',
         components: const [],
         database: const {},
         error: 'Telemetry unavailable',

@@ -1,24 +1,24 @@
 class SuperAdminDashboardModel {
   final int totalUsers;
-  final int activeUsers;
+  final int? activeUsers;
   final int activeAudits;
   final double storageUsedGb;
   final List<UserGrowthData> userGrowth;
   final List<DepartmentComplianceData> deptCompliance;
   final String? growthUnavailable;
   final List<TechnicalActivityItem> recentTechnicalActivity;
-  final String generatedAt;
+  final String? generatedAt;
 
   const SuperAdminDashboardModel({
     required this.totalUsers,
-    required this.activeUsers,
+    this.activeUsers,
     this.activeAudits = 0,
     this.storageUsedGb = 0.0,
     required this.userGrowth,
     this.deptCompliance = const [],
     this.growthUnavailable,
     required this.recentTechnicalActivity,
-    required this.generatedAt,
+    this.generatedAt,
   });
 
   String get storageUsedLabel {
@@ -35,10 +35,12 @@ class SuperAdminDashboardModel {
   factory SuperAdminDashboardModel.fromJson(Map<String, dynamic> json) {
     final stats = json['stats'] is Map ? json['stats'] as Map<String, dynamic> : json;
     final totalUsers = _requiredInt(stats, 'totalUsers');
-    final activeUsers = stats.containsKey('activeUsers') ? _requiredInt(stats, 'activeUsers') : totalUsers;
+    final activeUsers = stats.containsKey('activeUsers') && stats['activeUsers'] != null
+        ? _requiredInt(stats, 'activeUsers')
+        : null;
     final activeAudits = json.containsKey('activeAudits') ? _requiredInt(json, 'activeAudits') : 0;
 
-    final growth = json['userGrowth'] ?? const [];
+    final growth = json['userGrowth'] ?? json['monthlyComplianceTrend'] ?? const [];
     final departments = json['deptCompliance'] ?? const [];
     final activity = json['recentTechnicalActivity'] ?? const [];
 
@@ -51,7 +53,7 @@ class SuperAdminDashboardModel {
       deptCompliance: departments is List ? departments.map((item) => DepartmentComplianceData.fromJson(_requireMap(item))).toList() : const [],
       growthUnavailable: json['growthUnavailable'] as String?,
       recentTechnicalActivity: activity is List ? activity.map((item) => TechnicalActivityItem.fromJson(_requireMap(item))).toList() : const [],
-      generatedAt: json['generatedAt'] as String? ?? DateTime.now().toIso8601String(),
+      generatedAt: json['generatedAt'] as String?,
     );
   }
 
@@ -159,9 +161,21 @@ class TechnicalActivityItem {
   const TechnicalActivityItem({required this.label, this.at});
 
   factory TechnicalActivityItem.fromJson(Map<String, dynamic> json) {
+    String? validAt;
+    final rawAt = json['at'];
+    if (rawAt is String) {
+      try {
+        final parsed = DateTime.parse(rawAt);
+        if (parsed.isUtc || !parsed.isUtc) {
+          validAt = rawAt;
+        }
+      } catch (_) {
+        validAt = null;
+      }
+    }
     return TechnicalActivityItem(
       label: json['label'] as String? ?? 'System Action',
-      at: json['at'] as String?,
+      at: validAt,
     );
   }
 }

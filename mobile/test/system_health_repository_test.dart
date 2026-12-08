@@ -43,7 +43,7 @@ void main() {
           requestOptions: options, type: DioExceptionType.connectionTimeout));
     }));
     final status = await SystemHealthRepository(dio: dio).check();
-    expect(status.overall, 'Unavailable');
+    expect(status.overall, 'Unknown');
     expect(status.components, isEmpty);
     expect(status.error, isNotNull);
   });

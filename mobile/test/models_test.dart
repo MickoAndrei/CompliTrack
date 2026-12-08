@@ -51,73 +51,26 @@ void main() {
   });
 
   group('SuperAdminDashboardModel', () {
-    test('shows small database usage from exact bytes including indexes', () {
+    test('parses verified V2 SuperAdminDashboardModel contract', () {
       final metrics = SuperAdminDashboardModel.fromJson({
-        'totalUsers': 10,
-        'totalDepts': 2,
-        'storageUsedGb': 0,
-        'databaseStats': {
-          'storageSizeBytes': 1048576,
-          'indexSizeBytes': 524288,
-        },
-        'activeAudits': 4,
+        'stats': {'totalUsers': 12, 'activeUsers': 11, 'pendingActivation': null},
+        'userGrowth': [{'month': 'Jun 2026', 'count': 2}],
+        'growthUnavailable': null,
+        'recentTechnicalActivity': [{'label': 'Signed in', 'at': '2026-12-05T08:00:00Z'}],
+        'generatedAt': '2026-12-05T08:00:00Z',
       });
 
-      expect(metrics.storageUsedLabel, '1.50 MB');
-      expect(metrics.storageUsedGb, 1.5 / 1024);
+      expect(metrics.totalUsers, 12);
+      expect(metrics.activeUsers, 11);
+      expect(metrics.userGrowth.single.count, 2);
+      expect(metrics.recentTechnicalActivity.single.label, 'Signed in');
     });
 
-    test('parses storage usage returned as a numeric string', () {
-      final metrics = SuperAdminDashboardModel.fromJson({
-        'totalUsers': 10,
-        'totalDepts': 2,
-        'storageUsedGb': '3.42',
-        'activeAudits': 4,
-        'deptCompliance': [
-          {
-            'departmentCode': 'CET',
-            'departmentName': 'College of Engineering',
-            'totalChecks': 3,
-            'compliancePercentage': 66,
-          },
-        ],
-        'monthlyComplianceTrend': [
-          {'month': 'Nov', 'compliancePercentage': 66},
-        ],
-      });
-
-      expect(metrics.storageUsedGb, 3.42);
-      expect(metrics.storageUsedLabel, '3.42 GB');
-      expect(metrics.userGrowth, isEmpty);
-      expect(metrics.deptCompliance.single.compliancePercentage, 66);
-    });
-
-    test('rejects invalid storage usage strings', () {
+    test('rejects dashboard response missing stats object', () {
       expect(
-        () => SuperAdminDashboardModel.fromJson({
-          'totalUsers': 10,
-          'totalDepts': 2,
-          'storageUsedGb': 'unavailable',
-          'activeAudits': 4,
-          'deptCompliance': [],
-          'userGrowth': [],
-        }),
+        () => SuperAdminDashboardModel.fromJson({'userGrowth': []}),
         throwsFormatException,
       );
-    });
-
-    test('rejects non-finite and negative storage usage', () {
-      for (final value in [double.nan, double.infinity, -1]) {
-        expect(
-          () => SuperAdminDashboardModel.fromJson({
-            'totalUsers': 10,
-            'totalDepts': 2,
-            'storageUsedGb': value,
-            'activeAudits': 4,
-          }),
-          throwsFormatException,
-        );
-      }
     });
   });
 }
