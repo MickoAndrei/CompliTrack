@@ -815,7 +815,7 @@ class QmsArchivesMongoTest extends TestCase
         $car = ComplianceCheck::where('checkCode', 'CAR-DEMO-002')->firstOrFail();
         $this->actingAs(User::findOrFail($car->auditeeId))->patchJson('/api/v1/compliance-checks/'.$car->getKey().'/status', ['correctiveStatus' => 'closed', 'remarks' => 'Unauthorized close'])->assertForbidden();
         $this->actingAs($atl)->patchJson('/api/v1/compliance-checks/'.$car->getKey().'/status', ['correctiveStatus' => 'closed', 'remarks' => 'ATL remains audit reviewer only'])->assertForbidden();
-        $this->actingAs($auditor)->patchJson('/api/v1/compliance-checks/'.$car->getKey().'/status', ['correctiveStatus' => 'closed', 'remarks' => 'Assigned auditor verified the synthetic evidence.'])->assertOk();
+        $this->actingAs($auditor)->patchJson('/api/v1/compliance-checks/'.$car->getKey().'/status', ['correctiveStatus' => 'closed', 'remarks' => 'Assigned auditor verified the synthetic evidence.'])->assertForbidden();
         $credentials = json_decode(file_get_contents($report['credentialsFile']), true);
         foreach ($report['accounts'] as $account) {
             if ($account['status'] !== 'created') { continue; }

@@ -26,7 +26,8 @@ function fixture(name) {
             patch: async () => { total = 0; },
         },
         window: {
-            location: { search: '' }, localStorage: { getItem: () => null, setItem: () => {} },
+            location: { search: '', href: '', assign(value) { this.href = value; } }, tabUrl: value => `${value}${value.includes('?') ? '&' : '?'}_tab=0123456789abcdef0123456789abcdef`,
+            confirm: () => true, localStorage: { getItem: () => null, setItem: () => {} },
             setInterval: callback => { timer = callback; return 42; },
             clearInterval: id => { cleared = id; },
             addEventListener: (type, callback) => listeners.set(type, callback),
@@ -41,7 +42,7 @@ function fixture(name) {
     };
     vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../resources/js/pages.js'), 'utf8').replace(/^import .*;\r?\n/gm, ''), context);
     const app = factories[name]({ endpoint: 'notifications' });
-    return { app, factories, calls, listeners, tick: () => timer(), setTotal: value => { total = value; }, setActivities: value => { activities = value; }, setFail: () => { fail = true; }, cleared: () => cleared,
+    return { app, factories, calls, listeners, window: context.window, tick: () => timer(), setTotal: value => { total = value; }, setActivities: value => { activities = value; }, setFail: () => { fail = true; }, cleared: () => cleared,
         ready: async () => { primaryReady = true; for (const callback of deferred) callback(); deferred.clear(); await new Promise(setImmediate); } };
 }
 
@@ -110,7 +111,7 @@ for (const name of ['auditeeNotifications']) {
         assert.equal(app.previewPage, 1);
         assert.equal(app.unreadCount, 0);
         await app.refresh();
-        const refreshCall = calls.findLast(call => call.perPage === 8);
+        const refreshCall = calls.findLast(call => call.perPage === 20);
         assert.equal(refreshCall.excludeCleared, true);
     });
 }
@@ -139,3 +140,27 @@ for (const name of ['notificationBadge', 'auditeeNotifications']) {
         assert.equal(f.listeners.size, 0);
     });
 }
+
+test('auditeeNotifications: openNotification updates local unread state and redirects immediately', async () => {
+    const f = fixture('auditeeNotifications');
+    f.app.open = true;
+    f.app.unreadCount = 5;
+    const notification = { _id: 'notice-1', isRead: false, destination: '/api/v1/notifications/notice-1/open' };
+    f.app.openNotification(notification, '/auditee/notifications');
+    assert.equal(notification.isRead, true);
+    assert.equal(f.app.unreadCount, 4);
+    assert.equal(f.app.open, false);
+    assert.equal(f.window.location.href, '/api/v1/notifications/notice-1/open?_tab=0123456789abcdef0123456789abcdef');
+});
+
+test('auditeeNotifications: refuses to navigate when the server has not authorized a destination', async () => {
+    const f = fixture('auditeeNotifications');
+    f.app.open = true;
+    f.app.unreadCount = 2;
+    const notification = { _id: 'notice-2', isRead: false };
+    f.app.openNotification(notification);
+    assert.equal(notification.isRead, false);
+    assert.equal(f.app.unreadCount, 2);
+    assert.equal(f.app.open, true);
+    assert.match(f.app.error, /related record is no longer available/);
+});

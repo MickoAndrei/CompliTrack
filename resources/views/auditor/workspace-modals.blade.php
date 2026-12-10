@@ -38,66 +38,59 @@
     </form>
 </dialog>
 @endif
-@if($editable)
-<dialog id="workspace-evidence-dialog" class="aw-dialog aw-request-dialog aw-create-dialog" aria-labelledby="aw-evidence-title" @cancel.prevent="closeModal($event)">
+<dialog id="workspace-evidence-dialog" class="aw-dialog aw-evidence-dialog" aria-labelledby="aw-evidence-title" @cancel.prevent="closeModal($event)">
     <header class="aw-request-header">
-        <div><h3 id="aw-evidence-title">Add Evidence Review</h3></div>
-        <button type="button" class="aw-request-close" aria-label="Close evidence review form" @click="closeModal($event)"><i data-lucide="x" aria-hidden="true"></i></button>
+        <div class="aw-evidence-heading"><h3 id="aw-evidence-title">Auditee Evidence</h3><p class="aw-eyebrow">Checklist item <span x-text="evidenceItem?.number || evidenceTarget + 1"></span></p><p class="aw-muted" x-text="evidenceItem?.title || ''"></p></div>
+        <button type="button" class="aw-request-close" aria-label="Close auditee evidence viewer" @click="closeModal($event)"><i data-lucide="x" aria-hidden="true"></i></button>
     </header>
-    <form method="POST" class="aw-request-form">
-        @csrf
-        <input type="hidden" name="version" value="{{ $audit->version }}">
-        <input type="hidden" name="action" value="evidence">
-        <input type="hidden" name="item" :value="evidenceTarget">
-        <div class="aw-request-body">
-            <p class="aw-create-help">Linked to check item <strong x-text="evidenceTarget + 1"></strong>. Record only permitted facts and omit restricted titles and identifiers. No copy or upload is required.</p>
-            <label>
-                Evidence method
-                <select name="method" x-model="method" autofocus>
-                    <option value="digital">Digital</option>
-                    <option value="physical-original">Physical original</option>
-                    <option value="restricted">Restricted / controlled</option>
-                    <option value="interview-process">Interview / observed process</option>
-                </select>
-            </label>
-            <div x-show="method === 'digital'" class="aw-stack">
-                <label>
-                    <span>Exact permitted document revision @if(!empty($audit->publicationKey))<b aria-hidden="true">*</b>@endif</span>
-                    <select name="documentRevisionId" :disabled="method !== 'digital'" @required(!empty($audit->publicationKey))>
-                        <option value="">Select an authorized revision</option>
-                        @foreach($evidenceDocuments as $document)
-                            <option value="{{ $document['revisionId'] }}" @selected(old('documentRevisionId') === $document['revisionId'])>{{ $document['title'] }} · {{ $document['reference'] ?: 'No reference code' }} · Revision {{ $document['revisionNumber'] ?? 'not recorded' }}</option>
-                        @endforeach
-                    </select>
-                </label>
-                @if($evidenceDocuments->isEmpty())
-                    <p class="aw-phase">No permitted registered digital revision is available. Use physical-original, restricted-record, interview or process-observation evidence as applicable.</p>
-                @endif
-            </div>
-            <label>
-                Permitted document reference (optional)
-                <input name="reference" maxlength="500" value="{{ old('action') === 'evidence' ? old('reference') : '' }}">
-            </label>
-            <label>
-                <span>Verification summary <b aria-hidden="true">*</b></span>
-                <textarea name="notes" required maxlength="5000">{{ old('action') === 'evidence' ? old('notes') : '' }}</textarea>
-            </label>
-            <label x-show="method === 'physical-original'">
-                Physical signature verification
-                <select name="signature">
-                    <option value="not-required">Not required</option>
-                    <option value="verified" @selected(old('signature') === 'verified')>Verified</option>
-                    <option value="missing-incomplete" @selected(old('signature') === 'missing-incomplete')>Missing / incomplete</option>
-                    <option value="not-verified" @selected(old('signature') === 'not-verified')>Not yet verified</option>
-                </select>
-            </label>
+    <div class="aw-evidence-body">
+        <p class="aw-phase" x-show="evidenceLoaded && evidencePendingCount > 0" x-text="evidencePendingCount + ' uploaded file(s) still need review.'"></p>
+        <p class="aw-evidence-error" x-show="evidenceLoaded && evidenceUnavailableCount > 0" x-text="evidenceUnavailableCount + ' linked file record(s) are unavailable or inaccessible and were not marked reviewed.'" role="status"></p>
+        <p class="aw-evidence-message" x-show="evidenceLoading" role="status">Loading auditee evidence…</p>
+        <div class="aw-evidence-error" x-show="evidenceError" role="alert"><span x-text="evidenceError"></span> <button type="button" class="aw-button" @click="loadEvidence()">Retry</button></div>
+        <section class="aw-evidence-responses" x-show="evidenceResponses.length > 0" aria-label="Auditee responses">
+            <h4>Auditee responses</h4>
+            <template x-for="(response, index) in evidenceResponses" :key="index">
+                <article class="aw-card aw-evidence-response">
+                    <div class="aw-evidence-file-heading"><h4 x-text="response.requestTitle"></h4><span class="aw-badge" x-text="response.method"></span></div>
+                    <p x-show="response.reference"><strong>Reference</strong> · <span x-text="response.reference"></span></p>
+                    <p class="aw-preserve" x-show="response.notes" x-text="response.notes"></p>
+                    <small x-show="response.submittedAt" x-text="formatDate(response.submittedAt)"></small>
+                </article>
+            </template>
+        </section>
+        <div class="aw-empty aw-evidence-empty" x-show="evidenceLoaded && evidenceFiles.length === 0 && evidenceUnavailableCount === 0">
+            <p x-text="evidenceResponses.length ? 'No evidence files have been submitted for this item yet.' : 'No auditee response or evidence file has been submitted for this item yet.'"></p>
+            <button type="button" class="aw-button aw-button-primary" @click="goToEvidenceRequests($event)">Go to Evidence Requests</button>
         </div>
-        <footer class="aw-request-footer">
-            <button type="button" class="aw-button" @click="closeModal($event)">Cancel</button>
-            <button type="submit" class="aw-button aw-button-gold">Record evidence review</button>
-        </footer>
-    </form>
+        <div class="aw-evidence-files" x-show="evidenceFiles.length > 0">
+            <template x-for="file in evidenceFiles" :key="file.id">
+                <article class="aw-card aw-evidence-file">
+                    <div class="aw-evidence-file-heading"><h4 x-text="file.filename"></h4><span class="aw-badge" :class="file.reviewed ? 'aw-badge-C' : (file.available ? 'aw-badge-pending' : 'aw-badge-N')" x-text="file.status"></span></div>
+                    <p><span x-text="file.type"></span> · <span x-text="formatBytes(file.size)"></span></p>
+                    <dl class="aw-evidence-metadata">
+                        <dt>Uploader</dt><dd x-text="file.uploader"></dd>
+                        <dt>Uploaded</dt><dd><time :datetime="file.uploadedAt || ''" x-text="formatDate(file.uploadedAt)"></time></dd>
+                        <dt>Checklist item</dt><dd><span x-text="file.itemNumber"></span> · <span x-text="file.itemTitle"></span></dd>
+                        <dt>Linked request</dt><dd x-text="file.requestTitle"></dd>
+                    </dl>
+                    <p class="aw-evidence-action-message" x-show="evidenceActionMessages[file.id]" x-text="evidenceActionMessages[file.id]" role="status"></p>
+                    <div class="aw-evidence-actions">
+                        <a class="aw-button" x-show="file.previewUrl" :href="file.previewUrl" data-evidence-preview :data-file-name="file.filename" aria-haspopup="dialog" :aria-label="'Preview ' + file.filename">Preview</a>
+                        <a class="aw-button" x-show="file.downloadUrl" :href="file.downloadUrl" :aria-label="'Download ' + file.filename">Download</a>
+                        @if($editable)
+                        <button type="button" class="aw-button aw-button-primary" x-show="file.available && !file.reviewed" :disabled="reviewingAttachment === file.id" @click="markEvidenceReviewed(file)"><span x-text="reviewingAttachment === file.id ? 'Saving…' : 'Mark reviewed'"></span></button>
+                        @endif
+                    </div>
+                </article>
+            </template>
+        </div>
+        <div x-show="evidenceLoaded || evidenceLoading">
+            <button type="button" class="aw-button" :disabled="evidenceLoading || reviewingAttachment !== null" @click="loadEvidence()">Refresh evidence</button>
+        </div>
+    </div>
 </dialog>
+@if($editable)
 <dialog id="workspace-interview-dialog" class="aw-dialog aw-request-dialog aw-create-dialog" aria-labelledby="aw-interview-title" @cancel.prevent="closeModal($event)">
     <header class="aw-request-header">
         <div><h3 id="aw-interview-title">Add Interview</h3></div>

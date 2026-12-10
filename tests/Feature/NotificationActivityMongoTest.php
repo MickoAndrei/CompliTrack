@@ -324,13 +324,71 @@ class NotificationActivityMongoTest extends TestCase
         $audit = Audit::create(['auditorId' => $auditor->getKey(), 'departmentId' => $department->getKey(), 'status' => 'draft']);
         $notice = $this->notification($auditor, ['dedupeKey' => 'audit:'.$audit->getKey().':assigned']);
         $this->actingAs($auditor)->get('/api/v1/notifications/'.$notice->getKey().'/open')->assertRedirect('/audits/'.$audit->getKey());
-        $auditor->update(['assignedDepartmentIds' => []]);
+        $audit->update(['auditorId' => $this->account(2)->getKey()]);
         $this->getJson('/api/v1/notifications/'.$notice->getKey().'/open')->assertNotFound();
         foreach (['https://example.org/', '//example.org/', '/\\example.org/', '/super-admin/settings', '/audits/../super-admin/settings'] as $destination) {
             $unsafe = $this->notification($auditor, ['destination' => $destination]);
-            $this->getJson('/api/v1/notifications/'.$unsafe->getKey())->assertOk()->assertJsonPath('data.destination', null);
+            $this->getJson('/api/v1/notifications/'.$unsafe->getKey())->assertOk()->assertJsonPath('data.destination', '/api/v1/notifications/'.$unsafe->getKey().'/open');
             $this->getJson('/api/v1/notifications/'.$unsafe->getKey().'/open')->assertNotFound();
         }
+    }
+
+    public function test_notification_destination_resolution_for_all_roles_and_types(): void
+    {
+        $auditee = $this->account(3);
+        $auditor = $this->account(2);
+        $admin = $this->account(1);
+        $unit = Department::create(['departmentName' => 'Request unit', 'isActive' => true, 'unitType' => 'academic_department']);
+        $auditee->forceFill(['departmentId' => $unit->getKey()])->save();
+        $requestId = (string) \Illuminate\Support\Str::uuid();
+        $audit = Audit::create(['auditCode' => 'IQA-2026-0042', 'title' => 'Evidence deep link test',
+            'departmentId' => $unit->getKey(), 'auditorId' => $auditor->getKey(), 'reviewerId' => $admin->getKey(), 'status' => 'ready',
+            'evidenceRequests' => [['id' => $requestId, 'auditeeId' => (string) $auditee->getKey(), 'status' => 'requested', 'description' => 'Exact request']]]);
+        $evidenceNotice = $this->notification($auditee, ['type' => 'evidence_requested', 'dedupeKey' => 'request:'.$requestId,
+            'destination' => '/auditee/evidence-requests#request-'.$requestId]);
+        $this->actingAs($auditee)->getJson('/api/v1/notifications/'.$evidenceNotice->getKey())
+            ->assertOk()
+            ->assertJsonPath('data.destination', '/api/v1/notifications/'.$evidenceNotice->getKey().'/open');
+        $this->get('/api/v1/notifications/'.$evidenceNotice->getKey().'/open')
+            ->assertRedirect('/auditee/evidence-requests?auditId='.$audit->getKey().'&requestId='.$requestId);
+        $this->assertTrue($evidenceNotice->fresh()->isRead);
+        $requestPage = '/auditee/evidence-requests?'.http_build_query(['auditId' => (string) $audit->getKey(), 'requestId' => $requestId]);
+        $this->get($requestPage)->assertOk()->assertSee('data-initial-request', false)->assertSee($requestId);
+        $this->withHeaders(['X-Requested-With' => 'XMLHttpRequest'])->get($requestPage)
+            ->assertOk()->assertSee('data-evidence-detail', false)->assertSee('Exact request');
+        $this->getJson('/api/v1/notifications?includeSummary=1')->assertOk()
+            ->assertJsonPath('meta.actionRequiredCount', 1);
+        $this->getJson('/api/v1/notifications?actionRequired=1')->assertOk()
+            ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.actionRequired', true);
+
+        $resultNotice = $this->notification($auditee, ['type' => 'audit_result_shared']);
+        $this->actingAs($auditee)->get('/api/v1/notifications/'.$resultNotice->getKey().'/open')
+            ->assertRedirect('/auditee/my-findings');
+
+        $auditorNotice = $this->notification($auditor, ['type' => 'corrective_evidence_submitted']);
+        $this->actingAs($auditor)->get('/api/v1/notifications/'.$auditorNotice->getKey().'/open')
+            ->assertRedirect('/auditor/corrective-actions');
+
+        $adminNotice = $this->notification($admin, ['type' => 'corrective_action_created']);
+        $this->actingAs($admin)->get('/api/v1/notifications/'.$adminNotice->getKey().'/open')
+            ->assertRedirect('/admin/compliance-records');
+    }
+
+    public function test_audit_plan_published_notification_redirects_to_audit_plans(): void
+    {
+        $admin = $this->account(1);
+        $auditee = $this->account(3);
+
+        $adminNotice = $this->notification($admin, ['type' => 'audit_plan_published', 'title' => 'Audit plan published']);
+        $this->actingAs($admin)->getJson('/api/v1/notifications/'.$adminNotice->getKey())
+            ->assertOk()
+            ->assertJsonPath('data.destination', '/api/v1/notifications/'.$adminNotice->getKey().'/open');
+        $this->get('/api/v1/notifications/'.$adminNotice->getKey().'/open')
+            ->assertRedirect('/audit-plans');
+
+        $auditeeNotice = $this->notification($auditee, ['type' => 'audit_plan_published', 'title' => 'Audit plan published']);
+        $this->actingAs($auditee)->get('/api/v1/notifications/'.$auditeeNotice->getKey().'/open')
+            ->assertRedirect('/auditee/dashboard');
     }
 
     public function test_log_filters_support_legacy_records_and_authorized_real_counts(): void

@@ -269,6 +269,7 @@ const server = http.createServer(async (request, response) => {
                     await evaluate('[...document.querySelectorAll(".header-notification-panel header button")].find(b => b.textContent.trim() === "Read all").click()');
                     await waitFor('!Alpine.$data(document.querySelector(".app-header [x-data*=auditeeNotifications]")).markingRead && !document.querySelector(".header-notification-count").checkVisibility()');
                     await evaluate('[...document.querySelectorAll(".header-notification-panel header button")].find(b => b.textContent.trim() === "Clear all").click()');
+                    await evaluate('document.querySelector(".notification-clear-confirm .is-danger").click()');
                     await waitFor('getComputedStyle(document.querySelector(".header-notification-panel .header-notification-empty")).display !== "none"');
                     await evaluate('window.beforeNotificationReload = true');
                     await send('Page.reload', {}, sessionId);

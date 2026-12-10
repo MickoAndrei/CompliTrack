@@ -27,7 +27,7 @@ class AuditLogModel {
     return AuditLogModel(
       id: ModelJson.requiredString(json, '_id', alias: 'id'),
       userId: ModelJson.optionalString(json, 'userId') ?? '',
-      userName: ModelJson.requiredString(json, 'userName'),
+      userName: ModelJson.optionalString(json, 'userName') ?? 'System',
       action: ModelJson.requiredString(json, 'action'),
       entityType: ModelJson.optionalString(json, 'entityType'),
       entityId: ModelJson.optionalString(json, 'entityId'),

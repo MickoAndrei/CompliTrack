@@ -46,9 +46,16 @@ class AtlWorkspaceController extends Controller
             ->where('_id', MongoId::parse($id))->firstOrFail();
         $workflow->concur($request->user(), $check, $data, $request);
 
-        return $request->expectsJson()
-            ? response()->json(['message' => $data['decision'] === 'concur'
-                ? 'ATL concurrence recorded. Official QA/QML closure is still required.' : 'Corrective action returned for further work.'])
-            : back()->with('status', 'ATL corrective-action review recorded.');
+        if ($request->expectsJson()) {
+            return response()->json(['message' => $data['decision'] === 'concur'
+                ? 'ATL concurrence recorded. The CAR awaits official closure.' : 'Corrective action returned for further work.']);
+        }
+
+        if ($data['decision'] === 'concur') {
+            return redirect('/admin/compliance-records?monitor=1&car='.$check->getKey().'&carTab=verification#car-history')
+                ->with('status', 'ATL concurrence recorded. You can now record official closure.');
+        }
+
+        return back()->with('status', 'Corrective action returned for further work.');
     }
 }

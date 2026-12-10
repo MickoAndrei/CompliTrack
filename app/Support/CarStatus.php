@@ -36,8 +36,8 @@ class CarStatus
         return match (self::canonical($value)) {
             'open', 'in_progress', 'returned_for_revision' => 'Assigned auditee: provide corrective evidence. Assigned auditor: review and record verification before closure.',
             'awaiting_verification' => 'Assigned auditor: review corrective evidence and record verification, or return to In Progress.',
-            'closure_recommended' => 'Scoped ATL: review the independent verification and record concurrence or return it for further action.',
-            'atl_endorsed', 'pending_official_closure' => 'Awaiting external QA/QML closure authorization. This CAR remains open.',
+            'closure_recommended' => 'ATL: review the independent verification and record concurrence or return the CAR for further action.',
+            'atl_endorsed', 'pending_official_closure' => 'Designated ATL: record the signed closure approval and actual closed-out date.',
             'officially_closed' => 'Officially closed after recorded external closure evidence and official closure date.',
             'proposed' => 'Draft CAR Part 1. It is confidential and unavailable to the auditee until authorized issuance is recorded.',
             'closed' => 'Legacy closed state. Consult the recorded history; it does not establish the V64 external closure evidence chain.',

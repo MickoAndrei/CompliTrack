@@ -3,6 +3,7 @@
     @csrf
     @if(isset($audit) || isset($version))<input type="hidden" name="version" value="{{ $version ?? $audit->version }}">@endif
     <input type="hidden" name="submissionKey" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
+    @if($immediateCorrection ?? false)<input type="hidden" name="immediateCorrection" value="1">@endif
     <label>Evidence method<select name="method" x-model="method"><option value="digital-reference">Digital reference (no copy)</option><option value="physical-original">Physical original</option><option value="interview-process">Interview / process demonstration</option>@if($entry['allowUpload'] ?? false)<option value="file">Authorized file upload</option>@endif</select></label>
     <div x-show="method === 'digital-reference'" class="workflow-stack">
         <label>Exact permitted document revision<select name="documentRevisionId" :disabled="method !== 'digital-reference'" @if(!empty($eligibleDocuments ?? [])) :required="method === 'digital-reference'" @endif><option value="">Select an authorized revision</option>@foreach($eligibleDocuments ?? [] as $document)<option value="{{ $document['revisionId'] }}" @selected(($draft['documentRevisionId'] ?? '') === $document['revisionId'])>{{ $document['title'] }} · {{ $document['reference'] ?: 'No reference code' }} · Revision {{ $document['revisionNumber'] ?? 'not recorded' }}</option>@endforeach</select></label>

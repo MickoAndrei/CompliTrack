@@ -142,7 +142,8 @@ class AuditPlanPublisher
                     Notification::firstOrCreate(['dedupeKey' => 'audit-plan-publication:'.$publicationKey.':notice:'.$recipientId], [
                         'recipientUserId' => MongoId::parse((string) $recipientId), 'senderUserId' => $actor->getKey(),
                         'type' => 'audit_plan_published', 'title' => 'Audit plan published',
-                        'message' => 'An authorized audit plan has been published.', 'isRead' => false,
+                        'message' => 'An authorized audit plan has been published.',
+                        'destination' => '/audit-plans', 'isRead' => false,
                     ]);
                 }
             }

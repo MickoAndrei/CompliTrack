@@ -323,3 +323,14 @@ All notable changes to CompliTrack are documented here.
 - Updated sidebar and header profile images to use each signed-in user’s uploaded photo, with initials as the fallback.
 
 
+
+## [Unreleased] - 2026-12-09
+
+### Added
+
+- Added a role-aware notification Action Center with All, Requires action, and Unread filters, true workflow-backed action counts, exact record navigation, legacy evidence-request deep-link support, and an unavailable-record state when access or the target no longer exists.
+- Added Super Admin notifications when an audit plan is submitted for authorization, with deduplicated notices and a link to the submitted plan.
+
+### Fixed
+
+- Preserved tab-specific session routing when opening notifications and prevented repeated clicks from triggering duplicate navigation.

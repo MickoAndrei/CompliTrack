@@ -140,7 +140,11 @@ class OrganizationScope
             $collegeIds = array_map('strval', $actor->archiveCollegeIds ?? []);
             $home = Department::find($actor->departmentId);
             if ($home?->collegeId) { $collegeIds[] = (string) $home->collegeId; }
-            return $units->filter(fn ($u) => in_array((string) $u->collegeId, $collegeIds, true))->modelKeys();
+            $unitIds = array_map('strval', array_merge(
+                $actor->departmentId ? [$actor->departmentId] : [],
+                $actor->assignedDepartmentIds ?? []
+            ));
+            return $units->filter(fn ($u) => in_array((string) $u->collegeId, $collegeIds, true) || in_array((string) $u->getKey(), $unitIds, true))->modelKeys();
         }
         $colleges = $this->colleges()->get()->keyBy(fn ($c) => (string) $c->getKey());
         $campuses = Campus::where('isActive', true)->get(['_id'])->map(fn ($record) => (string) $record->getKey())->all();

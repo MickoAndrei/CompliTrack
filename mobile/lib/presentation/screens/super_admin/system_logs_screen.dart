@@ -23,6 +23,7 @@ class _SystemLogsScreenState extends State<SystemLogsScreen> {
   String? _selectedAction;
   DateTimeRange? _selectedDateRange;
   bool _isLoading = true;
+  Object? _error;
   List<AuditLogModel> _logs = [];
 
   @override
@@ -38,7 +39,10 @@ class _SystemLogsScreenState extends State<SystemLogsScreen> {
   }
 
   Future<void> _loadLogs() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
     try {
       final results = await _repository.getAuditLogs(
         userId: _selectedUser,
@@ -52,9 +56,10 @@ class _SystemLogsScreenState extends State<SystemLogsScreen> {
           _isLoading = false;
         });
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         setState(() {
+          _error = error;
           _logs = [];
           _isLoading = false;
         });
@@ -457,13 +462,39 @@ class _SystemLogsScreenState extends State<SystemLogsScreen> {
                 ? const Center(
                     child: CircularProgressIndicator(
                         color: AppColors.ustpNavy))
-                : _logs.isEmpty
-                    ? const EmptyState(
-                        title: 'No audit logs found',
-                        subtitle: 'No system logs match your filter criteria.',
-                        icon: AppIcons.settings,
+                : _error != null
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 24),
+                              child: Text(
+                                'Could not load system logs.\n$_error',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontFamily: 'Inter',
+                                  fontSize: 13.5,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            OutlinedButton.icon(
+                              onPressed: _loadLogs,
+                              icon: const Icon(Icons.refresh_rounded, size: 16),
+                              label: const Text('Retry'),
+                            ),
+                          ],
+                        ),
                       )
-                    : RefreshIndicator(
+                    : _logs.isEmpty
+                        ? const EmptyState(
+                            title: 'No audit logs found',
+                            subtitle: 'No system logs match your filter criteria.',
+                            icon: AppIcons.settings,
+                          )
+                        : RefreshIndicator(
                         color: AppColors.ustpNavy,
                         onRefresh: _loadLogs,
                         child: ListView(

@@ -1,12 +1,31 @@
 import 'package:dio/dio.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/api_response.dart';
+import '../models/assigned_audit_model.dart';
 import '../models/compliance_check_model.dart';
 
 class ComplianceRepository {
   ComplianceRepository({Dio? dio}) : _dio = dio ?? ApiClient().dio;
 
   final Dio _dio;
+
+  Future<AssignedAuditsResponseModel> getAssignedAudits({
+    int page = 1,
+    int perPage = 12,
+    String search = '',
+    String departmentId = '',
+    String status = '',
+  }) async {
+    final response = await _dio.get('/api/v1/auditor/audits', queryParameters: {
+      'page': page,
+      'perPage': perPage,
+      if (search.isNotEmpty) 'search': search,
+      if (departmentId.isNotEmpty) 'departmentId': departmentId,
+      if (status.isNotEmpty) 'status': status,
+    });
+    final body = Map<String, dynamic>.from(response.data as Map);
+    return AssignedAuditsResponseModel.fromJson(body);
+  }
 
   Future<Map<String, dynamic>> getCorrectiveActions({
     int page = 1,

@@ -5,12 +5,13 @@
 @push('styles')<link rel="stylesheet" href="{{ asset('css/car-register.css') }}?v={{ filemtime(public_path('css/car-register.css')) }}"><link rel="stylesheet" href="{{ asset('css/car-details.css') }}?v={{ filemtime(public_path('css/car-details.css')) }}"><link rel="stylesheet" href="{{ asset('css/user-management.css') }}?v={{ filemtime(public_path('css/user-management.css')) }}">@endpush
 @section('content')
 <section class="car-register">
+    @include('auditor.audit-feedback')
     <div class="car-metrics">@foreach($summary as $label=>$count)<article><div class="car-metric-top"><span>{{ $label }}</span><svg class="car-metric-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">@switch($label)@case('Open')<path d="M8 3h8v4H8zM8 5H5v16h14V5h-3M8 12h8M8 16h5"/>@break @case('In Progress')<path d="M12 3a9 9 0 1 1-9 9M12 3v5M3 3l5 5M3 8V3h5M12 8v4l3 2"/>@break @case('Awaiting Verification')<path d="M9 3h6v4H9zM9 5H5v16h14V5h-4M8 14l3 3 5-6"/>@break @case('Overdue')<path d="M10.3 4.5 2.6 18a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.5a2 2 0 0 0-3.4 0ZM12 9v4M12 17h.01"/>@break @default<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>@endswitch</svg></div><strong>{{ $count }}</strong></article>@endforeach</div>
     <section class="car-panel" aria-label="Corrective action records"><div class="car-register-controls">
         <form method="GET" class="car-filters ct-filter-toolbar"><input type="hidden" name="monitor" value="1"><input type="hidden" name="perPage" value="{{ request('perPage', 10) }}">
             <label class="ct-filter-search"><span class="sr-only">Search</span><i data-lucide="search" aria-hidden="true"></i><input name="search" value="{{ request('search') }}" placeholder="CAR no., issue or responsible person"></label>
             <x-filter-popover>
-            <label>Workflow status<select name="status"><option value="">All statuses</option>@foreach(['proposed'=>'Draft Part 1','open'=>'Issued / Open','in_progress'=>'In Progress','awaiting_verification'=>'Awaiting Verification','returned_for_revision'=>'Returned for Further Action','closure_recommended'=>'Closure Recommended','atl_endorsed'=>'ATL Concurrence Recorded','pending_official_closure'=>'Official Closure Pending','officially_closed'=>'Officially Closed','closed'=>'Legacy Closed'] as $value=>$label)<option value="{{ $value }}" @selected(request('status')===$value)>{{ $label }}</option>@endforeach</select></label>
+            <label>Workflow status<select name="status"><option value="">All statuses</option>@foreach(['proposed'=>'Draft Part 1','open'=>'Issued / Open','in_progress'=>'In Progress','awaiting_verification'=>'Awaiting Verification','returned_for_revision'=>'Returned for Further Action','closure_review'=>'Closure review','closure_recommended'=>'Closure Recommended','atl_endorsed'=>'ATL Concurrence Recorded','pending_official_closure'=>'Official Closure Pending','officially_closed'=>'Officially Closed','closed'=>'Legacy Closed'] as $value=>$label)<option value="{{ $value }}" @selected(request('status')===$value)>{{ $label }}</option>@endforeach</select></label>
             <label>Department<select name="departmentId"><option value="">All departments</option>@foreach($departments as $unit)<option value="{{ $unit['id'] }}" @selected(request('departmentId')===$unit['id'])>{{ $unit['name'] }}</option>@endforeach</select></label>
             <label>Record type<select name="kind"><option value="">All records</option><option value="formal" @selected(request('kind')==='formal')>Issued CARs</option><option value="legacy" @selected(request('kind')==='legacy')>Legacy checks</option></select></label>
             <label>Sort by<select name="sort">@foreach(['target'=>'Target date','reference'=>'Reference','newest'=>'Newest first'] as $value=>$label)<option value="{{ $value }}" @selected(request('sort','target')===$value)>{{ $label }}</option>@endforeach</select></label>
@@ -26,7 +27,11 @@
             <td data-label="Target Closed-Out Date (MM/DD/YYYY)">{{ $targetDate ? $targetDate->format('m/d/Y') : $car['official']['Target Closed-Out Date'] }}@if($car['overdue'])<span class="car-badge overdue">Overdue</span>@endif</td>
             <td data-label="Workflow Status"><span class="car-badge {{ $car['displayStatus'] }}">{{ $car['statusLabel'] ?: 'Not recorded' }}</span></td>
             <td data-label="Verification Results">{{ $car['verification'] }}</td>
-            <td data-label="Details"><a class="car-view" data-car-history href="{{ request()->fullUrlWithQuery(['car'=>$car['_id'],'export'=>null]) }}#car-history">View details</a></td>
+            <td data-label="Details">
+                <a class="car-view" data-car-history href="{{ request()->fullUrlWithQuery(['car' => $car['_id'], 'carTab' => $car['inClosureReview'] ? 'verification' : null, 'export' => null]) }}#car-history">
+                    {{ $car['inClosureReview'] ? 'Review for closure' : 'View details' }}
+                </a>
+            </td>
         </tr>@empty<tr><td colspan="6">
             <div class="car-register-empty">
                 <span class="car-register-empty-icon"><i data-lucide="clipboard-check" aria-hidden="true"></i></span>
@@ -40,7 +45,7 @@
         <div class="car-dialog-body" data-car-history-body aria-busy="false">@if($detail) @include('admin.partials.car-history') @endif</div>
         <template data-car-details-skeleton><x-car-details-skeleton /></template>
         <span class="car-loading-status" role="status" aria-live="polite" data-car-loading-status></span>
-        <footer><p>Monitoring view · Verification and closure require separate explicit permissions.</p><div class="car-detail-actions"><button type="button" data-car-view-history>View History</button><button type="button" data-car-history-close class="car-close-details">Close Details</button></div></footer>
+        <footer><p>The designated ATL records official CAR closure.</p><div class="car-detail-actions"><button type="button" data-car-view-history>View History</button><button type="button" data-car-history-close class="car-close-details">Close Details</button></div></footer>
     </dialog>
 </section>
 @endsection

@@ -40,6 +40,8 @@ Route::middleware(['auth', \App\Http\Middleware\SystemAccess::class])->group(fun
         Route::post('/audits/{id}/requests/{requestId}/review', [\App\Http\Controllers\Web\AuditeeController::class, 'review']);
         Route::post('/audits/{id}/requests/{requestId}/publish', [\App\Http\Controllers\Web\AuditeeController::class, 'publish']);
         Route::get('/audits', [\App\Http\Controllers\Web\AuditController::class, 'index']);
+        Route::get('/audits/{id}/items/{itemId}/auditee-evidence', [\App\Http\Controllers\Web\AuditController::class, 'itemEvidence']);
+        Route::post('/audits/{id}/items/{itemId}/auditee-evidence/review', [\App\Http\Controllers\Web\AuditController::class, 'reviewAuditeeEvidence']);
         Route::get('/audits/{id}', [\App\Http\Controllers\Web\AuditController::class, 'show']);
         Route::post('/audits/{id}', [\App\Http\Controllers\Web\AuditController::class, 'update']);
         Route::post('/audits/{id}/deliberation', [\App\Http\Controllers\Web\AuditController::class, 'deliberate']);
@@ -61,7 +63,7 @@ Route::middleware(['auth', \App\Http\Middleware\SystemAccess::class])->group(fun
         Route::view('/profile', 'auth.profile')->name('super-admin.profile');
         Route::view('/dashboard', 'super-admin.dashboard');
         Route::view('/users', 'super-admin.users');
-        Route::view('/roles', 'super-admin.roles');
+        Route::view('/roles', 'super-admin.roles')->name('super-admin.roles');
         Route::get('/departments', fn (\Illuminate\Http\Request $request) => redirect('/super-admin/organizations'.($request->query('_tab') ? '?'.http_build_query(['_tab' => $request->query('_tab')]) : '')));
         Route::view('/organizations', 'super-admin.organizations');
         Route::get('/documents', [DocumentStorageController::class, 'index'])->name('super-admin.documents');
@@ -83,6 +85,7 @@ Route::middleware(['auth', \App\Http\Middleware\SystemAccess::class])->group(fun
         Route::view('/users', 'admin.users');
         Route::get('/compliance-records', [\App\Http\Controllers\Web\AtlWorkspaceController::class, 'records']);
         Route::post('/compliance-records/{id}/concurrence', [\App\Http\Controllers\Web\AtlWorkspaceController::class, 'concur']);
+        Route::post('/compliance-records/{id}/closure', [\App\Http\Controllers\Api\V1\ComplianceCheckController::class, 'recordClosure']);
         Route::view('/documents', 'admin.archives');
         Route::view('/reports', 'admin.reports');
         Route::view('/notifications', 'admin.notifications');
@@ -97,6 +100,7 @@ Route::middleware(['auth', \App\Http\Middleware\SystemAccess::class])->group(fun
         Route::get('/check-create', fn (\Illuminate\Http\Request $request) => redirect('/audits'.($request->has('_tab') ? '?'.http_build_query($request->only('_tab')) : '')));
         Route::view('/documents', 'auditor.archives');
         Route::view('/corrective-actions', 'auditor.corrective-actions');
+        Route::post('/corrective-actions/{id}/plan-review', [\App\Http\Controllers\Api\V1\ComplianceCheckController::class, 'reviewPlan']);
         Route::view('/notifications', 'auditor.notifications');
     });
     Route::middleware('role:3')->prefix('auditee')->group(function () {

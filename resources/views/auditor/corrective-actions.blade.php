@@ -1,12 +1,13 @@
 @extends('layouts.app')
 @section('title', 'Corrective Actions')
 @section('heading', 'Corrective Actions')
-@section('subtitle', 'Monitor findings, submitted evidence, and verification progress.')
+@section('subtitle', 'Review action plans, submitted evidence, and verification progress.')
 @push('styles')
 <link rel="stylesheet" href="{{ asset('css/corrective-actions.css') }}?v={{ filemtime(public_path('css/corrective-actions.css')) }}">
 @endpush
 @section('content')
 <section class="car-page" x-data="correctiveActions" :aria-busy="loading">
+    @include('auditor.audit-feedback')
     <div class="car-summary" aria-label="Corrective action summary">
         @foreach ([['total', 'Total Actions', 'clipboard-list'], ['inProgress', 'In Progress', 'clock'], ['awaitingVerification', 'Awaiting Verification', 'clipboard-check'], ['closed', 'Closed', 'circle-check']] as [$key, $label, $icon])
         <article class="car-metric"><div><p>{{ $label }}</p><strong x-text="summary?.{{ $key }} ?? '—'"></strong></div><span class="car-metric-icon" data-tone="{{ $key }}"><i data-lucide="{{ $icon }}" aria-hidden="true"></i></span></article>
@@ -28,12 +29,26 @@
         <div x-page-notice role="alert" x-show="error" x-cloak><p x-text="error"></p><button type="button" class="car-secondary" @click="load()">Retry</button></div>
         <div x-show="initialLoading"><span class="sr-only" role="status">Loading corrective actions</span><x-dashboard-skeleton type="activity" /></div>
         <div class="car-list" x-show="!initialLoading && (!error || telemetryHasData)" x-cloak>
-            <template x-for="row in rows" :key="row._id"><article class="car-record">
-                <div class="car-section-heading"><div><p class="car-eyebrow">Audit Item</p><h3 x-text="row.auditItem"></h3><p class="car-reference" x-text="`Reference: ${row.checkCode}`"></p></div><x-status-badge status="" class="car-status" ::data-status="row.displayStatus" x-text="row.statusLabel" /></div>
-                <p class="car-assignment"><span><i data-lucide="building-2" aria-hidden="true"></i><span x-text="row.departmentName"></span></span><span><i data-lucide="user-round" aria-hidden="true"></i><span x-text="row.auditeeName"></span></span></p>
-                <p class="car-finding" x-text="row.finding"></p>
-                <footer><span x-text="row.dueDate ? `Due ${date(row.dueDate)}` : 'Due date not recorded'"></span><button type="button" class="car-secondary" @click="openDetails(row)" aria-haspopup="dialog">View Details <span aria-hidden="true">→</span><span class="sr-only" x-text="` for ${row.checkCode}`"></span></button></footer>
-            </article></template>
+            <template x-for="row in rows" :key="row._id">
+                <article class="car-record">
+                    <div class="car-record-main">
+                        <div class="car-record-heading">
+                            <h3 x-text="row.auditItem"></h3>
+                            <p class="car-reference" x-text="row.checkCode"></p>
+                        </div>
+                        <p class="car-assignment">
+                            <span><i data-lucide="building-2" aria-hidden="true"></i><span x-text="row.departmentName"></span></span>
+                            <span><i data-lucide="user-round" aria-hidden="true"></i><span x-text="row.auditeeName"></span></span>
+                        </p>
+                        <p class="car-finding" x-show="row.finding" x-text="row.finding"></p>
+                    </div>
+                    <div class="car-record-status">
+                        <x-status-badge status="" class="car-status" ::data-status="row.displayStatus" x-text="row.statusLabel" />
+                        <p class="car-record-due" x-text="row.dueDate ? `Due ${date(row.dueDate)}` : 'Due date not recorded'"></p>
+                    </div>
+                    <button type="button" class="car-secondary" @click="openDetails(row)" aria-haspopup="dialog">View Details<span class="sr-only" x-text="` for ${row.checkCode}`"></span></button>
+                </article>
+            </template>
             <div class="car-empty" x-show="!rows.length"><i data-lucide="clipboard-check" aria-hidden="true"></i><h3>No corrective actions match these filters</h3><p>Try another search, department, or status.</p><button type="button" class="car-secondary" @click="clearFilters()">Clear filters</button></div>
         </div>
         <x-pagination-controls label="Corrective action pages" />
@@ -46,21 +61,73 @@
             <template x-if="detail && !detailLoading"><div>
                 <p x-text="detail.nextAction"></p><div class="car-detail-title"><h3 x-text="detail.auditItem"></h3><x-status-badge status="" class="car-status" ::data-status="detail.displayStatus" x-text="detail.statusLabel" /></div>
                 <div class="car-detail-grid"><section><h3>Finding Details</h3><dl><dt>Original finding</dt><dd x-text="detail.finding"></dd><dt>Applicable standard</dt><dd x-text="detail.referenceStandard || 'Not recorded'"></dd><dt>Auditor remarks</dt><dd x-text="detail.auditorRemarks || 'Not recorded'"></dd><dt>Assigned auditor</dt><dd x-text="detail.auditorName"></dd></dl></section><section><h3>Responsible Auditee</h3><dl><dt>Assigned person</dt><dd x-text="detail.auditeeName"></dd><dt>Department</dt><dd x-text="detail.departmentName"></dd><dt>Finding recorded</dt><dd x-text="date(detail.createdAt)"></dd><dt>Due date</dt><dd x-text="date(detail.dueDate)"></dd></dl></section></div>
+                <template x-if="detail.carPart1">
+                    <section class="car-detail-section">
+                        <h3>CAR Part 1 — Audit Details</h3>
+                        <dl>
+                            <dt>Audit date</dt><dd x-text="date(detail.carPart1.auditDate)"></dd>
+                            <dt>Audit scope</dt><dd x-text="detail.carPart1.scope"></dd>
+                            <dt>Objective evidence</dt><dd x-text="detail.carPart1.evidence"></dd>
+                        </dl>
+                    </section>
+                </template>
+                <template x-if="detail.part2 && (detail.planReview || !['open', 'in_progress'].includes(detail.correctiveStatus))">
+                    <section class="car-detail-section">
+                        <h3>CAR Part 2 — Auditee Action Plan</h3>
+                        <dl>
+                            <dt>Root Cause Analysis (RCA)</dt><dd x-text="detail.part2.rootCause || 'Not recorded'"></dd>
+                            <dt>Correction / Containment Action</dt><dd x-text="detail.part2.correction || 'Not recorded'"></dd>
+                            <dt>Corrective Action Plan</dt><dd x-text="detail.part2.correctiveAction || 'Not recorded'"></dd>
+                            <dt x-show="detail.planReview?.decision !== 'pending' && detail.part2.implementation">Implementation completed</dt><dd x-show="detail.planReview?.decision !== 'pending' && detail.part2.implementation" x-text="detail.part2.implementation"></dd>
+                            <dt>Target date</dt><dd x-text="date(detail.part2.targetDate)"></dd>
+                        </dl>
+                        <template x-if="detail.canReviewPlan">
+                            <form method="POST" :action="`/auditor/corrective-actions/${detail._id}/plan-review`">
+                                @csrf
+                                <input type="hidden" name="version" :value="detail.recordVersion">
+                                <label>Review notes (required when returning the plan)<textarea name="remarks" maxlength="5000" rows="3"></textarea></label>
+                                <div class="car-verification-actions workflow-actions">
+                                    <button type="submit" class="car-secondary" name="decision" value="return">Return for revision</button>
+                                    <button type="submit" class="car-primary" name="decision" value="approve">Approve plan</button>
+                                </div>
+                            </form>
+                        </template>
+                    </section>
+                </template>
                 <section class="car-detail-section"><h3>Permitted Evidence</h3><p class="car-summary-note">Evidence submissions require auditor review. Submission alone does not close a corrective action.</p>
-                    <template x-for="(response, index) in detail.responses" :key="index"><article class="car-response"><strong x-text="label(response.method)"></strong><p x-text="response.reference"></p><p x-text="response.notes"></p><p x-show="response.availability" x-text="`Reported availability: ${label(response.availability)}. Physical inspection must be verified separately.`"></p><small x-text="`${date(response.at)} · ${response.actor || 'Actor not recorded'}`"></small></article></template>
-                    <ul class="car-files"><template x-for="file in detail.evidence" :key="file.id"><li><span x-text="file.name"></span><a x-show="file.canDownload" :href="`/api/v1/documents/${file.id}/download`" :data-file-name="file.name" data-evidence-preview class="car-secondary">Preview evidence</a><small x-show="!file.canDownload">File preview is not permitted</small></li></template></ul>
+                    <template x-for="(response, index) in detail.responses" :key="index"><article class="car-response"><strong x-text="label(response.method)"></strong><small x-show="response.immediateCorrection">Immediate correction evidence</small><p x-text="response.reference"></p><p x-text="response.notes"></p><p x-show="response.availability" x-text="`Reported availability: ${label(response.availability)}. Physical inspection must be verified separately.`"></p><small x-text="`${date(response.at)} · ${response.actor || 'Actor not recorded'}`"></small></article></template>
+                    <ul class="car-files"><template x-for="file in detail.evidence" :key="file.id"><li><div><span x-text="file.name"></span><small x-show="detail.immediateCorrectionArchiveIds?.includes(file.id)">Immediate correction evidence</small></div><a x-show="file.canDownload" :href="`/api/v1/documents/${file.id}/download`" :data-file-name="file.name" data-evidence-preview class="car-secondary">Preview evidence</a><small x-show="!file.canDownload">File preview is not permitted</small></li></template></ul>
                     <p x-show="!detail.responses.length && !detail.evidence.length">No permitted corrective evidence is recorded.</p>
                 </section>
                 <section class="car-detail-section"><h3>CAR Status Timeline</h3><p class="car-summary-note">Recorded events include available timestamps and actors. Pending stages are expectations, not completed events.</p><ol class="car-timeline"><template x-for="(event, index) in detail.timeline" :key="index"><li :data-state="event.returned ? 'returned' : event.state"><span class="car-timeline-dot" aria-hidden="true"></span><div><strong x-text="event.label"></strong><span class="car-stage" x-text="event.returned ? 'Returned for revision' : ({current:'Current',completed:'Completed',upcoming:'Pending'}[event.state] || event.state)"></span><p x-text="event.kind === 'upcoming' ? 'Not yet recorded' : `${date(event.at)} · ${event.actor || 'Actor not recorded'}${event.role ? ` (${event.role})` : ''}`"></p><p x-show="event.remarks" x-text="event.remarks"></p></div></li></template></ol></section>
-                <section class="car-detail-section"><h3>Independent Verification</h3><p class="car-summary-note">A pass recommends closure for ATL review. It does not officially close the CAR. A failed verification returns it for further corrective action.</p>
+                <section class="car-detail-section"><h3>Effectiveness Verification</h3><p class="car-summary-note">Record whether the implemented actions corrected the problem and addressed its root cause. A pass goes to the ATL for concurrence. A fail returns the CAR to the auditee.</p>
+                    <template x-for="(attempt, index) in (detail.verificationHistory || [])" :key="attempt.id || index">
+                        <article class="car-response">
+                            <strong x-text="attempt.result === 'pass' ? 'Pass — effective' : 'Fail — further action required'"></strong>
+                            <p x-text="attempt.remarks"></p>
+                            <p x-show="attempt.additionalAction" x-text="attempt.additionalAction"></p>
+                            <small x-text="`${label(attempt.method)} · ${date(attempt.verifiedAt)}`"></small>
+                        </article>
+                    </template>
                     <form @submit.prevent="submitTransition()" x-show="detail.canVerify || detail.allowedTransitions.length">
                         <div x-show="detail.canVerify" class="car-verification-grid"><label>Result<select x-model="verificationResult" :disabled="saving"><option value="pass">Pass — recommend closure</option><option value="fail">Fail — further action required</option></select></label><label>Verification method<select x-model="verificationMethod" :disabled="saving"><option value="documentary">Documentary review</option><option value="on-site">On-site verification</option><option value="physical-original">Physical-original verification</option><option value="interview-process">Process demonstration / interview</option></select></label></div>
                         <label>Verification / action notes<textarea x-model="remarks" maxlength="5000" rows="3" :required="detail.canVerify || detail.correctiveStatus !== 'open'" :disabled="saving" placeholder="Record evidence reviewed, checks performed, effectiveness and the factual outcome."></textarea></label>
                         <label x-show="detail.canVerify && verificationResult === 'fail'">Further action required<textarea x-model="additionalAction" maxlength="5000" rows="3" :required="detail.canVerify && verificationResult === 'fail'" :disabled="saving"></textarea></label>
                         <div class="car-verification-actions"><button type="submit" class="car-primary" :disabled="saving" x-text="saving ? 'Saving…' : (detail.canVerify ? (verificationResult === 'pass' ? 'Recommend closure' : 'Return for further action') : actionLabel(detail.allowedTransitions[0]))"></button></div>
                     </form>
-                    <p x-show="!detail.canVerify && !detail.allowedTransitions.length" x-text="detail.transitionExplanation || 'No transition is available with your current responsibility and assignment.'"></p>
+                    <p x-show="!detail.canVerify && !detail.allowedTransitions.length && !detail.officialClosure" x-text="detail.transitionExplanation || detail.nextAction"></p>
                 </section>
+                <template x-if="detail.officialClosure">
+                    <section class="car-detail-section">
+                        <h3>Official Closure</h3>
+                        <dl>
+                            <dt>Actual closed-out date</dt><dd x-text="date(detail.officialClosure.closedDate)"></dd>
+                            <dt>Signed closure approval reference</dt><dd x-text="detail.officialClosure.approvalReference"></dd>
+                            <dt>Recorded by</dt><dd x-text="detail.officialClosure.recordedByName"></dd>
+                            <dt>Closure remarks</dt><dd x-text="detail.officialClosure.remarks"></dd>
+                        </dl>
+                    </section>
+                </template>
             </div></template>
         </div>
     </dialog>

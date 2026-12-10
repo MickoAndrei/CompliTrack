@@ -159,6 +159,43 @@ body[data-portal-role] .app-container > .main-wrapper { margin-left: var(--porta
   .sidebar-backdrop.is-open { opacity: 1; visibility: visible; transition-delay: 0s; }
   body.sidebar-drawer-lock { overflow: hidden; }
 }
+.header-notification-panel.notification-action-center { height:auto!important; max-height:min(680px,calc(100dvh - 96px)); grid-template-rows:auto auto auto auto minmax(0,1fr) auto auto; }
+.notification-action-center>.notification-clear-confirm { grid-row:2; }
+.notification-action-center>.notification-action-summary { grid-row:3; }
+.notification-action-center>.notification-action-filters { grid-row:4; }
+.notification-action-center>.header-notification-loading,.notification-action-center>.header-notification-content { grid-row:5; }
+.notification-action-center>footer:first-of-type { grid-row:6; }
+.notification-action-center>footer:last-of-type { grid-row:7; }
+.notification-action-center>header { min-height:58px; }
+.notification-action-unread { color:#91bcea; font-size:11px; white-space:nowrap; }
+.notification-action-summary { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:10px 14px; border-bottom:1px solid #edf1f6; }
+.notification-action-summary>span { min-width:0; padding:8px 10px; border:1px solid #e4eaf2; border-radius:9px; color:#697990; font-size:10px; line-height:1.35; }
+.notification-action-summary strong { display:block; margin-bottom:2px; color:#12366b; font-size:16px; }
+.notification-action-filters { display:flex; gap:6px; overflow-x:auto; padding:8px 12px; border-bottom:1px solid #edf1f6; }
+.notification-action-filters button { flex:0 0 auto; border:0; border-radius:999px; padding:7px 10px; background:transparent; color:#718096; font-family:inherit; font-size:11px; font-weight:600; line-height:1.2; cursor:pointer; }
+.notification-action-filters button.is-active { background:#e9eff8; color:#12366b; }
+.notification-action-center .header-notification-content { overflow-y:auto; overscroll-behavior:contain; }
+.notification-action-center .header-notification-item { height:auto; min-height:70px; display:grid; grid-template-columns:32px minmax(0,1fr) 18px; gap:10px; padding:10px 14px; }
+.notification-action-center .header-notification-item.is-action-required { box-shadow:inset 3px 0 #ffc72c; }
+.notification-action-center .header-notification-item-copy>span { white-space:normal; }
+.notification-action-center .header-notification-item-copy>span:not(.notification-action-meta) { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
+.notification-action-center .notification-action-meta { display:flex; align-items:center; gap:8px; color:#718096; font-size:10px; }
+.notification-action-center .notification-action-meta>span { color:#926b00; font-weight:700; }
+.notification-action-center .notification-action-arrow { width:16px; height:16px; color:#91a0b4; }
+.notification-action-footer { min-height:42px; justify-content:center!important; }
+.notification-action-footer a { width:auto!important; }
+.notification-clear-confirm { padding:10px 14px; background:#fff9e6; border-bottom:1px solid #f0dda4; color:#493c1a; }
+.notification-clear-confirm p { margin:0 0 8px; font-size:11px; line-height:1.5; }
+.notification-clear-confirm>div { display:flex; justify-content:flex-end; gap:8px; }
+.notification-clear-confirm button { min-height:32px; padding:6px 10px; border:1px solid #d6c27d; border-radius:999px; background:#fff; color:#334155; font-family:inherit; font-size:11px; font-weight:600; line-height:1.2; cursor:pointer; }
+.notification-clear-confirm button.is-danger { background:#7f1d1d; border-color:#7f1d1d; color:#fff; }
+.notification-action-center :is(button,a):focus-visible { outline:3px solid #ffc72c; outline-offset:2px; z-index:1; }
+@media (max-width: 520px) {
+  .header-notification-panel.notification-action-center { top:72px; right:8px; width:calc(100vw - 16px); max-height:calc(100dvh - 80px); }
+  .notification-action-center>header { gap:6px; padding-inline:10px; }
+  .notification-action-center h2 { font-size:12px; }
+  .notification-action-unread { display:none; }
+}
 @media (prefers-reduced-motion: reduce) {
   body[data-portal-role] .sidebar.app-sidebar, body[data-portal-role] .app-container > .main-wrapper,
   .app-sidebar *, .sidebar-backdrop { transition: none !important; }

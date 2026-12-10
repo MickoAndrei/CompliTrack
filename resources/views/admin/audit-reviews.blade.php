@@ -1,7 +1,7 @@
 @extends('layouts.app')
 @section('title', 'Audit Reviews')
 @section('heading', 'Audit Reviews')
-@section('subtitle', 'Review submitted audit results and manage revision decisions.')
+@section('subtitle', 'Review audit results and track submitted corrective action plans.')
 @section('content')
 <div class="review-queue">
     @include('auditor.audit-feedback')
@@ -17,6 +17,34 @@
         <a class="stat-card" href="{{ request()->fullUrlWithQuery(['status' => $state, 'page' => 1]) }}"><div class="admin-stat-info"><span class="admin-stat-label">{{ $label }}</span><strong class="admin-stat-number">{{ $counts[$state] }}</strong><small>{{ $description }}</small></div><span class="stat-icon {{ $color }}"><i data-lucide="{{ $icon }}" aria-hidden="true"></i></span></a>
         @endforeach
     </div>
+    @isset($carReviews)
+        <section class="review-panel" aria-labelledby="submitted-car-plans">
+            <header class="review-car-heading">
+                <h2 id="submitted-car-plans">Submitted CAR Plans</h2>
+                <a class="atl-secondary" href="/admin/compliance-records?monitor=1">Open Corrective Monitoring</a>
+            </header>
+            @if($carReviews->isEmpty())
+                <p class="atl-muted review-sort">No active CAR plans have been submitted in your scope.</p>
+            @else
+                <div class="review-table-wrap">
+                    <table class="review-table">
+                        <caption class="sr-only">Five most recently updated active CARs with submitted plans</caption>
+                        <thead><tr><th scope="col">CAR</th><th scope="col">Department</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+                        <tbody>
+                            @foreach($carReviews as $car)
+                                <tr>
+                                    <td data-label="CAR"><strong>{{ $car['code'] }}</strong></td>
+                                    <td data-label="Department">{{ $car['department'] }}</td>
+                                    <td data-label="Status">{{ $car['status'] }}</td>
+                                    <td><a class="atl-secondary" href="/admin/compliance-records?monitor=1&amp;car={{ $car['id'] }}#car-history" aria-label="View {{ $car['code'] }}">View CAR</a></td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+        </section>
+    @endisset
     <div class="review-panel">
         <form method="GET" action="/audits" class="review-filters ct-filter-toolbar" aria-label="Filter review queue" data-review-filters>
             <input type="hidden" name="view" value="reviews">

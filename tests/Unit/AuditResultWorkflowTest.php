@@ -36,8 +36,8 @@ class AuditResultWorkflowTest extends TestCase
         $this->assertTrue(CarStatus::known('closure_recommended'));
         $this->assertTrue(CarStatus::known('atl_endorsed'));
         $this->assertSame('Closure Recommended', CarTimeline::label('closure_recommended'));
-        $this->assertSame('ATL Endorsed — Pending QA', CarTimeline::label('atl_endorsed'));
-        $this->assertStringContainsString('external QA/QML', CarStatus::nextAction('atl_endorsed'));
+        $this->assertSame('ATL Endorsed — Pending Closure', CarTimeline::label('atl_endorsed'));
+        $this->assertStringContainsString('signed closure approval', CarStatus::nextAction('atl_endorsed'));
         $this->assertSame('Officially Closed', CarTimeline::label('officially_closed'));
     }
 }

@@ -8,6 +8,7 @@ use App\Models\NotificationBroadcast;
 use App\Services\AtlWorkspace;
 use App\Services\AuditLogService;
 use App\Services\RoleScopeService;
+use App\Services\NotificationDestinationResolver;
 use App\Services\StructuredBroadcast;
 use App\Support\MongoId;
 use Illuminate\Http\Request;
@@ -41,6 +42,10 @@ class NotificationController extends Controller
         if ($request->query('status') === 'read') {
             $query->where('isRead', true);
         }
+        if ($request->boolean('actionRequired')) {
+            $conditions = app(NotificationDestinationResolver::class)->actionableNotificationConditions($request->user());
+            $query->whereRaw($conditions ? ['$or' => $conditions] : ['_id' => ['$exists' => false]]);
+        }
         if ($request->filled('type')) {
             $query->where('type', $request->query('type'));
         }
@@ -58,7 +63,17 @@ class NotificationController extends Controller
             ? $this->scopes->notifications($request->user())->where('isRead', false)->count() : null;
         $page = $query->orderBy('createdAt', 'desc')->orderBy('_id', 'desc')
             ->paginate(min(max((int) $request->query('perPage', 20), 1), 100));
-        $data = collect($page->items())->map(fn (Notification $notification) => $this->serialize($notification));
+        $actionableIds = [];
+        if ($page->items() !== []) {
+            $conditions = app(NotificationDestinationResolver::class)->actionableNotificationConditions($request->user());
+            if ($conditions) {
+                $actionableIds = $this->scopes->notifications($request->user())
+                    ->whereIn('_id', collect($page->items())->map(fn ($row) => $row->getKey())->all())
+                    ->whereRaw(['$or' => $conditions])->get(['_id'])
+                    ->map(fn ($row) => (string) $row->getKey())->all();
+            }
+        }
+        $data = collect($page->items())->map(fn (Notification $notification) => $this->serialize($notification, $actionableIds));
 
         return response()->json([
             'data' => $data,
@@ -68,6 +83,8 @@ class NotificationController extends Controller
                 'total' => $page->total(),
                 'lastPage' => $page->lastPage(),
                 'unreadCount' => $unreadCount,
+                'actionRequiredCount' => $request->boolean('includeSummary')
+                    ? app(NotificationDestinationResolver::class)->actionableCount($request->user()) : null,
             ],
         ]);
     }
@@ -82,14 +99,23 @@ class NotificationController extends Controller
     public function open(Request $request, string $id)
     {
         $notification = $this->scopes->notifications($request->user())->where('_id', MongoId::parse($id))->firstOrFail();
-        $destination = $this->destination($notification);
-        abort_unless($destination, 404, 'The related record is unavailable.');
-        $path = parse_url($destination, PHP_URL_PATH);
-        if (preg_match('~^/audits/([a-f0-9]{24})$~i', $path, $match)) {
-            app(AtlWorkspace::class)->audits($request->user())->where('_id', MongoId::parse($match[1]))->firstOrFail();
-        } elseif (preg_match('~^/(?:auditor/checks|auditee/finding-details)/([a-f0-9]{24})$~i', $path, $match)) {
-            $check = $this->scopes->checks($request->user())->where('_id', MongoId::parse($match[1]))->firstOrFail();
-            abort_unless($this->scopes->canAccessDepartment($request->user(), MongoId::parse((string) $check->departmentId)), 404);
+        if (! $notification->isRead) {
+            $notification->isRead = true;
+            $notification->save();
+            $this->auditLogs->record($request, 'Read notification', 'notification', $notification->getKey());
+        }
+
+        $destination = app(NotificationDestinationResolver::class)->resolve($request->user(), $notification);
+        if (! $destination) {
+            $actionTypes = ['evidence_requested', 'evidence_submitted', 'evidence_reviewed', 'evidence_needs_information', 'audit_submitted', 'audit_plan_submitted',
+                'corrective_action_created', 'corrective_evidence_submitted', 'car_verification_failed', 'car_closure_recommended', 'car_atl_endorsed', 'car_returned'];
+            $recordLinked = preg_match('/^(?:audit|request|response|car):/i', (string) $notification->dedupeKey) === 1;
+            if ($notification->announcement || (!$notification->destination && !$recordLinked && !in_array((string) $notification->type, $actionTypes, true))) {
+                $role = (int) $request->user()->roleId;
+                $inbox = match ($role) { 0 => '/super-admin/notifications', 1 => '/admin/notifications', 2 => '/auditor/notifications', default => '/auditee/notifications' };
+                return redirect($inbox.'?notificationId='.urlencode((string) $notification->getKey()));
+            }
+            return response()->view('notifications.unavailable', status: 404);
         }
 
         // The existing destination controller performs its normal scope checks too.
@@ -219,7 +245,7 @@ class NotificationController extends Controller
         ], 201);
     }
 
-    private function serialize(Notification $notification): array
+    private function serialize(Notification $notification, ?array $actionableIds = null): array
     {
         $type = $notification->type ?? 'general';
 
@@ -240,41 +266,24 @@ class NotificationController extends Controller
             'isRead' => (bool) $notification->isRead,
             'createdAt' => $notification->createdAt,
             'relatedCheckId' => $notification->relatedCheckId ? (string) $notification->relatedCheckId : null,
-            'destination' => $this->destination($notification) ? '/api/v1/notifications/'.$notification->getKey().'/open' : null,
+            'destination' => '/api/v1/notifications/'.$notification->getKey().'/open',
+            'actionRequired' => $actionableIds !== null
+                ? in_array((string) $notification->getKey(), $actionableIds, true)
+                : app(NotificationDestinationResolver::class)->isActionRequired(auth()->user(), $notification),
+            'actionLabel' => $this->actionLabel($type),
         ];
     }
 
-    private function destination(Notification $notification): ?string
+    private function actionLabel(string $type): string
     {
-        $role = (int) auth()->user()->roleId;
-        $destination = $notification->destination;
-        if (! $destination && $notification->relatedCheckId) {
-            $destination = match ($role) {
-                3 => '/auditee/finding-details/'.$notification->relatedCheckId,
-                2 => '/auditor/checks/'.$notification->relatedCheckId,
-                1 => '/admin/compliance-records',
-                default => null,
-            };
-        }
-        if (! $destination && in_array($role, [1, 2], true)
-            && preg_match('/^audit:([a-f0-9]{24}):/i', $notification->dedupeKey ?? '', $match)) {
-            $destination = '/audits/'.$match[1];
-        }
-        if (! is_string($destination) || preg_match('/[\\\\\x00-\x20]/', $destination)) {
-            return null;
-        }
-        // Stored notifications may predate the QMS route rename.
-        $destination = preg_replace('~^/(super-admin|admin|auditor|auditee)/archives(?=[?#]|$)~', '/$1/documents', $destination);
-        $path = parse_url($destination, PHP_URL_PATH);
-        $prefix = ['super-admin', 'admin', 'auditor', 'auditee'][$role] ?? null;
-        if (! $prefix || ! str_starts_with($destination, '/') || str_starts_with($destination, '//')) {
-            return null;
-        }
-        // Only existing application portals are valid targets; never redirect to
-        // arbitrary URLs, downloads, settings mutations, or another role's portal.
-        $allowed = preg_match('~^/'.preg_quote($prefix, '~').'/(?:dashboard|notifications|compliance-records|my-findings|evidence-requests|documents|checks(?:/[a-f0-9]{24})?|finding-details/[a-f0-9]{24})$~i', $path)
-            || (in_array($role, [1, 2], true) && preg_match('~^/audits(?:/[a-f0-9]{24})?$~i', $path));
-
-        return $allowed ? $destination : null;
+        return match (true) {
+            $type === 'evidence_requested' => 'Submit Evidence',
+            $type === 'audit_plan_submitted' => 'Review Audit Plan',
+            in_array($type, ['evidence_submitted', 'audit_submitted']) => 'Review Evidence',
+            str_contains($type, 'audit') => 'Open Audit',
+            str_contains($type, 'corrective'), str_contains($type, 'car_') => 'View Corrective Action',
+            $type === 'admin_broadcast' => 'View Announcement',
+            default => 'View details',
+        };
     }
 }

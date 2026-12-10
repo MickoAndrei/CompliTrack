@@ -134,7 +134,8 @@ document.addEventListener('alpine:init', () => {
         date: portalDate, statusFilter: '', search: '', unitFilter: '', sortBy: 'newest', page: 1, perPage: 10, detailId: null,
         step: 1, dirty: false, exitAction: 'discard', selectAllUnits: true, scheduleDraft: {}, scheduleEditIndex: -1, dayPage: 0, selectionChanges: [], scheduleNotice: '',
         detailTab: 'overview', detailTabs: ['overview', 'schedule', 'assignments', 'history'], historicalView: false,
-        assignmentsLoading: false, assignmentsError: '', assignmentRequest: 0, assignmentAbort: null,
+        assignmentsLoading: false, assignmentsError: '', assignmentsAccessDenied: false, assignmentsRetryable: false, assignmentRequest: 0, assignmentAbort: null,
+        assignmentLoadedTarget: '',
         assignmentData: { data: [], summary: {}, filters: { units: [], auditors: [] }, meta: {} },
         assignmentFilters: { search: '', status: '', departmentId: '', auditorId: '' }, selectedAssignment: null,
         linkedAssignmentId: '', openedLink: false,
@@ -313,7 +314,7 @@ document.addEventListener('alpine:init', () => {
         get teamIds() { return (this.draft.teamMembers || []).map(member => member.auditorId); },
         openDetails(row) {
             this.cancelAssignmentLoad(); this.historicalView = false; this.detailTab = 'overview'; this.resetAssignmentRegister();
-            this.detailId = row.id; this.error = ''; this.notice = '';
+            this.detailId = typeof row?.id === 'string' ? row.id : null; this.error = ''; this.notice = '';
             this.evidence[row.id] ||= { evidenceDocumentId: '', authorizationReference: '', issuer: '', authorizationDate: '' };
             this.$refs.details.showModal();
             this.loadAssignments();
@@ -322,7 +323,8 @@ document.addEventListener('alpine:init', () => {
         resetAssignmentRegister() {
             this.assignmentFilters = { search: '', status: '', departmentId: '', auditorId: '' };
             this.assignmentData = { data: [], summary: {}, filters: { units: [], auditors: [] }, meta: {} };
-            this.assignmentsError = ''; this.selectedAssignment = null;
+            this.assignmentsError = ''; this.assignmentsAccessDenied = false; this.assignmentsRetryable = false;
+            this.assignmentLoadedTarget = ''; this.selectedAssignment = null;
         },
         openHistorical() {
             this.cancelAssignmentLoad(); this.historicalView = true; this.detailId = null; this.resetAssignmentRegister();
@@ -339,17 +341,45 @@ document.addEventListener('alpine:init', () => {
         clearAssignmentFilters() {
             this.assignmentFilters = { search: '', status: '', departmentId: '', auditorId: '' }; this.loadAssignments(1);
         },
+        openAssignmentsTab() {
+            this.detailTab = 'assignments';
+            const target = this.historicalView ? 'historical' : this.detailId;
+            if (!this.assignmentsLoading && !this.assignmentsError && this.assignmentLoadedTarget !== target) return this.loadAssignments(1);
+        },
+        retryAssignments() { if (!this.assignmentsLoading && this.assignmentsRetryable) return this.loadAssignments(); },
         async loadAssignments(page = 1) {
             this.assignmentAbort?.abort(); const request = ++this.assignmentRequest;
-            this.assignmentAbort = new AbortController(); this.assignmentsLoading = true; this.assignmentsError = ''; this.selectedAssignment = null;
-            const url = this.historicalView ? '/api/v1/audit-plans/historical-assignments' : `/api/v1/audit-plans/${this.detailId}/assignments`;
+            const abort = new AbortController(); this.assignmentAbort = abort;
+            const historical = this.historicalView, planId = historical ? null : this.detailId;
+            const target = historical ? 'historical' : planId;
+            this.assignmentsLoading = true; this.assignmentsError = ''; this.assignmentsAccessDenied = false;
+            this.assignmentsRetryable = false; this.selectedAssignment = null;
+            if (!historical && (typeof planId !== 'string' || !/^[a-f0-9]{24}$/i.test(planId))) {
+                this.assignmentData = { data: [], summary: {}, filters: { units: [], auditors: [] }, meta: {} };
+                this.assignmentLoadedTarget = ''; this.assignmentsError = 'The selected audit plan is unavailable. Reopen it and try again.';
+                this.assignmentsLoading = false; this.assignmentAbort = null; return;
+            }
+            const url = historical ? '/api/v1/audit-plans/historical-assignments' : `/api/v1/audit-plans/${planId}/assignments`;
             try {
-                const { data } = await window.axios.get(url, { params: { ...this.assignmentFilters, page, perPage: 10 }, signal: this.assignmentAbort.signal });
-                if (request === this.assignmentRequest) this.assignmentData = data;
+                const { data } = await window.axios.get(url, { params: { ...this.assignmentFilters, page, perPage: 10 }, signal: abort.signal });
+                if (request === this.assignmentRequest) {
+                    this.assignmentData = {
+                        ...data, data: Array.isArray(data?.data) ? data.data : [], summary: data?.summary || {},
+                        filters: { units: [], auditors: [], ...(data?.filters || {}) }, meta: data?.meta || {},
+                        planContext: data?.planContext || null,
+                    };
+                    this.assignmentLoadedTarget = target;
+                }
             } catch (error) {
-                if (request === this.assignmentRequest && error.code !== 'ERR_CANCELED') {
+                if (request === this.assignmentRequest && error.code !== 'ERR_CANCELED' && error.name !== 'CanceledError') {
                     this.assignmentData = { data: [], summary: {}, filters: { units: [], auditors: [] }, meta: {} };
-                    this.assignmentsError = errorMessage(error, 'Unable to load assignments. Please retry.');
+                    this.assignmentLoadedTarget = '';
+                    const status = error.response?.status;
+                    this.assignmentsAccessDenied = [401, 403].includes(status);
+                    this.assignmentsRetryable = !this.assignmentsAccessDenied && status !== 404;
+                    this.assignmentsError = this.assignmentsAccessDenied ? 'Your account is not authorized to view these assignments.'
+                        : status === 404 ? 'This audit plan is no longer available.'
+                            : 'Unable to load assignments. Please try again.';
                 }
             } finally { if (request === this.assignmentRequest) this.assignmentsLoading = false; }
         },

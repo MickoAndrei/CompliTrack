@@ -83,7 +83,7 @@
             <header class="plan-toolbar"><div><h2 id="plan-details-heading" x-text="planTitle(row)"></h2><small x-text="row.reference"></small></div><button type="button" class="plan-details-close" aria-label="Close audit plan details" :disabled="saving || uploading" @click="$refs.details.close()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m18 6-12 12M6 6l12 12" /></svg></button></header>
             <div class="plan-details-tabs" role="tablist" aria-label="Audit plan details" @keydown="changeDetailTab($event)">
                 @foreach(['overview'=>'Overview','schedule'=>'Audit Schedule','assignments'=>'Assignments','history'=>'History'] as $key=>$label)
-                    <button type="button" role="tab" id="plan-tab-{{ $key }}" aria-controls="plan-panel-{{ $key }}" :aria-selected="detailTab === '{{ $key }}'" :tabindex="detailTab === '{{ $key }}' ? 0 : -1" @click="detailTab = '{{ $key }}'">{{ $label }}</button>
+                    <button type="button" role="tab" id="plan-tab-{{ $key }}" aria-controls="plan-panel-{{ $key }}" :aria-selected="detailTab === '{{ $key }}'" :tabindex="detailTab === '{{ $key }}' ? 0 : -1" @click="{{ $key === 'assignments' ? 'openAssignmentsTab()' : "detailTab = '$key'" }}">{{ $label }}</button>
                 @endforeach
             </div>
             <div class="plan-details-body">

@@ -3,27 +3,30 @@
 namespace App\Services;
 
 use App\Models\{ComplianceCheck, Department, User};
-use App\Support\CarTimeline;
+use App\Support\{CarStatus, CarTimeline};
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
 
 /** Admin monitoring projection over the existing compliance_checks collection. */
 class CarRegister extends CorrectiveActionPresenter
 {
     public const HEADINGS = ['CAR No.', 'Date Submitted', 'Type', 'Source', 'Process', 'Name of Person Submitting CAR',
         'Issue', 'Assigned To', 'Target Closed-Out Date', 'Results — Pass', 'Results — Fail', 'Results — Action', 'Actual Closed-Out Date', 'Remarks'];
+    public const CLOSURE_STATUSES = ['closure_recommended', 'atl_endorsed', 'pending_official_closure'];
 
     public function scope(User $actor)
     {
         abort_unless($actor->isActive && (int) $actor->roleId === 1, 403);
-        $units = app(OrganizationScope::class)->units()->whereIn('_id', app(OrganizationScope::class)->administrativeIds($actor));
-        // Archive responsibility can narrow the college boundary; it never widens it.
         $scope = app(OrganizationScope::class);
+        $units = $scope->units(true)->whereIn('_id', $scope->values($scope->administrativeIds($actor, true)));
+        // Registered ATL assignments already resolve to the units covered by the IQA cluster.
         if ($actor->archiveResponsibility === 'department_head') {
             $units->whereIn('_id', $scope->values(($actor->archiveUnitIds ?? []) ?: [$actor->departmentId]));
         } elseif (in_array($actor->archiveResponsibility, ['college_dean', 'college_secretary'], true)) {
             $units->whereIn('collegeId', $scope->values($actor->archiveCollegeIds ?? []));
-        } elseif ($actor->archiveResponsibility === 'cluster_administrator') {
+        } elseif ($actor->archiveResponsibility === 'cluster_administrator'
+            && !preg_match('/^[a-f0-9]{24}$/i', $actor->archiveCluster ?? '')) {
             $colleges = app(IqaClusterRegistry::class)->archiveCollegeIds($actor);
             $units->whereIn('collegeId', $scope->values($colleges));
         }
@@ -32,22 +35,60 @@ class CarRegister extends CorrectiveActionPresenter
             ->where('result', 'non_compliant');
     }
 
+    public function recentSubmittedPlans(User $actor): Collection
+    {
+        $checks = $this->scope($actor)->whereIn('correctiveStatus', CarStatus::storedValues([
+            'in_progress', 'returned_for_revision', 'awaiting_verification', 'closure_recommended', 'atl_endorsed', 'pending_official_closure',
+        ]))->where(function ($query) {
+            $query->whereIn('planReview.decision', ['pending', 'approved', 'returned'])
+                ->orWhereIn('correctionHistory.action', ['submit_plan', 'submit']);
+        })->orderBy('updatedAt', 'desc')->orderBy('_id', 'desc')->limit(5)
+            ->get(['checkCode', 'departmentId', 'correctiveStatus', 'planReview.decision']);
+        if ($checks->isEmpty()) { return collect(); }
+        $units = Department::whereIn('_id', app(QmsArchiveAccess::class)->ids($checks->pluck('departmentId')->all()))
+            ->get(['departmentName'])->keyBy(fn ($unit) => (string) $unit->getKey());
+
+        return $checks->map(fn (ComplianceCheck $check) => [
+            'id' => (string) $check->getKey(),
+            'code' => $check->checkCode,
+            'department' => $units->get((string) $check->departmentId)?->departmentName ?? 'Department unavailable',
+            'status' => match ([$check->correctiveStatus, $check->planReview['decision'] ?? null]) {
+                ['in_progress', 'pending'] => 'Awaiting plan approval',
+                ['in_progress', 'approved'] => 'Plan approved · Awaiting evidence',
+                ['returned_for_revision', 'returned'] => 'Plan returned for revision',
+                default => CarTimeline::label($check->correctiveStatus),
+            },
+        ]);
+    }
+
     protected function card(ComplianceCheck $check, array $context): array
     {
         $row = parent::card($check, $context);
         $log = $check->carLog ?? [];
+        $attempts = collect($check->verificationHistory ?? []);
+        $pass = $attempts->where('result', 'pass')->last();
+        $fail = $attempts->where('result', 'fail')->last();
+        foreach (['resultsPass' => $pass['remarks'] ?? null, 'resultsFail' => $fail['remarks'] ?? null,
+            'resultsAction' => $fail['additionalAction'] ?? null] as $key => $recorded) {
+            if (!filled($log[$key] ?? null) && filled($recorded)) { $log[$key] = $recorded; }
+        }
         $value = static fn ($key) => filled($log[$key] ?? null) ? (string) $log[$key] : 'Not recorded';
-        $formal = filled($log['carNo'] ?? null);
+        $carNo = filled($log['carNo'] ?? null)
+            ? (string) $log['carNo']
+            : (filled($check->checkCode) && str_starts_with(strtoupper((string) $check->checkCode), 'CAR') ? (string) $check->checkCode : null);
+        $formal = filled($carNo);
+        $displayCarNo = $carNo ?? $value('carNo');
         $date = static fn ($v) => CarTimeline::date($v)?->timezone(config('system.timezone', 'Asia/Manila'))->format('M j, Y') ?? 'Not recorded';
         $row['formal'] = $formal;
-        $row['carNo'] = $value('carNo');
-        $row['overdue'] = $check->correctiveStatus !== 'closed' && $check->dueDate
+        $row['carNo'] = $displayCarNo;
+        $row['inClosureReview'] = in_array($row['displayStatus'], self::CLOSURE_STATUSES, true);
+        $row['overdue'] = !in_array($check->correctiveStatus, ['closed', 'officially_closed'], true) && $check->dueDate
             && $check->dueDate->copy()->timezone(config('system.timezone', 'Asia/Manila'))->endOfDay()->isPast();
         $row['verification'] = 'Not recorded';
         foreach (['resultsPass' => 'Pass', 'resultsFail' => 'Fail', 'resultsAction' => 'Action'] as $key => $label) {
             if (filled($log[$key] ?? null)) { $row['verification'] = $row['verification'] === 'Not recorded' ? $label : $row['verification'].' / '.$label; }
         }
-        $row['official'] = array_combine(self::HEADINGS, [$value('carNo'), $date($log['dateSubmitted'] ?? null), $value('type'), $value('source'),
+        $row['official'] = array_combine(self::HEADINGS, [$displayCarNo, $date($log['dateSubmitted'] ?? null), $value('type'), $value('source'),
             $value('process'), $value('submittedByName'), $value('issue'), $value('assignedTo'), $date($check->dueDate),
             $value('resultsPass'), $value('resultsFail'), $value('resultsAction'), $date($check->closedAt), $value('remarks')]);
         // Issue and assignment can be resolved from existing findings and accounts without inventing form metadata.
@@ -59,7 +100,7 @@ class CarRegister extends CorrectiveActionPresenter
     public function index(Request $request): array
     {
         $request->validate(['search' => 'nullable|string|max:255', 'departmentId' => 'nullable|regex:/^[a-f0-9]{24}$/i',
-            'status' => 'nullable|in:proposed,open,in_progress,awaiting_verification,closure_recommended,atl_endorsed,pending_official_closure,officially_closed,closed,returned_for_revision',
+            'status' => 'nullable|in:proposed,open,in_progress,awaiting_verification,closure_review,closure_recommended,atl_endorsed,pending_official_closure,officially_closed,closed,returned_for_revision',
             'kind' => 'nullable|in:formal,legacy', 'overdue' => 'nullable|boolean',
             'sort' => 'nullable|in:target,reference,newest', 'page' => 'nullable|integer|min:1', 'perPage' => 'nullable|integer|in:5,10,20,50,100']);
         $checks = $this->scope($request->user())->orderBy('_id')->get();
@@ -75,8 +116,12 @@ class CarRegister extends CorrectiveActionPresenter
             'Awaiting Verification' => $formal->where('displayStatus', 'awaiting_verification')->count(), 'Overdue' => $formal->where('overdue', true)->count(),
             'Closed' => $formal->whereIn('correctiveStatus', ['officially_closed', 'closed'])->count()];
         $legacyCount = $rows->where('formal', false)->count();
-        $rows = $rows->filter(fn ($r) => (!$request->filled('status') || $r['displayStatus'] === $request->query('status'))
-            && (!$request->boolean('overdue') || $r['overdue']));
+        $status = $request->query('status');
+        $rows = $rows->filter(fn ($r) => (match ($status) {
+            null, '' => true,
+            'closure_review' => $r['inClosureReview'],
+            default => $r['displayStatus'] === $status,
+        }) && (!$request->boolean('overdue') || $r['overdue']));
         $rows = match ($request->query('sort', 'target')) {
             'reference' => $rows->sortBy(fn ($r) => $r['formal'] ? $r['carNo'] : $r['checkCode']),
             'newest' => $rows->sortByDesc('createdAt'), default => $rows->sortBy(fn ($r) => $r['dueDate'] ?? '9999'),
@@ -85,7 +130,7 @@ class CarRegister extends CorrectiveActionPresenter
         $perPage = (int) $request->query('perPage', 10);
         $page = min((int) $request->query('page', 1), max(1, (int) ceil($rows->count() / $perPage)));
         return ['cars' => new LengthAwarePaginator($rows->forPage($page, $perPage)->values(), $rows->count(), $perPage, $page,
-            ['path' => $request->url(), 'query' => $request->except(['car', 'history', 'export', 'page'])]),
+            ['path' => $request->url(), 'query' => $request->except(['car', 'carTab', 'history', 'export', 'page'])]),
             'summary' => $summary, 'departments' => $departments, 'legacyCount' => $legacyCount,
             'exportRows' => $rows->where('formal', true)->values()];
     }

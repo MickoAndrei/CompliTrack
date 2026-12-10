@@ -80,30 +80,50 @@
                 @empty<p class="atl-muted">No submission or review history recorded.</p>@endforelse
             </section>
             @if($audit->status === 'accepted' && $currentSubmission)
-            <section id="review-deliberation" class="atl-review-section" role="tabpanel" aria-labelledby="review-tab-deliberation" tabindex="0" hidden>
+            <section id="review-deliberation" class="atl-review-section atl-review-deliberation" role="tabpanel" aria-labelledby="review-tab-deliberation" tabindex="0" hidden>
                 <div class="atl-review-section-heading"><div><h3>Closed-Door Deliberation</h3><p class="atl-muted">Team-confidential working record. Saving this draft does not issue an official report or CAR.</p></div><a class="atl-secondary" target="_blank" rel="noopener" href="/audits/{{ $audit->getKey() }}/draft-report">Preview draft report</a></div>
-                <form method="POST" action="/audits/{{ $audit->getKey() }}/deliberation" data-workflow-form>@csrf
+                <form class="atl-deliberation-form" method="POST" action="/audits/{{ $audit->getKey() }}/deliberation" data-workflow-form>@csrf
                     <input type="hidden" name="version" value="{{ $audit->version }}"><input type="hidden" name="submissionId" value="{{ $currentSubmission['id'] }}">
-                    <label>Deliberation summary <small>Required. Record consensus, unresolved questions and the rationale.</small><textarea name="summary" required minlength="10" maxlength="10000" rows="5">{{ $audit->deliberation['summary'] ?? '' }}</textarea></label>
+                    <div class="atl-deliberation-summary">
+                        <label for="atl-deliberation-summary">Deliberation summary</label>
+                        <small id="atl-deliberation-summary-help">Required. Record consensus, unresolved questions and the rationale.</small>
+                        <textarea id="atl-deliberation-summary" name="summary" aria-describedby="atl-deliberation-summary-help" required minlength="10" maxlength="10000" rows="5">{{ $audit->deliberation['summary'] ?? '' }}</textarea>
+                    </div>
                     <input type="hidden" name="status" value="draft">
                     @php($decisionMap = collect($audit->deliberation['decisions'] ?? [])->keyBy('itemId'))
                     @foreach(collect($reviewItems)->filter(fn ($item) => in_array($item['result'] ?? null, ['N','O'], true))->values() as $index => $item)
                     @php($decision = $decisionMap->get($item['id'] ?? ''))
-                    <fieldset class="atl-review-item"><legend>{{ $item['result'] }} · {{ $item['question'] ?? 'Finding' }}</legend>
+                    <fieldset class="atl-review-item atl-deliberation-finding">
+                        <legend>{{ $item['result'] }} · {{ $item['question'] ?? 'Finding' }}</legend>
                         <input type="hidden" name="decisions[{{ $index }}][itemId]" value="{{ $item['id'] }}">
-                        <label>Team decision<select name="decisions[{{ $index }}][decision]" required><option value="confirmed" @selected(($decision['decision'] ?? '') === 'confirmed')>Confirmed for draft report</option><option value="clarification_required" @selected(($decision['decision'] ?? '') === 'clarification_required')>Clarification required</option><option value="excluded" @selected(($decision['decision'] ?? '') === 'excluded')>Excluded with rationale</option></select></label>
-                        <label>Consensus wording<textarea name="decisions[{{ $index }}][consensusWording]" maxlength="5000" rows="3">{{ $decision['consensusWording'] ?? $item['finding'] ?? '' }}</textarea></label>
-                        <label>Rationale<textarea name="decisions[{{ $index }}][rationale]" maxlength="5000" rows="2">{{ $decision['rationale'] ?? '' }}</textarea></label>
+                        <label class="atl-deliberation-decision">
+                            Team decision
+                            <select name="decisions[{{ $index }}][decision]" required>
+                                <option value="confirmed" @selected(($decision['decision'] ?? '') === 'confirmed')>Confirmed for draft report</option>
+                                <option value="clarification_required" @selected(($decision['decision'] ?? '') === 'clarification_required')>Clarification required</option>
+                                <option value="excluded" @selected(($decision['decision'] ?? '') === 'excluded')>Excluded with rationale</option>
+                            </select>
+                        </label>
+                        <div class="atl-deliberation-notes">
+                            <label>
+                                Consensus wording
+                                <textarea name="decisions[{{ $index }}][consensusWording]" maxlength="5000" rows="3">{{ $decision['consensusWording'] ?? $item['finding'] ?? '' }}</textarea>
+                            </label>
+                            <label>
+                                Rationale
+                                <textarea name="decisions[{{ $index }}][rationale]" maxlength="5000" rows="3">{{ $decision['rationale'] ?? '' }}</textarea>
+                            </label>
+                        </div>
                     </fieldset>
                     @endforeach
                     <div class="atl-actions"><button type="submit" class="atl-primary">Save confidential deliberation draft</button></div>
                 </form>
-                <h3>Draft CAR Part 1</h3><p class="atl-muted">Only confirmed N findings are eligible. A prepared draft remains hidden from auditees until external issuance is recorded.</p>
+                <h3>Corrective Actions</h3><p class="atl-muted">Accepted N findings receive one Open CAR. For a legacy accepted result with no linked CAR, review the finding and choose its responsible auditee to create or link the existing action.</p>
                 @foreach(collect($reviewItems)->where('result', 'N') as $item)
                 @php($prepared = $preparedCars->get($item['id'] ?? ''))
                 <article class="atl-review-item"><h4>{{ $item['question'] ?? 'Nonconformity' }}</h4><p>{{ $item['finding'] ?? 'Finding wording not recorded' }}</p>
                     @if($prepared)<p class="review-revision">{{ $prepared->checkCode }} · {{ \App\Support\CarTimeline::label($prepared->correctiveStatus) }}</p>
-                    @else<form method="POST" action="/audits/{{ $audit->getKey() }}/cars" data-workflow-form>@csrf<input type="hidden" name="version" value="{{ $audit->version }}"><input type="hidden" name="submissionId" value="{{ $currentSubmission['id'] }}"><input type="hidden" name="itemId" value="{{ $item['id'] }}"><label>Responsible auditee / Process Owner<select name="auditeeId" required><option value="">Select an active account in this unit</option>@foreach($auditees as $person)<option value="{{ $person->getKey() }}">{{ $person->fullName }}</option>@endforeach</select></label><button class="atl-secondary" type="submit">Prepare draft CAR Part 1</button></form>@endif
+                    @else<form method="POST" action="/audits/{{ $audit->getKey() }}/cars" data-workflow-form data-confirm="Create or link an Open CAR for this accepted finding?">@csrf<input type="hidden" name="version" value="{{ $audit->version }}"><input type="hidden" name="submissionId" value="{{ $currentSubmission['id'] }}"><input type="hidden" name="itemId" value="{{ $item['id'] }}"><label>Responsible auditee / Process Owner<select name="auditeeId" required><option value="">Select an active account in this unit</option>@foreach($auditees as $person)<option value="{{ $person->getKey() }}">{{ $person->fullName }}</option>@endforeach</select></label><button class="atl-secondary" type="submit">Create or link Open CAR</button></form>@endif
                 </article>
                 @endforeach
             </section>
@@ -128,6 +148,9 @@
             <section class="atl-review-decision" aria-labelledby="atl-review-decision-title">
                 <h3 id="atl-review-decision-title">ATL Review Decision</h3>
                 @if($audit->status === 'submitted')
+                @if($linkedCars === 0 && $progress['N'] > 0)
+                    <p class="atl-muted">Accepting these results opens a CAR for each recorded nonconformity. The CAR appears in Corrective Monitoring once it is created.</p>
+                @endif
                 <form action="/audits/{{ $audit->getKey() }}" method="POST" data-atl-review-form>@csrf
                     <input type="hidden" name="version" value="{{ $audit->version }}">
                     <label for="atl-review-notes">Review notes <small>Required when returning an audit for revision.</small><textarea id="atl-review-notes" name="reviewNotes" maxlength="5000" rows="4" placeholder="Enter review notes..."></textarea></label>

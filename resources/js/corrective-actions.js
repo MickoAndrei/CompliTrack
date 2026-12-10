@@ -55,7 +55,7 @@ document.addEventListener('alpine:init', () => {
             } catch (error) { this.detailError = this.message(error); }
             finally { this.saving = false; }
         },
-        actionLabel(status) { return ({ in_progress: 'Start corrective action', closed: 'Record legacy closure', open: 'Reopen CAR with notes' })[status] || 'Record action'; },
+        actionLabel(status) { return ({ in_progress: 'Start corrective action', open: 'Reopen CAR with notes' })[status] || 'Record action'; },
         label(value) { return value ? String(value).replaceAll('-', ' ').replaceAll('_', ' ') : 'Not recorded'; },
         date(value) { return portalDate(value, {precise:true}); },
     }));

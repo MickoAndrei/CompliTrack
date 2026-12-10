@@ -21,6 +21,7 @@ class UserModel {
   final String? clusterName;
   final List<String> organizationalUnits;
   final List<String> organizationalColleges;
+  final List<Map<String, String>> administrativeScopes;
   final bool isAuditTeamLeader;
   final bool canDeactivate;
 
@@ -44,26 +45,31 @@ class UserModel {
     this.clusterName,
     this.organizationalUnits = const [],
     this.organizationalColleges = const [],
+    this.administrativeScopes = const [],
     this.isAuditTeamLeader = false,
     this.canDeactivate = true,
   });
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
-    final roleId = ModelJson.requiredInt(json, 'roleId');
+    final roleId = json['roleId'] is int
+        ? json['roleId'] as int
+        : int.tryParse(json['roleId']?.toString() ?? '') ?? 3;
     return UserModel(
-      id: ModelJson.requiredString(json, '_id', alias: 'id'),
-      userCode: ModelJson.requiredString(json, 'userCode'),
-      fullName: ModelJson.requiredString(json, 'fullName'),
-      email: ModelJson.requiredString(json, 'email'),
+      id: ModelJson.optionalString(json, '_id') ?? ModelJson.optionalString(json, 'id') ?? '',
+      userCode: ModelJson.optionalString(json, 'userCode') ?? '',
+      fullName: ModelJson.optionalString(json, 'fullName') ?? '',
+      email: ModelJson.optionalString(json, 'email') ?? '',
       roleId: roleId,
       roleSlug: ModelJson.optionalString(json, 'roleSlug') ?? RoleHelper.getRoleSlug(roleId),
       departmentId: ModelJson.optionalString(json, 'departmentId'),
       departmentName: ModelJson.optionalString(json, 'departmentName'),
       officeName: ModelJson.optionalString(json, 'officeName') ?? '',
-      isActive: ModelJson.requiredBool(json, 'isActive'),
+      isActive: ModelJson.optionalBool(json, 'isActive') ?? true,
       createdAt: json['createdAt'] == null
           ? null
-          : ModelJson.requiredDateTime(json, 'createdAt'),
+          : (json['createdAt'] is String
+              ? DateTime.tryParse(json['createdAt'] as String)
+              : null),
       assignedDepartmentIds: (json['assignedDepartmentIds'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
@@ -85,6 +91,11 @@ class UserModel {
           const [],
       organizationalColleges: (json['organizationalColleges'] as List<dynamic>?)
               ?.map((e) => e.toString())
+              .toList() ??
+          const [],
+      administrativeScopes: (json['administrativeScopes'] as List<dynamic>?)
+              ?.whereType<Map>()
+              .map((e) => e.map((k, v) => MapEntry(k.toString(), v?.toString() ?? '')))
               .toList() ??
           const [],
       isAuditTeamLeader: ModelJson.optionalBool(json, 'isAuditTeamLeader') ?? false,
@@ -113,6 +124,7 @@ class UserModel {
       if (clusterName != null) 'clusterName': clusterName,
       'organizationalUnits': organizationalUnits,
       'organizationalColleges': organizationalColleges,
+      'administrativeScopes': administrativeScopes,
       'isAuditTeamLeader': isAuditTeamLeader,
       'canDeactivate': canDeactivate,
     };

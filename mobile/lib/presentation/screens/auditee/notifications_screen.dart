@@ -102,9 +102,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       });
     }
     if (!mounted) return;
-    Navigator.of(context).pop();
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
     if (notification.relatedCheckId != null) {
       router.go('/auditee/status');
+    } else {
+      router.go('/auditee/notifications');
     }
   }
 

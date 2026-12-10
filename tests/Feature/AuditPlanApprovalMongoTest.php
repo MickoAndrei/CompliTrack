@@ -140,16 +140,17 @@ class AuditPlanApprovalMongoTest extends TestCase
         $this->assertSame(['*'], Role::where('roleId', 0)->firstOrFail()->permissions);
     }
 
-    public function test_car_permission_management_preserves_other_grants_and_records_selected_permission(): void
+    public function test_car_permission_management_preserves_verification_and_rejects_closure_grants(): void
     {
         $this->permission(2, true, 0, ['permission' => 'cars.verify'])->assertOk()->assertJsonPath('permission', 'cars.verify');
-        $this->permission(2, true, 1, ['permission' => 'cars.close'])->assertOk()->assertJsonPath('permission', 'cars.close');
+        $this->permission(2, true, 1, ['permission' => 'cars.close'])->assertUnprocessable()->assertJsonValidationErrors('permission');
+        $this->getJson('/api/v1/roles?permission=cars.close')->assertUnprocessable();
         $role = Role::where('roleId', 2)->firstOrFail();
-        $this->assertEqualsCanonicalizing(['cars.verify', 'cars.close'], $role->permissions);
-        $this->assertTrue(app(\App\Services\CarPermissions::class)->allows($this->auditor, 'cars.close'));
-        $this->permission(2, false, 2, ['permission' => 'cars.verify'])->assertOk();
-        $this->assertSame(['cars.close'], $role->fresh()->permissions);
-        $this->assertSame('cars.verify', $role->fresh()->permissionHistory[2]['permission']);
+        $this->assertSame(['cars.verify'], $role->permissions);
+        $this->assertTrue(app(\App\Services\CarPermissions::class)->allows($this->auditor, 'cars.verify'));
+        $this->permission(2, false, 1, ['permission' => 'cars.verify'])->assertOk();
+        $this->assertSame([], $role->fresh()->permissions);
+        $this->assertSame('cars.verify', $role->fresh()->permissionHistory[1]['permission']);
         $this->assertFalse(app(\App\Services\CarPermissions::class)->allows($this->auditor, 'cars.verify'));
         $this->assertFalse(app(AuditPlanPermissions::class)->allows($this->auditor));
         $this->actingAs($this->atl)->patchJson('/api/v1/roles/2/permissions', ['permission' => 'cars.verify'])->assertForbidden();

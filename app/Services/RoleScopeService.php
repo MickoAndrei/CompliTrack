@@ -65,7 +65,7 @@ class RoleScopeService
             1 => $query->whereIn('departmentId', app(OrganizationScope::class)->values(app(OrganizationScope::class)->administrativeIds($actor, true))),
             2 => $query->where('auditorId', new ObjectId((string) $actor->getKey()))
                 ->whereIn('departmentId', app(OrganizationScope::class)->values(app(QmsRepositoryPolicy::class)->auditorUnitIds($actor))),
-            3 => $query->where('auditeeId', new ObjectId((string) $actor->getKey()))
+            3 => $query->whereIn('auditeeId', [new ObjectId((string) $actor->getKey()), (string) $actor->getKey()])
                 ->whereNotIn('correctiveStatus', ['proposed', 'draft']),
             default => $query->whereRaw(['_id' => null]),
         };

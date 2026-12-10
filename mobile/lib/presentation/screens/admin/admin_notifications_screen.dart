@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_icons.dart';
 import '../../../data/models/notification_model.dart';
@@ -113,6 +114,21 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
     }
   }
 
+  Future<void> _openNotification(NotificationModel item) async {
+    if (!item.isRead) {
+      await _repository.markAsRead(item.id);
+      if (mounted) {
+        setState(() {
+          _notifications = _notifications.map((n) => n.id == item.id ? _asRead(n) : n).toList();
+        });
+      }
+    }
+    if (!mounted) return;
+    if (item.relatedCheckId != null) {
+      context.push('/admin/documents');
+    }
+  }
+
   NotificationModel _asRead(NotificationModel item) => NotificationModel(
         id: item.id,
         recipientUserId: item.recipientUserId,
@@ -122,6 +138,7 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
         message: item.message,
         relatedCheckId: item.relatedCheckId,
         relatedUserCode: item.relatedUserCode,
+        destination: item.destination,
         isRead: true,
         createdAt: item.createdAt,
       );
@@ -419,6 +436,21 @@ class _AdminNotificationsOverlayState extends State<AdminNotificationsOverlay> {
     }
   }
 
+  Future<void> _openNotification(NotificationModel item) async {
+    if (!item.isRead) {
+      await _markOneAsRead(item);
+    }
+    if (!mounted) return;
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
+    if (item.relatedCheckId != null) {
+      context.push('/admin/documents');
+    } else {
+      context.push('/admin/notifications');
+    }
+  }
+
   NotificationModel _asRead(NotificationModel item) => NotificationModel(
         id: item.id,
         recipientUserId: item.recipientUserId,
@@ -428,6 +460,7 @@ class _AdminNotificationsOverlayState extends State<AdminNotificationsOverlay> {
         message: item.message,
         relatedCheckId: item.relatedCheckId,
         relatedUserCode: item.relatedUserCode,
+        destination: item.destination,
         isRead: true,
         createdAt: item.createdAt,
       );
@@ -552,7 +585,7 @@ class _AdminNotificationsOverlayState extends State<AdminNotificationsOverlay> {
                         unread ? const Color(0xFFFFF8E5) : AppColors.ustpWhite,
                     borderRadius: BorderRadius.circular(8),
                     child: InkWell(
-                      onTap: unread ? () => _markOneAsRead(item) : null,
+                      onTap: () => _openNotification(item),
                       borderRadius: BorderRadius.circular(8),
                       child: Container(
                         padding: const EdgeInsets.symmetric(

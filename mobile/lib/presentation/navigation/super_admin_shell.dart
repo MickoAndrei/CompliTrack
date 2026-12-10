@@ -49,7 +49,7 @@ class SuperAdminShell extends StatelessWidget {
             ),
             BottomNavigationBarItem(
               icon: Icon(Icons.account_tree_outlined),
-              label: 'Dept',
+              label: 'Org',
             ),
             BottomNavigationBarItem(
               icon: Icon(Icons.find_in_page_outlined),

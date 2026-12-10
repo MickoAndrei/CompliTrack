@@ -211,10 +211,14 @@ class ArchiveController extends Controller
             $audit = $workflow->audit($actor, $data['auditId']);
             $index = $workflow->requestIndex($audit, $data['requestId'], $actor);
             $evidenceRequest = $audit->evidenceRequests[$index];
+            $reqStandard = $evidenceRequest['referenceStandard'] ?? 'ISO9001-9.2';
+            if (!in_array($reqStandard, ['ARTA-3days', 'ARTA-7days', 'ARTA-20days', 'ISO9001-9.2'], true)) {
+                $reqStandard = 'ISO9001-9.2';
+            }
             abort_unless(in_array($audit->status, ['draft', 'ready', 'returned'], true)
                 && in_array($evidenceRequest['status'], ['requested', 'needs_information'], true)
                 && ($evidenceRequest['allowUpload'] ?? false)
-                && $evidenceRequest['referenceStandard'] === $data['referenceStandard'], 403);
+                && $reqStandard === $data['referenceStandard'], 403);
         } else {
         $check = ComplianceCheck::find(MongoId::parse($data['checkId'], 'checkId'));
         if (! $check || $check->referenceStandard !== $data['referenceStandard']) {
@@ -262,7 +266,7 @@ class ArchiveController extends Controller
             $linked = $check->getConnection()->getMongoDB()
                 ->selectCollection($check->getTable())
                 ->updateOne(
-                    ['_id' => MongoId::parse((string) $check->getKey()), 'result' => 'non_compliant', 'correctiveStatus' => ['$in' => \App\Support\CarStatus::storedValues(['open', 'in_progress', 'returned_for_revision'])]],
+                    \App\Services\CorrectiveActionWorkflow::evidenceWriteFilter($check),
                     ['$addToSet' => ['linkedArchiveIds' => $archive->getKey()]],
                 );
             if ($linked->getMatchedCount() !== 1) {
@@ -305,6 +309,28 @@ class ArchiveController extends Controller
             'Content-Disposition' => 'attachment; filename="'.addslashes($archive->originalName).'"',
             'Cache-Control' => 'private, no-store',
             'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    public function preview(Request $request, string $id)
+    {
+        $archive = app(\App\Services\QmsAuditArchive::class)->applyContext(
+            app(\App\Services\QmsArchiveAccess::class)->documents($request->user(), true), $request->user(), $request,
+        )->where('_id', MongoId::parse($id))->firstOrFail();
+        abort_unless(in_array($archive->mimeType, ['application/pdf', 'image/jpeg', 'image/png'], true), 415,
+            'Preview is available only for PDF, JPEG, and PNG files.');
+
+        $plaintext = $this->decryptAndVerify($archive);
+        $filename = basename((string) $archive->originalName);
+        $fallback = preg_replace('/[^A-Za-z0-9._-]/', '_', $filename) ?: 'evidence';
+        $this->auditLogs->record($request, 'Previewed authorized archive file', 'archive_document', $archive->getKey());
+
+        return response($plaintext, 200, [
+            'Content-Type' => $archive->mimeType,
+            'Content-Disposition' => 'inline; filename="'.$fallback.'"; filename*=UTF-8\'\''.rawurlencode($filename),
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "default-src 'none'; sandbox; frame-ancestors 'self'",
         ]);
     }
 
@@ -353,10 +379,14 @@ class ArchiveController extends Controller
 
     private function storeQmsRecord(Request $request, ?ArchiveDocument $previous = null)
     {
+        $immediateCorrection = $request->boolean('immediateCorrection');
+        $requiredForImmediateCorrection = \Illuminate\Validation\Rule::requiredIf($immediateCorrection);
         $data = $request->validate([
             'unitId' => 'required|string|regex:/^[a-f0-9]{24}$/i', 'categoryId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i',
-            'checkId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i',
-            'title' => 'required|string|max:255', 'description' => 'nullable|string|max:3000',
+            'checkId' => [$requiredForImmediateCorrection, 'nullable', 'string', 'regex:/^[a-f0-9]{24}$/i'],
+            'immediateCorrection' => 'sometimes|boolean',
+            'title' => 'required|string|max:255',
+            'description' => [$requiredForImmediateCorrection, 'nullable', 'string', 'max:3000'],
             'documentClass' => ['nullable', \Illuminate\Validation\Rule::in(\App\Services\QmsDocumentIdentity::CLASSES)],
             'repositoryArea' => ['nullable', \Illuminate\Validation\Rule::in(array_keys(\App\Services\QmsLogicalAreas::AREAS))],
             'referenceKind' => ['nullable', \Illuminate\Validation\Rule::in(['standard', 'dpm'])],
@@ -398,7 +428,7 @@ class ArchiveController extends Controller
         if (!empty($data['checkId'])) {
             abort_if($previous || $data['recordType'] !== 'file', 422, 'Corrective evidence must be a new file.');
             $check = ComplianceCheck::findOrFail(MongoId::parse($data['checkId']));
-            $this->authorizeCheckUpload($request->user(), $check);
+            $this->authorizeCheckUpload($request->user(), $check, $immediateCorrection);
             abort_unless((string) $check->departmentId === (string) $unit->getKey(), 422, 'The finding must belong to this folder department.');
             $data['visibility'] = 'owner';
             $data['accessUserIds'] = [];
@@ -462,9 +492,11 @@ class ArchiveController extends Controller
         try {
             $document = ArchiveDocument::create(array_merge($metadata, $fileData, $check ? ['referenceStandard' => $check->referenceStandard] : []));
             if ($check) {
+                $links = ['linkedArchiveIds' => $document->getKey()];
+                if ($immediateCorrection) { $links['immediateCorrectionArchiveIds'] = $document->getKey(); }
                 $linked = $check->getConnection()->getMongoDB()->selectCollection($check->getTable())->updateOne(
-                    ['_id' => MongoId::parse((string) $check->getKey()), 'result' => 'non_compliant', 'correctiveStatus' => ['$in' => \App\Support\CarStatus::storedValues(['open', 'in_progress', 'returned_for_revision'])]],
-                    ['$addToSet' => ['linkedArchiveIds' => $document->getKey()]],
+                    \App\Services\CorrectiveActionWorkflow::evidenceWriteFilter($check),
+                    ['$addToSet' => $links],
                     ['session' => $check->getConnection()->getSession()],
                 );
                 abort_unless($linked->getMatchedCount() === 1, 409, 'The finding is no longer open for corrective evidence.');
@@ -482,7 +514,8 @@ class ArchiveController extends Controller
             throw $exception;
         }
         $this->auditLogs->record($request, $externalRegistration ? 'Registered ATL-attested external QMS reference' : ($previous ? 'Created QMS document version' : 'Created QMS archive document'), 'archive_document', $document->getKey());
-        return response()->json(['data' => $this->serialize($document)], 201);
+        return response()->json(['data' => $this->serialize($document)]
+            + ($check ? ['message' => 'Corrective evidence attached.'] : []), 201);
     }
 
     private function findInScope(Request $request, string $id): ArchiveDocument
@@ -492,11 +525,10 @@ class ArchiveController extends Controller
             ->firstOrFail();
     }
 
-    private function authorizeCheckUpload(User $actor, ComplianceCheck $check): void
+    private function authorizeCheckUpload(User $actor, ComplianceCheck $check, bool $immediateCorrection = false): void
     {
-        if ($check->result !== 'non_compliant' || !in_array($check->correctiveStatus, ['open', 'in_progress', 'returned_for_revision'], true)) {
-            abort(403, 'Evidence can only be linked to a non-compliant check.');
-        }
+        abort_unless(\App\Services\CorrectiveActionWorkflow::acceptsEvidence($check, $immediateCorrection), 403,
+            'Implementation evidence can be attached after action plan approval.');
 
         if ((int) $actor->roleId === 2) {
             abort_unless(

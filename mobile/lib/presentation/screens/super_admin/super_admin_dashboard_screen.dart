@@ -83,9 +83,9 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
                   const SizedBox(width: 8),
                   Expanded(
                       child: _MetricCard(
-                          value: '${metrics.totalDepts}',
-                          label: 'Total Depts',
-                          icon: Icons.grid_view_rounded,
+                          value: '${metrics.activeUsers}',
+                          label: 'Active Users',
+                          icon: Icons.people_rounded,
                           color: const Color(0xFF8B3DFF),
                           tint: const Color(0xFFF5F0FF))),
                 ]),
@@ -360,16 +360,23 @@ class _SystemHealthCardState extends State<_SystemHealthCard>
             ],
           ),
           const SizedBox(height: 3),
-          for (final name in SystemHealthStatus.serviceNames)
-            _HealthRow(
-              label: name,
-              status: _checking
-                  ? 'Checking'
-                  : _status?.components[name] ?? 'Unknown',
-              healthy: const ['Operational', 'Configured']
-                  .contains(_status?.components[name]),
-              checking: _checking || _status?.components[name] == 'Unknown',
-            ),
+          if (_status == null || _status!.components.isEmpty)
+            for (final name in SystemHealthStatus.serviceNames)
+              _HealthRow(
+                label: name,
+                status: 'Checking',
+                healthy: false,
+                checking: true,
+              )
+          else
+            for (final entry in _status!.components.entries)
+              _HealthRow(
+                label: entry.key,
+                status: _checking ? 'Checking' : entry.value,
+                healthy: const ['Operational', 'Configured', 'Not monitored']
+                    .contains(entry.value),
+                checking: _checking || entry.value == 'Unknown',
+              ),
           const SizedBox(height: 6),
           Text(
             _status?.error ??

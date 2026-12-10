@@ -29,6 +29,14 @@ class UserRepository {
     return response.data['options'] as Map<String, dynamic>;
   }
 
+  Future<Map<String, dynamic>> checkEmail(String email) async {
+    final response = await _dio.post(
+      '/api/v1/users/check-email',
+      data: {'email': email},
+    );
+    return response.data as Map<String, dynamic>;
+  }
+
   Future<UserModel> createUser({
     required String fullName,
     required String email,
@@ -40,6 +48,7 @@ class UserRepository {
     List<String>? archiveUnitIds,
     List<String>? archiveCollegeIds,
     String? archiveCluster,
+    List<Map<String, String>>? administrativeScopes,
   }) async {
     final response = await _dio.post(
       '/api/v1/users',
@@ -58,6 +67,8 @@ class UserRepository {
         if (archiveCollegeIds != null) 'archiveCollegeIds': archiveCollegeIds,
         if (archiveCluster != null && archiveCluster.isNotEmpty)
           'archiveCluster': archiveCluster,
+        if (administrativeScopes != null)
+          'administrativeScopes': administrativeScopes,
       },
     );
     return UserModel.fromJson(ApiResponse.object(response.data));
@@ -75,6 +86,7 @@ class UserRepository {
     List<String>? archiveUnitIds,
     List<String>? archiveCollegeIds,
     String? archiveCluster,
+    List<Map<String, String>>? administrativeScopes,
   }) async {
     final response = await _dio.patch(
       '/api/v1/users/$userId',
@@ -91,6 +103,8 @@ class UserRepository {
         if (archiveUnitIds != null) 'archiveUnitIds': archiveUnitIds,
         if (archiveCollegeIds != null) 'archiveCollegeIds': archiveCollegeIds,
         if (archiveCluster != null) 'archiveCluster': archiveCluster,
+        if (administrativeScopes != null)
+          'administrativeScopes': administrativeScopes,
       },
     );
     return UserModel.fromJson(ApiResponse.object(response.data));

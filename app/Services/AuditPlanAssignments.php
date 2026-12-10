@@ -2,7 +2,7 @@
 
 namespace App\Services;
 
-use App\Models\User;
+use App\Models\{Audit, User};
 use App\Support\{AuditStatus, MongoId};
 use Illuminate\Http\Request;
 
@@ -12,20 +12,41 @@ class AuditPlanAssignments
     public function page(Request $request, ?string $planId = null): array
     {
         $actor = User::query()->project(['avatarData' => 0])->find($request->user()->getKey());
-        abort_unless($actor && $actor->isActive && (int) $actor->roleId === 1
-            && app(QmsRepositoryPolicy::class)->leader($actor), 403);
+        abort_unless($actor && $actor->isActive, 403);
+        $workflow = app(AuditPlanWorkflow::class);
+        $canPrepare = (int) $actor->roleId === 1 && app(QmsRepositoryPolicy::class)->leader($actor);
+        $canApprove = $planId !== null && app(AuditPlanPermissions::class)->allows($actor);
+        // Unlinked historical records remain an ATL-only view. Approvers can read a plan's
+        // persisted register only when they have the explicit plan approval permission.
+        abort_unless($canPrepare || $canApprove, 403, 'You are not authorized to view this assignment register.');
+        $reviewerScoped = $canPrepare && !$canApprove;
         if ($planId !== null) {
-            $plan = app(QmsArchiveAccess::class)->documents($actor)->where('_id', MongoId::parse($planId))->firstOrFail();
-            abort_unless($plan->auditPlan && app(AuditPlanWorkflow::class)->canPrepare($actor, $plan), 403);
+            $planObjectId = MongoId::parse(strtolower($planId), 'planId');
+            // Match the same permission precedence as the Audit Plans page: an approver
+            // sees plans from the approval register, while a preparer uses their document scope.
+            $planQuery = $canApprove ? $workflow->approvalQuery($actor) : app(QmsArchiveAccess::class)->documents($actor);
+            $plan = $planQuery->whereNull('deletedAt')->where('_id', $planObjectId)->firstOrFail();
+            $reviewerScoped = $canPrepare && !$canApprove && $workflow->canPrepare($actor, $plan);
+            abort_unless($plan->auditPlan && ($reviewerScoped || $canApprove), 403);
+            // Use the resolved archive key for all relationship queries. This is the same
+            // stable identifier returned by the Audit Plans API, independent of plan title,
+            // content revision, or publication version.
+            $planId = (string) $plan->getKey();
         }
         $request->validate([
             'search' => 'nullable|string|max:160', 'status' => 'nullable|in:draft,ready,in_progress,submitted,returned,accepted,completed,cancelled,revoked',
             'departmentId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i', 'auditorId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i',
             'page' => 'nullable|integer|min:1', 'perPage' => 'nullable|integer|in:5,10,20,50,100',
         ]);
-        // Preserve the existing reviewer assignment boundary, then intersect the ATL's current scope.
-        $base = app(AtlWorkspace::class)->audits($actor)->whereIn('departmentId',
-            app(OrganizationScope::class)->values(app(OrganizationScope::class)->administrativeIds($actor)));
+        // Preparers retain the ATL reviewer boundary. An explicitly authorized approver
+        // instead receives the plan's persisted records intersected with their current
+        // approval scope. Both paths remain scoped before any counts or filter options run.
+        $scope = app(OrganizationScope::class);
+        $unitIds = $reviewerScoped
+            ? $scope->administrativeIds($actor)
+            : ($planId !== null ? $workflow->approvalUnitIds($actor) : []);
+        $base = $reviewerScoped ? app(AtlWorkspace::class)->audits($actor) : Audit::query();
+        $base->whereIn('departmentId', $scope->values($unitIds));
         if ($planId !== null) {
             $base->whereIn('planId', [strtolower($planId), MongoId::parse($planId)]);
         } else {
@@ -37,6 +58,8 @@ class AuditPlanAssignments
             $summary[$state] = (clone $base)->where('status', $state)->count();
         }
         $options = (clone $base)->get(['auditorId', 'departmentId', 'departmentName']);
+        $summary['auditors'] = $options->pluck('auditorId')->filter()->map('strval')->unique()->count();
+        $summary['departments'] = $options->pluck('departmentId')->filter()->map('strval')->unique()->count();
         $people = User::whereIn('_id', app(QmsArchiveAccess::class)->ids($options->pluck('auditorId')->all()))
             ->get(['fullName'])->mapWithKeys(fn ($user) => [(string) $user->getKey() => $user->fullName]);
         $query = clone $base;
@@ -58,6 +81,19 @@ class AuditPlanAssignments
         $actorIds = $page->getCollection()->flatMap(fn ($audit) => array_column($audit->history ?? [], 'actor'))->all();
         $actorNames = User::whereIn('_id', app(QmsArchiveAccess::class)->ids($actorIds))->get(['fullName'])
             ->mapWithKeys(fn ($user) => [(string) $user->getKey() => $user->fullName]);
+        $planContext = null;
+        if ($planId !== null) {
+            $planData = $plan->auditPlan ?? [];
+            $history = is_array($planData['history'] ?? null) ? $planData['history'] : [];
+            $hasPublishedAssignments = ($planData['status'] ?? null) === 'published'
+                || !empty($planData['publication']['assignmentIds'])
+                || collect($history)->contains(fn ($event) => is_array($event)
+                    && (($event['decision'] ?? null) === 'publish'
+                        || ($event['previousAuthorization']['status'] ?? null) === 'published'
+                        || !empty($event['previousAuthorization']['publicationKey'])));
+            $planContext = ['status' => $planData['status'] ?? 'unknown', 'hasPublishedAssignments' => $hasPublishedAssignments];
+        }
+
         return ['data' => $page->getCollection()->map(function ($audit) use ($people, $actorNames, $planId) {
             $protected = in_array($audit->status, ['submitted', 'accepted', 'completed', 'cancelled', 'revoked'], true)
                 || collect($audit->history ?? [])->contains('action', 'submit');
@@ -89,6 +125,6 @@ class AuditPlanAssignments
                     'id' => (string) $audit->departmentId, 'name' => $audit->departmentName ?: 'Historical unit',
                 ])->values()],
             'meta' => ['total' => $page->total(), 'page' => $page->currentPage(), 'lastPage' => $page->lastPage(), 'perPage' => $page->perPage()],
-            'historical' => $planId === null];
+            'historical' => $planId === null, 'planContext' => $planContext];
     }
 }

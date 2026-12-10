@@ -74,21 +74,18 @@ class SuperAdminBusinessBoundaryTest extends TestCase
     public function test_dashboard_service_returns_only_technical_summary_fields(): void
     {
         $this->withoutMiddleware(SystemAccess::class);
-        $query = Mockery::mock();
-        $query->shouldReceive('where')->twice()->andReturnSelf();
-        $query->shouldReceive('count')->once()->andReturn(3);
-        $organization = Mockery::mock(OrganizationScope::class);
-        $organization->shouldReceive('units')->once()->andReturn($query);
-        $this->app->instance(OrganizationScope::class, $organization);
-        $users = Mockery::mock();
-        $users->shouldReceive('count')->once()->andReturn(7);
-        $users->shouldReceive('get')->once()->andReturn(collect());
+        $auditLogs = Mockery::mock();
+        $auditLogs->shouldReceive('whereIn')->once()->andReturnSelf();
+        $auditLogs->shouldReceive('orderBy')->twice()->andReturnSelf();
+        $auditLogs->shouldReceive('limit')->once()->andReturnSelf();
+        $auditLogs->shouldReceive('get')->once()->andReturn(collect());
         $scopes = Mockery::mock(RoleScopeService::class);
-        $scopes->shouldReceive('users')->twice()->andReturn($users);
+        $scopes->shouldReceive('auditLogs')->once()->andReturn($auditLogs);
         $this->app->instance(RoleScopeService::class, $scopes);
         $data = $this->actingAs($this->actor(0))->getJson('/api/v1/system/dashboard')->assertOk()->json('data');
-        $this->assertSame(['stats', 'userGrowth', 'generatedAt'], array_keys($data));
-        $this->assertSame(['totalUsers' => 7, 'cetDepartments' => 3], $data['stats']);
-        $this->assertCount(6, $data['userGrowth']);
+        $this->assertSame(['stats', 'userGrowth', 'growthUnavailable', 'recentTechnicalActivity', 'generatedAt'], array_keys($data));
+        $this->assertIsInt($data['stats']['totalUsers']);
+        $this->assertIsInt($data['stats']['activeUsers']);
+        $this->assertNull($data['stats']['pendingActivation']);
     }
 }

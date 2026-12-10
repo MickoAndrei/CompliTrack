@@ -23,7 +23,7 @@ class CorrectiveActionsMongoTest extends TestCase
         DB::purge('mongodb');
         $this->assertSame($this->databaseName, DB::connection('mongodb')->getMongoDB()->getDatabaseName());
         $this->withoutVite();
-        \App\Models\Role::create(['roleId' => 2, 'permissions' => ['cars.verify', 'cars.close']]);
+        \App\Models\Role::create(['roleId' => 2, 'permissions' => ['cars.verify']]);
         $this->department = Department::create(['departmentName' => 'Engineering', 'collegeName' => 'CET', 'ownershipVerified' => true, 'unitType' => 'academic_department', 'isActive' => true]);
         $this->configurePilotRegistry([$this->department]);
         $this->auditor = $this->account(2, 'Assigned Auditor');
@@ -163,7 +163,7 @@ class CorrectiveActionsMongoTest extends TestCase
             ]])->save();
         $detail = $this->actingAs($this->auditor)->getJson('/api/v1/compliance-checks/'.$car->getKey().'?correctiveActions=1')->assertOk()
             ->assertJsonPath('data.auditItem', 'Are inspection records maintained?')->assertJsonPath('data.finding', 'Missing inspection register')
-            ->assertJsonPath('data.auditorRemarks', 'Register reviewed on site')->assertJsonPath('data.allowedTransitions.0', 'closed')
+            ->assertJsonPath('data.auditorRemarks', 'Register reviewed on site')->assertJsonCount(0, 'data.allowedTransitions')
             ->assertJsonPath('data.evidence.0.canDownload', true)->assertDontSee('PRIVATE FILE')->assertDontSee('encryptedPath');
         $this->assertTrue(collect($detail->json('data.timeline'))->contains(fn ($event) => $event['returned'] && $event['remarks'] === 'Revise inspection evidence'));
         $this->assertTrue(collect($detail->json('data.timeline'))->contains(fn ($event) => $event['actor'] === 'Assigned Auditor' && $event['at'] === '2026-01-01T10:00:00+00:00'));
@@ -247,12 +247,13 @@ class CorrectiveActionsMongoTest extends TestCase
         $this->actingAs($admin)->get('/admin/compliance-records?monitor=1&car='.$allowed->getKey())->assertNotFound();
     }
 
-    public function test_closure_requires_both_explicit_permissions_and_ignores_wildcards(): void
+    public function test_legacy_auditor_closure_denies_wildcards_and_historical_grants(): void
     {
+        Audit::create(['auditorId' => $this->auditor->getKey(), 'departmentId' => $this->department->getKey(), 'status' => 'accepted']);
         $car = $this->car(['correctiveStatus' => 'in_progress']);
         $role = \App\Models\Role::where('roleId', 2)->firstOrFail();
         $url = '/api/v1/compliance-checks/'.$car->getKey().'/status';
-        foreach ([[], ['*'], ['cars.verify'], ['cars.close']] as $permissions) {
+        foreach ([[], ['*'], ['cars.verify'], ['cars.verify', 'cars.close']] as $permissions) {
             $role->update(['permissions' => $permissions]);
             $this->actingAs($this->auditor)->patchJson($url, ['correctiveStatus' => 'closed', 'remarks' => 'Verified on site'])->assertForbidden();
             $this->getJson('/api/v1/compliance-checks/'.$car->getKey().'?correctiveActions=1')->assertOk()->assertJsonCount(0, 'data.allowedTransitions');
@@ -260,8 +261,6 @@ class CorrectiveActionsMongoTest extends TestCase
         $this->assertSame('in_progress', $car->fresh()->correctiveStatus);
         $this->assertCount(1, $car->fresh()->statusHistory);
         $this->assertSame(0, Notification::count());
-        $role->update(['permissions' => ['cars.verify', 'cars.close']]);
-        $this->patchJson($url, ['correctiveStatus' => 'closed', 'remarks' => 'Verified on site'])->assertOk();
     }
 
     public function test_formal_metrics_separate_evidence_pending_status_results_and_deadline(): void
@@ -281,8 +280,9 @@ class CorrectiveActionsMongoTest extends TestCase
             ->assertSee('FORMAL-WAITING')->assertDontSee('FORMAL-PROGRESS');
     }
 
-    public function test_only_assigned_active_auditor_can_verify_close_and_reopen_with_notes(): void
+    public function test_only_assigned_active_auditor_can_update_or_reopen_historical_records(): void
     {
+        $assignment = Audit::create(['auditorId' => $this->auditor->getKey(), 'departmentId' => $this->department->getKey(), 'status' => 'accepted']);
         $car = $this->car(); $url = '/api/v1/compliance-checks/'.$car->getKey().'/status';
         foreach ([0, 1, 3] as $role) {
             $this->actingAs($this->account($role))->patchJson($url, ['correctiveStatus' => 'in_progress'])->assertForbidden();
@@ -291,21 +291,23 @@ class CorrectiveActionsMongoTest extends TestCase
         }
         $this->actingAs($this->account(2))->patchJson($url, ['correctiveStatus' => 'in_progress'])->assertNotFound();
         $this->patchJson($url, ['correctiveStatus' => 'closed', 'remarks' => 'Not assigned'])->assertNotFound();
-        $this->actingAs($this->auditor)->patchJson($url, ['correctiveStatus' => 'closed', 'remarks' => 'Skipped progress'])->assertUnprocessable();
+        $this->actingAs($this->auditor)->patchJson($url, ['correctiveStatus' => 'closed', 'remarks' => 'Skipped progress'])->assertForbidden();
         $compliant = $this->car(['result' => 'compliant', 'correctiveStatus' => 'in_progress']);
         $this->patchJson('/api/v1/compliance-checks/'.$compliant->getKey().'/status', ['correctiveStatus' => 'closed', 'remarks' => 'Invalid CAR'])->assertUnprocessable();
         $this->patchJson($url, ['correctiveStatus' => 'in_progress', 'remarks' => 'Implementation started'])->assertOk();
-        $this->patchJson($url, ['correctiveStatus' => 'closed', 'remarks' => ' '])->assertUnprocessable();
-        $this->patchJson($url, ['correctiveStatus' => 'closed', 'remarks' => 'Inspected physical register; correction verified'])->assertOk();
-        $this->assertCount(3, $car->fresh()->statusHistory);
-        $this->assertNotNull($car->fresh()->closedAt);
-        $this->assertSame(2, Notification::where('relatedCheckId', \App\Support\MongoId::parse((string) $car->getKey()))->count());
+        $this->patchJson($url, ['correctiveStatus' => 'closed', 'remarks' => 'Inspected physical register; correction verified'])->assertForbidden();
+        $this->assertCount(2, $car->fresh()->statusHistory);
+        $this->assertNull($car->fresh()->closedAt);
+        $this->assertSame(1, Notification::where('relatedCheckId', \App\Support\MongoId::parse((string) $car->getKey()))->count());
+        $car->refresh()->update(['correctiveStatus' => 'closed', 'closedAt' => now(), 'statusHistory' => [...$car->statusHistory, [
+            'status' => 'closed', 'timestamp' => now(), 'changedByUserId' => $this->auditor->getKey(),
+        ]]]);
         $this->patchJson($url, ['correctiveStatus' => 'open'])->assertUnprocessable();
         $this->patchJson($url, ['correctiveStatus' => 'open', 'remarks' => 'New discrepancy requires revision'])->assertOk();
         $this->assertNull($car->fresh()->closedAt);
         $this->assertCount(4, $car->fresh()->statusHistory);
-        $this->auditor->update(['assignedDepartmentIds' => []]);
-        $this->actingAs($this->auditor)->patchJson($url, ['correctiveStatus' => 'in_progress'])->assertForbidden();
+        $assignment->update(['status' => 'revoked']);
+        $this->actingAs($this->auditor)->patchJson($url, ['correctiveStatus' => 'in_progress'])->assertNotFound();
         $this->getJson('/api/v1/compliance-checks/'.$car->getKey().'?correctiveActions=1')->assertNotFound();
         $this->auditor->update(['isActive' => false]);
         $this->actingAs($this->auditor)->getJson('/api/v1/compliance-checks?correctiveActions=1')->assertUnauthorized();

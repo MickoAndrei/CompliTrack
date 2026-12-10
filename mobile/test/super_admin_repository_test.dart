@@ -31,4 +31,22 @@ void main() {
     }));
     await expectLater(SuperAdminRepository(dio: dio).getDashboardMetrics(), throwsFormatException);
   });
+
+  test('handles missing userGrowth and num metrics gracefully', () async {
+    final dio = Dio();
+    addTearDown(() => dio.close());
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+      handler.resolve(Response(requestOptions: options, statusCode: 200, data: {
+        'data': {
+          'stats': {'totalUsers': 15.0, 'activeUsers': 12, 'totalDepts': 5},
+          'growthUnavailable': 'Account creation dates are incomplete.',
+        },
+      }));
+    }));
+    final metrics = await SuperAdminRepository(dio: dio).getDashboardMetrics();
+    expect(metrics.totalUsers, 15);
+    expect(metrics.activeUsers, 12);
+    expect(metrics.totalDepts, 5);
+    expect(metrics.userGrowth, isEmpty);
+  });
 }

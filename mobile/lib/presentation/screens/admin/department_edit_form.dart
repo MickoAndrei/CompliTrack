@@ -1,6 +1,3 @@
-import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/material.dart';
 import 'package:dio/dio.dart';
 import '../../../core/constants/app_colors.dart';
@@ -27,9 +24,6 @@ class DepartmentEditForm extends StatefulWidget {
 
 class _DepartmentEditFormState extends State<DepartmentEditForm> {
   final _formKey = GlobalKey<FormState>();
-  final _stackKey = GlobalKey();
-  final _campusFieldKey = GlobalKey();
-  final _collegeFieldKey = GlobalKey();
 
   late final TextEditingController _codeController;
   late final TextEditingController _nameController;
@@ -41,13 +35,6 @@ class _DepartmentEditFormState extends State<DepartmentEditForm> {
 
   bool _isSaving = false;
   String? _formError;
-  List<_EditOption>? _openOptions;
-  Object? _selectedOption;
-  bool _choosingCampus = false;
-  double _menuLeft = 16;
-  double _menuTop = 0;
-  double _menuWidth = 244;
-  double _menuHeight = 0;
 
   Map<String, Map<String, String>> _campusColleges = {};
   List<String> get _campuses => _campusColleges.keys.toList();
@@ -126,6 +113,162 @@ class _DepartmentEditFormState extends State<DepartmentEditForm> {
     return _selectedCollege;
   }
 
+  Future<void> _showSearchablePicker({
+    required String title,
+    required List<_EditOption> options,
+    required Object? selectedValue,
+    required ValueChanged<_EditOption> onSelected,
+    String placeholder = 'Search options...',
+  }) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) {
+        String query = '';
+        return StatefulBuilder(
+          builder: (context, setPickerState) {
+            final filtered = options.where((opt) {
+              if (opt.value.toString().isEmpty) return true;
+              if (query.trim().isEmpty) return true;
+              final q = query.trim().toLowerCase();
+              return opt.label.toLowerCase().contains(q);
+            }).toList();
+
+            return Container(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(context).size.height * 0.75,
+              ),
+              decoration: const BoxDecoration(
+                color: AppColors.ustpWhite,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                    decoration: const BoxDecoration(
+                      border: Border(bottom: BorderSide(color: Color(0xFFE4EAF1))),
+                    ),
+                    child: Column(
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFCBD5E1),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                title,
+                                style: const TextStyle(
+                                  color: AppColors.ustpNavy,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: () => Navigator.pop(context),
+                              icon: const Icon(Icons.close, color: AppColors.ustpMuted, size: 20),
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+                            ),
+                          ],
+                        ),
+                        if (options.length > 5) ...[
+                          const SizedBox(height: 8),
+                          TextField(
+                            autofocus: false,
+                            onChanged: (val) => setPickerState(() => query = val),
+                            decoration: InputDecoration(
+                              hintText: placeholder,
+                              prefixIcon: const Icon(Icons.search, size: 18, color: AppColors.ustpMuted),
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+                              filled: true,
+                              fillColor: AppColors.ustpLight,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(8),
+                                borderSide: const BorderSide(color: Color(0xFFDCE4EF)),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(8),
+                                borderSide: const BorderSide(color: Color(0xFFDCE4EF)),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  Flexible(
+                    child: filtered.isEmpty
+                        ? const Padding(
+                            padding: EdgeInsets.all(24),
+                            child: Text(
+                              'No matching options found.',
+                              style: TextStyle(color: AppColors.ustpMuted, fontSize: 13),
+                            ),
+                          )
+                        : ListView.separated(
+                            shrinkWrap: true,
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            itemCount: filtered.length,
+                            separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                            itemBuilder: (context, index) {
+                              final option = filtered[index];
+                              final isSelected = option.value == selectedValue;
+                              return InkWell(
+                                onTap: () {
+                                  Navigator.pop(context);
+                                  onSelected(option);
+                                },
+                                child: Container(
+                                  constraints: const BoxConstraints(minHeight: 48),
+                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                  color: isSelected ? const Color(0xFFEAF3FF) : Colors.transparent,
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          option.label,
+                                          style: TextStyle(
+                                            color: isSelected ? AppColors.ustpNavy : AppColors.ustpDark,
+                                            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                      ),
+                                      if (isSelected)
+                                        const Icon(
+                                          Icons.check_circle,
+                                          color: AppColors.ustpNavy,
+                                          size: 18,
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   Future<void> _save() async {
     if (_isSaving) return;
     if (widget.department == null && (!_hasCollegeOptions || _selectedCollege.isEmpty)) {
@@ -175,338 +318,221 @@ class _DepartmentEditFormState extends State<DepartmentEditForm> {
     }
   }
 
-  void _showOptions({
-    required List<_EditOption> options,
-    required Object selectedValue,
-    required GlobalKey anchorKey,
-    double maxWidth = 280,
-  }) {
-    final stackBox = _stackKey.currentContext!.findRenderObject()! as RenderBox;
-    final anchorBox =
-        anchorKey.currentContext!.findRenderObject()! as RenderBox;
-    final anchor = stackBox.globalToLocal(
-      anchorBox.localToGlobal(Offset.zero),
-    );
-    final height = math.min(options.length * 36.0, 240.0);
-    final selectedIndex = options.indexWhere(
-      (option) => option.value == selectedValue,
-    );
-    final selectedRow = selectedIndex < 0 ? 0 : selectedIndex;
-    final top =
-        (anchor.dy + anchorBox.size.height / 2 - (selectedRow * 36.0 + 16.0))
-            .clamp(8.0, math.max(8.0, stackBox.size.height - height - 8.0))
-            .toDouble();
-    final width = math.min(maxWidth, stackBox.size.width - 32.0);
-    final left = anchor.dx
-        .clamp(8.0, math.max(8.0, stackBox.size.width - width - 8.0))
-        .toDouble();
-
-    setState(() {
-      _choosingCampus = anchorKey == _campusFieldKey;
-      _openOptions = options;
-      _selectedOption = selectedValue;
-      _menuLeft = left;
-      _menuTop = top;
-      _menuWidth = width;
-      _menuHeight = height;
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop || _isSaving) return;
-        if (_openOptions != null) {
-          setState(() => _openOptions = null);
-        } else {
-          widget.onCancel();
-        }
+        widget.onCancel();
       },
-      child: LayoutBuilder(
-        builder: (context, constraints) => Stack(
-          key: _stackKey,
-          fit: StackFit.expand,
-          children: [
-            Column(
-              children: [
-                // Header
-                Container(
-                  height: 56,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  color: AppColors.ustpWhite,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          widget.department == null
-                              ? 'Add Department'
-                              : 'Edit Department',
-                          style: const TextStyle(
-                            color: AppColors.ustpDark,
-                            fontFamily: 'Poppins',
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: _isSaving ? null : widget.onCancel,
-                        padding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact,
-                        constraints: const BoxConstraints.tightFor(
-                            width: 32, height: 32),
-                        icon: const Icon(
-                          Icons.cancel_outlined,
-                          color: AppColors.ustpMuted,
-                          size: 19,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                // Body
-                Flexible(
-                  fit: FlexFit.loose,
-                  child: Container(
-                    color: AppColors.ustpLight,
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-                      child: Form(
-                        key: _formKey,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // Department Details
-                            const Text(
-                              'Department Details',
-                              style: TextStyle(
-                                color: AppColors.ustpNavy,
-                                fontSize: 14,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            _EditTextField(
-                              controller: _codeController,
-                              label: 'Department Code',
-                              readOnly: widget.department != null,
-                              validator: _requiredValidator,
-                            ),
-                            if (widget.department != null) ...[
-                              const SizedBox(height: 4),
-                              const Text(
-                                'Department code cannot be changed once created.',
-                                style: TextStyle(
-                                  color: AppColors.ustpMuted,
-                                  fontSize: 11.5,
-                                ),
-                              ),
-                            ],
-                            const SizedBox(height: 14),
-                            _EditTextField(
-                              controller: _nameController,
-                              label: 'Department Name',
-                              validator: _requiredValidator,
-                            ),
-                            const SizedBox(height: 20),
-
-                            // Campus & College Assignment
-                            const Text(
-                              'Campus & College Assignment',
-                              style: TextStyle(
-                                color: AppColors.ustpNavy,
-                                fontSize: 14,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            _EditSelectionField(
-                              key: _campusFieldKey,
-                              label: 'Campus',
-                              value: 'USTP $_selectedCampus',
-                              onTap: () => _showOptions(
-                                options: _campusOptions,
-                                selectedValue: _selectedCampus,
-                                anchorKey: _campusFieldKey,
-                                maxWidth: 280,
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            _EditSelectionField(
-                              key: _collegeFieldKey,
-                              label: 'College',
-                              value: _selectedCollegeDisplayLabel,
-                              placeholder: 'Select a college',
-                              onTap: () {
-                                if (!_hasCollegeOptions) return;
-                                _showOptions(
-                                  options: _collegeOptions,
-                                  selectedValue: _selectedCollege,
-                                  anchorKey: _collegeFieldKey,
-                                  maxWidth: 280,
-                                );
-                              },
-                            ),
-                            if (!_hasCollegeOptions) ...[
-                              const SizedBox(height: 6),
-                              const Text(
-                                'No college or administrative office is configured for this campus. Ask an authorized administrator to update the registry.',
-                                style: TextStyle(
-                                  color: AppColors.ustpMuted,
-                                  fontSize: 11.5,
-                                  height: 1.35,
-                                ),
-                              ),
-                            ],
-                            if (_formError != null)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 14),
-                                child: Text(
-                                  _formError!,
-                                  style: const TextStyle(
-                                    color: AppColors.error,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                // Footer
-                Container(
-                  height: 68,
-                  color: AppColors.ustpWhite,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      TextButton(
-                        onPressed: _isSaving ? null : widget.onCancel,
-                        style: TextButton.styleFrom(
-                          backgroundColor: AppColors.ustpLight,
-                          foregroundColor: AppColors.ustpMuted,
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                        ),
-                        child: const Text('Cancel'),
-                      ),
-                      const SizedBox(width: 10),
-                      ElevatedButton(
-                        onPressed: _isSaving ? null : _save,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.ustpGold,
-                          foregroundColor: AppColors.ustpDark,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                        ),
-                        child: Text(
-                          _isSaving
-                              ? 'Saving…'
-                              : (widget.department == null
-                                  ? 'Add Department'
-                                  : 'Save Changes'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            // Blur backdrop & option dropdown menu overlay
-            if (_openOptions != null)
-              Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => setState(() => _openOptions = null),
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: BackdropFilter(
-                          filter: ImageFilter.blur(sigmaX: 3.5, sigmaY: 3.5),
-                          child: ColoredBox(
-                            color: Colors.black.withValues(alpha: 0.28),
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        left: _menuLeft,
-                        top: _menuTop,
-                        width: _menuWidth,
-                        child: Material(
-                          color: AppColors.ustpWhite,
-                          elevation: 8,
-                          borderRadius: BorderRadius.circular(7),
-                          clipBehavior: Clip.antiAlias,
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(maxHeight: _menuHeight),
-                            child: ListView.builder(
-                              padding: EdgeInsets.zero,
-                              shrinkWrap: true,
-                              itemCount: _openOptions!.length,
-                              itemBuilder: (context, index) {
-                                final option = _openOptions![index];
-                                final selected =
-                                    option.value == _selectedOption;
-                                return InkWell(
-                                  onTap: () {
-                                    setState(() {
-                                      if (_choosingCampus) {
-                                        if (_selectedCampus != option.value) {
-                                          _selectedCollege = '';
-                                        }
-                                        _selectedCampus =
-                                            option.value.toString();
-                                      } else {
-                                        _selectedCollege =
-                                            option.value.toString();
-                                      }
-                                      _openOptions = null;
-                                      _formError = null;
-                                    });
-                                  },
-                                  child: Container(
-                                    constraints:
-                                        const BoxConstraints(minHeight: 36),
-                                    color: selected
-                                        ? const Color(0xFF98AAB8)
-                                        : AppColors.ustpWhite,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 8,
-                                    ),
-                                    alignment: Alignment.centerLeft,
-                                    child: Text(
-                                      option.label,
-                                      style: const TextStyle(
-                                        color: AppColors.ustpDark,
-                                        fontSize: 13,
-                                        height: 1.15,
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+      child: Column(
+      children: [
+        // Header
+        Container(
+          height: 56,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          color: AppColors.ustpWhite,
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  widget.department == null
+                      ? 'Add Department'
+                      : 'Edit Department',
+                  style: const TextStyle(
+                    color: AppColors.ustpDark,
+                    fontFamily: 'Poppins',
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
                   ),
                 ),
               ),
-          ],
+              IconButton(
+                onPressed: _isSaving ? null : widget.onCancel,
+                padding: EdgeInsets.zero,
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints.tightFor(
+                    width: 32, height: 32),
+                icon: const Icon(
+                  Icons.close,
+                  color: AppColors.ustpMuted,
+                  size: 20,
+                ),
+              ),
+            ],
+          ),
         ),
-      ),
+        const Divider(height: 1, color: Color(0xFFE4EAF1)),
+        // Body
+        Expanded(
+          child: Container(
+            color: AppColors.ustpLight,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Department Details
+                    const Text(
+                      'Department Details',
+                      style: TextStyle(
+                        color: AppColors.ustpNavy,
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    _EditTextField(
+                      controller: _codeController,
+                      label: 'Department Code',
+                      readOnly: widget.department != null,
+                      validator: _requiredValidator,
+                    ),
+                    if (widget.department != null) ...[
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Department code cannot be changed once created.',
+                        style: TextStyle(
+                          color: AppColors.ustpMuted,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    _EditTextField(
+                      controller: _nameController,
+                      label: 'Department Name',
+                      validator: _requiredValidator,
+                    ),
+                    const SizedBox(height: 20),
+
+                    // Campus & College Assignment
+                    const Text(
+                      'Campus & College Assignment',
+                      style: TextStyle(
+                        color: AppColors.ustpNavy,
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    _EditSelectionField(
+                      label: 'Campus',
+                      value: 'USTP $_selectedCampus',
+                      onTap: () => _showSearchablePicker(
+                        title: 'Select Campus',
+                        options: _campusOptions,
+                        selectedValue: _selectedCampus,
+                        onSelected: (option) {
+                          setState(() {
+                            if (_selectedCampus != option.value) {
+                              _selectedCollege = '';
+                            }
+                            _selectedCampus = option.value.toString();
+                            _formError = null;
+                          });
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    _EditSelectionField(
+                      label: 'College',
+                      value: _selectedCollegeDisplayLabel,
+                      placeholder: 'Select a college',
+                      onTap: () {
+                        if (!_hasCollegeOptions) return;
+                        _showSearchablePicker(
+                          title: 'Select College',
+                          options: _collegeOptions,
+                          selectedValue: _selectedCollege,
+                          placeholder: 'Search colleges...',
+                          onSelected: (option) {
+                            setState(() {
+                              _selectedCollege = option.value.toString();
+                              _formError = null;
+                            });
+                          },
+                        );
+                      },
+                    ),
+                    if (!_hasCollegeOptions) ...[
+                      const SizedBox(height: 6),
+                      const Text(
+                        'No college or administrative office is configured for this campus. Ask an authorized administrator to update the registry.',
+                        style: TextStyle(
+                          color: AppColors.ustpMuted,
+                          fontSize: 11.5,
+                          height: 1.35,
+                        ),
+                      ),
+                    ],
+                    if (_formError != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 14),
+                        child: Text(
+                          _formError!,
+                          style: const TextStyle(
+                            color: AppColors.error,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        // Footer
+        Container(
+          height: 68,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: const BoxDecoration(
+            color: AppColors.ustpWhite,
+            border: Border(top: BorderSide(color: Color(0xFFE4EAF1))),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: _isSaving ? null : widget.onCancel,
+                style: TextButton.styleFrom(
+                  backgroundColor: AppColors.ustpLight,
+                  foregroundColor: AppColors.ustpDark,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                child: const Text('Cancel'),
+              ),
+              const SizedBox(width: 10),
+              ElevatedButton(
+                onPressed: _isSaving ? null : _save,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.ustpGold,
+                  foregroundColor: AppColors.ustpDark,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                child: Text(
+                  _isSaving
+                      ? 'Saving…'
+                      : (widget.department == null
+                          ? 'Add Department'
+                          : 'Save Changes'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ]),
     );
   }
 
@@ -558,7 +584,6 @@ class _EditTextField extends StatelessWidget {
 
 class _EditSelectionField extends StatelessWidget {
   const _EditSelectionField({
-    super.key,
     required this.label,
     required this.value,
     required this.onTap,

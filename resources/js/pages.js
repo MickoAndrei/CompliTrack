@@ -26,7 +26,7 @@ function notificationBadge() {
             return [...new Map((this.notifications || []).map(record => [record._id, record])).values()]
                 .map(record => ({ kind: 'notification', record }));
         },
-        previewPages() { return Math.max(1, Math.ceil(this.previewItems().length / this.previewLimit())); },
+        previewPages() { return Math.max(1, Math.ceil(this.visibleNotifications().length / this.previewLimit())); },
         init() {
             this.notificationDisposed = false;
             this.scheduleUnreadRefresh();
@@ -86,12 +86,18 @@ document.addEventListener('alpine:init', () => {
         markingRead: false,
         error: null,
         notifications: [],
+        refreshVersion: 0,
+        actionRequiredCount: 0,
+        notificationFilter: 'all',
+        openingNotificationId: null,
+        clearConfirmOpen: false,
         refreshTimer: null, notificationLoaded: false,
         get initialNotificationLoading() { return this.loading && !this.notificationLoaded; },
         async toggle() {
             this.open = !this.open;
             this.previewPage = 1;
             if (this.open) {
+                this.stopRefreshing();
                 await this.refresh();
                 this.refreshTimer = window.setInterval(() => this.refresh(), 20000);
             } else {
@@ -105,20 +111,24 @@ document.addEventListener('alpine:init', () => {
         stopRefreshing() {
             if (this.refreshTimer) window.clearInterval(this.refreshTimer);
             this.refreshTimer = null;
+            this.refreshVersion++;
         },
         async refresh() {
+            const version = ++this.refreshVersion;
             this.loading = true;
             this.error = null;
             try {
-                const { data } = await readNotifications({ perPage: 8, excludeCleared: true });
-                if (this.notificationDisposed) return;
+                const { data } = await readNotifications({ perPage: 20, excludeCleared: true, includeSummary: 1,
+                    ...(this.notificationFilter === 'action' ? { actionRequired: 1 } : {}), ...(this.notificationFilter === 'unread' ? { unread: 1 } : {}) });
+                if (this.notificationDisposed || version !== this.refreshVersion) return;
                 this.notifications = data.data || [];
+                this.actionRequiredCount = Number(data.meta?.actionRequiredCount ?? 0);
                 this.notificationLoaded = true;
                 this.$nextTick(() => window.renderIcons?.());
             } catch (error) {
-                this.error = responseMessage(error, 'Unable to load notifications.');
+                if (version === this.refreshVersion) this.error = responseMessage(error, 'Unable to load notifications.');
             } finally {
-                this.loading = false;
+                if (version === this.refreshVersion) this.loading = false;
             }
         },
         async markAllRead() {
@@ -145,6 +155,30 @@ document.addEventListener('alpine:init', () => {
                 this.error = responseMessage(error, 'Unable to mark this notification as read.');
             }
         },
+        setNotificationFilter(filter) {
+            this.notificationFilter = filter;
+            this.previewPage = 1;
+            this.refresh();
+        },
+        visibleNotifications() {
+            const rows = this.previewItems();
+            if (this.notificationFilter === 'action') return rows.filter(item => item.record.actionRequired);
+            if (this.notificationFilter === 'unread') return rows.filter(item => !item.record.isRead);
+            return rows;
+        },
+        openNotification(notification, fallbackUrl) {
+            if (!notification || this.openingNotificationId) return;
+            const targetUrl = notification.destination;
+            if (!targetUrl) { this.error = "This notification's related record is no longer available or you do not have permission to access it."; return; }
+            this.openingNotificationId = notification._id;
+            if (notification && !notification.isRead) {
+                notification.isRead = true;
+                this.unreadCount = Math.max(0, this.unreadCount - 1);
+                window.dispatchEvent(new Event('complitrack:notifications-changed'));
+            }
+            this.close();
+            window.location.assign(window.tabUrl?.(targetUrl) || targetUrl);
+        },
         async clearNotifications() {
             if (this.loading || this.markingRead) return;
             this.markingRead = true;
@@ -152,6 +186,7 @@ document.addEventListener('alpine:init', () => {
             try {
                 await axios.patch(apiPath('notifications/clear-all'));
                 this.notifications = [];
+                this.clearConfirmOpen = false;
                 this.previewPage = 1;
                 window.dispatchEvent(new Event('complitrack:notifications-cleared'));
                 await this.refreshUnreadCount();
@@ -161,6 +196,10 @@ document.addEventListener('alpine:init', () => {
             } finally {
                 this.markingRead = false;
             }
+        },
+        requestClearNotifications() {
+            if (this.loading || this.markingRead || this.previewItems().length === 0) return;
+            this.clearConfirmOpen = true;
         },
         formatActivityTime(value) {
             const date = value ? new Date(value) : null;
@@ -278,6 +317,7 @@ document.addEventListener('alpine:init', () => {
 
     Alpine.data('resourcePage', (config) => ({
         notificationTimer: null,
+        notificationDeepLinkHandled: false,
         endpoint: config.endpoint,
         directoryPage: config.directoryPage || false,
         unreadOnly: false,
@@ -491,6 +531,13 @@ document.addEventListener('alpine:init', () => {
                 this.summary = data.summary || null;
                 if (this.endpoint === 'notifications') this.notificationUnreadCount = Number(data.meta?.unreadCount ?? 0);
                 this.page = this.meta.currentPage || page;
+                if (this.endpoint === 'notifications' && !this.notificationDeepLinkHandled) {
+                    const notificationId = new URLSearchParams(window.location.search).get('notificationId');
+                    if (notificationId && !this.viewingSentBroadcasts) {
+                        this.notificationDeepLinkHandled = true;
+                        this.openRecordDetails({ _id: notificationId });
+                    }
+                }
             } catch (error) {
                 if (version === this.requestVersion && !this.resourceDisposed) {
                     const fallback = this.endpoint === 'notifications'

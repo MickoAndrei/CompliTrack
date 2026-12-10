@@ -2,17 +2,49 @@
 
 namespace App\Services;
 
+use App\Models\Audit;
 use App\Models\ComplianceCheck;
 use App\Models\User;
+use App\Support\CarTimeline;
 use App\Support\MongoId;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /** V64 CAR Part 2, independent verification and ATL concurrence lifecycle. */
 class CorrectiveActionWorkflow
 {
+    private const ACTIVE = ['open', 'in_progress', 'returned_for_revision'];
+
     public function __construct(private readonly RoleScopeService $scopes, private readonly AuditLogService $logs) {}
+
+    public static function requiresPlanReview(ComplianceCheck $check): bool
+    {
+        return (int) ($check->workflowVersion ?? 1) >= 2
+            && ($check->planReview !== null || !collect($check->correctionHistory ?? [])->contains('action', 'submit'));
+    }
+
+    public static function acceptsEvidence(ComplianceCheck $check, bool $immediateCorrection = false): bool
+    {
+        if ($check->result !== 'non_compliant' || !in_array($check->correctiveStatus, self::ACTIVE, true)) {
+            return false;
+        }
+        if (!self::requiresPlanReview($check)) { return true; }
+
+        return filled($check->issuedAt) && ($immediateCorrection || ($check->planReview['decision'] ?? null) === 'approved');
+    }
+
+    public static function evidenceWriteFilter(ComplianceCheck $check): array
+    {
+        return [
+            '_id' => MongoId::parse((string) $check->getKey()),
+            'result' => 'non_compliant',
+            'correctiveStatus' => $check->getRawOriginal('correctiveStatus'),
+            'recordVersion' => $check->getRawOriginal('recordVersion'),
+        ];
+    }
 
     public function savePlan(User $actor, ComplianceCheck $check, array $data, Request $request): ComplianceCheck
     {
@@ -21,44 +53,73 @@ class CorrectiveActionWorkflow
             && (string) $check->departmentId === (string) $actor->departmentId, 403);
         abort_unless((int) ($check->workflowVersion ?? 1) < 2 || filled($check->issuedAt ?? null), 403,
             'This draft CAR has not been externally authorized and issued.');
-        abort_unless(in_array($check->correctiveStatus, ['open', 'in_progress', 'returned_for_revision'], true), 409,
+        abort_unless($check->result === 'non_compliant' && in_array($check->correctiveStatus, self::ACTIVE, true), 409,
             'This corrective action is not accepting a Part 2 update.');
         $recordVersion = (int) ($check->recordVersion ?? 0);
         $storedVersion = $check->getRawOriginal('recordVersion');
         abort_unless((int) $data['version'] === $recordVersion, 409, 'The corrective action changed. Reload before saving.');
 
+        $action = $data['action'];
+        $phased = self::requiresPlanReview($check);
+        $decision = $check->planReview['decision'] ?? null;
+        if ($phased && $action === 'submit') {
+            abort_unless($decision === 'approved', 409, 'The auditor must approve the action plan before you request verification.');
+            if (empty($check->evidenceResponses) && !\App\Models\ArchiveDocument::whereIn('_id', $check->linkedArchiveIds ?? [])
+                ->whereNull('deletedAt')->exists()) {
+                throw ValidationException::withMessages(['evidence' => 'Attach evidence or record a permitted evidence reference before requesting verification.']);
+            }
+            $data = ['implementation' => $data['implementation'] ?? null] + ($check->part2 ?? []);
+        } elseif ($phased) {
+            abort_if(in_array($decision, ['pending', 'approved'], true), 409, 'The submitted action plan is locked.');
+        } else {
+            abort_if($action === 'submit_plan', 409, 'This CAR is already using the existing verification workflow.');
+        }
+        if ($action === 'draft') {
+            $data += $check->part2 ?? [];
+        }
+        $now = now()->utc();
         $plan = [
-            'rootCause' => trim($data['rootCause']),
-            'correction' => trim($data['correction']),
-            'correctiveAction' => trim($data['correctiveAction']),
-            'implementation' => trim((string) ($data['implementation'] ?? '')) ?: null,
-            'targetDate' => $data['targetDate'],
+            'rootCause' => trim((string) ($data['rootCause'] ?? '')),
+            'correction' => trim((string) ($data['correction'] ?? '')),
+            'correctiveAction' => trim((string) ($data['correctiveAction'] ?? '')),
+            'implementation' => !$phased || $action === 'submit' ? (trim((string) ($data['implementation'] ?? '')) ?: null)
+                : ($check->part2['implementation'] ?? null),
+            'targetDate' => $data['targetDate'] ?? null,
             'recordedBy' => (string) $actor->getKey(),
-            'recordedAt' => now()->utc()->toIso8601String(),
+            'recordedAt' => $now->toIso8601String(),
         ];
-        if ($data['action'] === 'submit') {
-            foreach (['rootCause', 'correction', 'correctiveAction', 'implementation'] as $field) {
-                if (mb_strlen(trim((string) ($plan[$field] ?? ''))) < 5) {
-                    throw ValidationException::withMessages([$field => 'Provide a specific response of at least 5 characters before requesting verification.']);
+        if ($action !== 'draft') {
+            $required = ['rootCause', 'correction', 'correctiveAction'];
+            if ($action === 'submit') { $required[] = 'implementation'; }
+            foreach ($required as $field) {
+                if (mb_strlen((string) $plan[$field]) < 5) {
+                    throw ValidationException::withMessages([$field => 'Provide a specific response of at least 5 characters.']);
                 }
             }
         }
-        $next = $data['action'] === 'submit' ? 'awaiting_verification' : 'in_progress';
-        $now = now()->utc();
-        $event = ['id' => (string) Str::uuid(), 'action' => $data['action'], 'plan' => $plan,
+        $next = $action === 'submit' ? 'awaiting_verification' : 'in_progress';
+        $event = ['id' => (string) Str::uuid(), 'action' => $action, 'plan' => $plan,
             'actor' => (string) $actor->getKey(), 'at' => $now->toIso8601String()];
+        $description = match ($action) {
+            'submit_plan' => 'Action plan submitted for approval.',
+            'submit' => 'Corrective action submitted for independent verification.',
+            default => 'Corrective action draft saved.',
+        };
         $statusEvent = ['status' => $next, 'previousStatus' => $check->correctiveStatus,
-            'changedByUserId' => $actor->getKey(), 'remarks' => $data['action'] === 'submit'
-                ? 'Corrective action submitted for independent verification.' : 'Corrective action draft saved.',
-            'timestamp' => $now];
+            'changedByUserId' => $actor->getKey(), 'remarks' => $description, 'timestamp' => $now];
+        $review = $action === 'submit_plan' ? ['planReview' => ['decision' => 'pending', 'submittedAt' => $event['at']]] : [];
         $query = ComplianceCheck::where('_id', $check->getKey())->where('correctiveStatus', $check->getRawOriginal('correctiveStatus'));
         $storedVersion === null ? $query->whereRaw(['recordVersion' => ['$exists' => false]]) : $query->where('recordVersion', (int) $storedVersion);
         $modified = $query->update(['part2' => $plan, 'correctiveStatus' => $next, 'recordVersion' => $recordVersion + 1,
             'correctionHistory' => array_merge($check->correctionHistory ?? [], [$event]),
-            'statusHistory' => array_merge($check->statusHistory ?? [], [$statusEvent])]);
+            'statusHistory' => array_merge($check->statusHistory ?? [], [$statusEvent])] + $review);
         abort_unless($modified === 1, 409, 'The corrective action changed. Reload before saving.');
-        $this->logs->record($request, $data['action'] === 'submit' ? 'Requested corrective-action verification' : 'Saved corrective-action draft', 'compliance_check', $check->getKey());
-        if ($data['action'] === 'submit') {
+        $this->logs->record($request, $description, 'compliance_check', $check->getKey());
+        if ($action === 'submit_plan') {
+            app(NotificationDispatchService::class)->persist($check->auditorId, 'car:'.$check->getKey().':plan:'.($recordVersion + 1),
+                'car_plan_submitted', 'Corrective action plan ready for approval',
+                $check->checkCode.' has a proposed action plan to review.', $actor->getKey(), $check->getKey(), '/auditor/corrective-actions');
+        } elseif ($action === 'submit') {
             $recipient = $check->verifierId ?: $check->auditorId;
             app(NotificationDispatchService::class)->persist($recipient, 'car:'.$check->getKey().':verification:'.($recordVersion + 1),
                 'corrective_evidence_submitted', 'Corrective action ready for verification',
@@ -68,6 +129,39 @@ class CorrectiveActionWorkflow
         return $check->fresh();
     }
 
+    public function reviewPlan(User $actor, ComplianceCheck $check, array $data, Request $request): void
+    {
+        abort_unless($actor->isActive && (int) $actor->roleId === 2
+            && (string) $check->auditorId === (string) $actor->getKey()
+            && $this->scopes->canAccessDepartment($actor, MongoId::parse((string) $check->departmentId)), 403);
+        abort_unless($check->result === 'non_compliant' && $check->correctiveStatus === 'in_progress'
+            && ($check->planReview['decision'] ?? null) === 'pending', 409, 'This action plan is no longer awaiting review.');
+        $now = now()->utc();
+        $approved = $data['decision'] === 'approve';
+        $status = $approved ? 'in_progress' : 'returned_for_revision';
+        $review = array_replace($check->planReview, [
+            'decision' => $approved ? 'approved' : 'returned',
+            'remarks' => trim((string) ($data['remarks'] ?? '')),
+            'reviewedBy' => (string) $actor->getKey(), 'reviewedAt' => $now->toIso8601String(),
+        ]);
+        $modified = ComplianceCheck::where('_id', $check->getKey())->where('correctiveStatus', 'in_progress')
+            ->where('recordVersion', (int) $data['version'])->where('planReview.decision', 'pending')
+            ->update(['planReview' => $review, 'correctiveStatus' => $status, 'recordVersion' => (int) $data['version'] + 1,
+                'planReviewHistory' => array_merge($check->planReviewHistory ?? [], [$review]),
+                'statusHistory' => array_merge($check->statusHistory ?? [], [[
+                    'status' => $status, 'previousStatus' => 'in_progress', 'changedByUserId' => $actor->getKey(),
+                    'remarks' => ($approved ? 'Action plan approved.' : 'Action plan returned for revision.').' '.$review['remarks'],
+                    'timestamp' => $now,
+                ]])]);
+        abort_unless($modified === 1, 409, 'The action plan changed. Reload before reviewing.');
+        $title = $approved ? 'Corrective action plan approved' : 'Corrective action plan returned';
+        $this->logs->record($request, $title, 'compliance_check', $check->getKey());
+        app(NotificationDispatchService::class)->persist($check->auditeeId, 'car:'.$check->getKey().':plan-review:'.((int) $data['version'] + 1),
+            $approved ? 'car_plan_approved' : 'car_plan_returned', $title,
+            $check->checkCode.': '.($approved ? 'Carry out the plan and attach implementation evidence.' : $review['remarks']),
+            $actor->getKey(), $check->getKey(), '/auditee/my-findings?detail='.$check->getKey().'#corrective');
+    }
+
     public function verify(User $actor, ComplianceCheck $check, array $data, Request $request): ComplianceCheck
     {
         abort_unless($actor->isActive && (int) $actor->roleId === 2, 403);
@@ -75,7 +169,7 @@ class CorrectiveActionWorkflow
         abort_unless($verifierId === (string) $actor->getKey() && (string) $check->auditeeId !== (string) $actor->getKey(), 403,
             'Only the designated independent verifier can record this assessment.');
         abort_unless($this->scopes->canAccessDepartment($actor, MongoId::parse((string) $check->departmentId)), 403);
-        abort_unless($check->correctiveStatus === 'awaiting_verification', 409, 'This CAR is not awaiting verification.');
+        abort_unless($this->isAwaitingVerification($check), 409, 'This CAR is not awaiting verification.');
         $recordVersion = (int) ($check->recordVersion ?? 0);
         $storedVersion = $check->getRawOriginal('recordVersion');
         abort_unless((int) $data['version'] === $recordVersion, 409, 'The CAR changed. Reload before verifying.');
@@ -97,10 +191,7 @@ class CorrectiveActionWorkflow
             ]])]);
         abort_unless($modified === 1, 409, 'The CAR changed. Reload before verifying.');
         $this->logs->record($request, 'Recorded corrective-action verification '.$data['result'], 'compliance_check', $check->getKey());
-        $recipient = $data['result'] === 'pass' ? $check->atlReviewerId : $check->auditeeId;
-        if (!$recipient && $data['result'] === 'pass' && filled($check->sourceAuditId)) {
-            $recipient = \App\Models\Audit::find($check->sourceAuditId)?->reviewerId;
-        }
+        $recipient = $data['result'] === 'pass' ? $this->atlReviewerId($check) : $check->auditeeId;
         if ($recipient) {
             app(NotificationDispatchService::class)->persist($recipient, 'car:'.$check->getKey().':verification:'.$attempt['id'],
                 $data['result'] === 'pass' ? 'car_closure_recommended' : 'car_verification_failed',
@@ -114,22 +205,26 @@ class CorrectiveActionWorkflow
 
     public function concur(User $actor, ComplianceCheck $check, array $data, Request $request): ComplianceCheck
     {
-        abort_unless($actor->isActive && (int) $actor->roleId === 1 && $check->correctiveStatus === 'closure_recommended', 403);
+        abort_unless($this->canConcur($actor, $check), 403);
+        $verification = collect($check->verificationHistory ?? [])->last();
+        abort_unless(($verification['result'] ?? null) === 'pass', 409, 'A passing verification is required before ATL concurrence.');
         $recordVersion = (int) ($check->recordVersion ?? 0);
         $storedVersion = $check->getRawOriginal('recordVersion');
         abort_unless((int) $data['version'] === $recordVersion, 409, 'The CAR changed. Reload before recording concurrence.');
         $next = $data['decision'] === 'concur' ? 'atl_endorsed' : 'returned_for_revision';
         $now = now()->utc();
-        $review = ['id' => (string) Str::uuid(), 'decision' => $data['decision'], 'remarks' => trim($data['remarks']),
+        $review = ['id' => (string) Str::uuid(), 'verificationId' => $verification['id'] ?? null,
+            'decision' => $data['decision'], 'remarks' => trim($data['remarks']),
             'reviewedBy' => (string) $actor->getKey(), 'reviewedAt' => $now->toIso8601String()];
         $query = ComplianceCheck::where('_id', $check->getKey())->where('correctiveStatus', 'closure_recommended');
         $storedVersion === null ? $query->whereRaw(['recordVersion' => ['$exists' => false]]) : $query->where('recordVersion', (int) $storedVersion);
+        $assignment = $check->atlReviewerId || $check->sourceAuditId ? [] : ['atlReviewerId' => (string) $actor->getKey()];
         $modified = $query->update(['correctiveStatus' => $next, 'recordVersion' => $recordVersion + 1,
             'atlReviewHistory' => array_merge($check->atlReviewHistory ?? [], [$review]),
             'statusHistory' => array_merge($check->statusHistory ?? [], [[
                 'status' => $next, 'previousStatus' => 'closure_recommended', 'changedByUserId' => $actor->getKey(),
                 'remarks' => $review['remarks'], 'timestamp' => $now,
-            ]])]);
+            ]])] + $assignment);
         abort_unless($modified === 1, 409, 'The CAR changed. Reload before recording concurrence.');
         $this->logs->record($request, 'Recorded ATL CAR concurrence decision', 'compliance_check', $check->getKey());
         app(NotificationDispatchService::class)->persist($check->auditeeId, 'car:'.$check->getKey().':atl:'.$review['id'],
@@ -138,5 +233,118 @@ class CorrectiveActionWorkflow
             $check->checkCode.': '.$review['remarks'], $actor->getKey(), $check->getKey(), '/auditee/my-findings?detail='.$check->getKey());
 
         return $check->fresh();
+    }
+
+    public function isAwaitingVerification(ComplianceCheck $check): bool
+    {
+        return $check->result === 'non_compliant' && $check->correctiveStatus === 'awaiting_verification'
+            && ((int) ($check->workflowVersion ?? 1) < 2 || filled($check->issuedAt));
+    }
+
+    public function canConcur(User $actor, ComplianceCheck $check): bool
+    {
+        if ($check->correctiveStatus !== 'closure_recommended' || !$this->isAtlInScope($actor, $check)) { return false; }
+        $reviewerId = $this->atlReviewerId($check);
+
+        return $reviewerId !== null ? $reviewerId === (string) $actor->getKey()
+            : $actor->archiveResponsibility === 'cluster_administrator'
+                && preg_match('/^[a-f0-9]{24}$/i', $actor->archiveCluster ?? '') === 1;
+    }
+
+    public function canRecordClosure(User $actor, ComplianceCheck $check): bool
+    {
+        return $this->closureBasis($check) !== null && $this->isAssignedToClose($actor, $check);
+    }
+
+    public function recordClosure(User $actor, ComplianceCheck $check, array $data, Request $request): ComplianceCheck
+    {
+        abort_unless($this->isAssignedToClose($actor, $check), 403, 'Only the designated ATL can record official closure for this CAR.');
+        $basis = $this->closureBasis($check);
+        abort_unless($basis, 409, 'Official closure requires passing verification and ATL concurrence for the same review.');
+        $version = (int) ($check->recordVersion ?? 0);
+        abort_unless((int) $data['version'] === $version, 409, 'The CAR changed. Reload before recording closure.');
+
+        $timezone = config('system.timezone', 'Asia/Manila');
+        $date = Carbon::createFromFormat('!Y-m-d', $data['closedDate'], $timezone);
+        $earliestDate = $basis['reviewedAt']->setTimezone($timezone)->startOfDay();
+        if ($date->lt($earliestDate) || $date->gt(now($timezone)->startOfDay())) {
+            throw ValidationException::withMessages([
+                'closedDate' => 'Enter the official closed-out date, on or after ATL concurrence and no later than today.',
+            ]);
+        }
+
+        $now = now()->utc();
+        $closure = [
+            'closedDate' => $data['closedDate'], 'approvalReference' => trim($data['approvalReference']),
+            'remarks' => trim($data['remarks']), 'recordedBy' => (string) $actor->getKey(),
+            'recordedByName' => $actor->fullName, 'recordedAt' => $now->toIso8601String(),
+            'verificationId' => $basis['verification']['id'] ?? null, 'atlReviewId' => $basis['review']['id'] ?? null,
+        ];
+        DB::connection('mongodb')->transaction(function () use ($actor, $check, $version, $date, $now, $closure, $request) {
+            $query = ComplianceCheck::where('_id', $check->getKey())->where('correctiveStatus', $check->getRawOriginal('correctiveStatus'))
+                ->whereNull('officialClosure');
+            $check->getRawOriginal('recordVersion') === null ? $query->whereRaw(['recordVersion' => ['$exists' => false]])
+                : $query->where('recordVersion', $version);
+            $modified = $query->update([
+                'correctiveStatus' => 'officially_closed', 'closedAt' => $date->copy()->utc(),
+                'officialClosure' => $closure, 'recordVersion' => $version + 1,
+                'statusHistory' => array_merge($check->statusHistory ?? [], [[
+                    'status' => 'officially_closed', 'previousStatus' => $check->correctiveStatus,
+                    'changedByUserId' => $actor->getKey(), 'remarks' => $closure['remarks'], 'timestamp' => $now,
+                ]]),
+            ]);
+            abort_unless($modified === 1, 409, 'The CAR changed. Reload before recording closure.');
+            if ($check->auditeeId) {
+                app(NotificationDispatchService::class)->persist($check->auditeeId, 'car:'.$check->getKey().':official-closure',
+                    'car_officially_closed', 'Corrective action officially closed',
+                    $check->checkCode.' was officially closed on '.$date->format('M j, Y').'.',
+                    $actor->getKey(), $check->getKey(), '/auditee/my-findings?detail='.$check->getKey().'#corrective');
+            }
+            $this->logs->record($request, 'Recorded official CAR closure', 'compliance_check', $check->getKey());
+        });
+
+        return $check->fresh();
+    }
+
+    private function isAssignedToClose(User $actor, ComplianceCheck $check): bool
+    {
+        if (!$this->isAtlInScope($actor, $check)) { return false; }
+        $latestReview = collect($check->atlReviewHistory ?? [])->last();
+        $reviewerId = $this->atlReviewerId($check) ?? ($latestReview['reviewedBy'] ?? null);
+
+        return (string) $actor->getKey() === (string) $reviewerId;
+    }
+
+    private function isAtlInScope(User $actor, ComplianceCheck $check): bool
+    {
+        return $actor->isActive && (int) $actor->roleId === 1
+            && (string) $actor->getKey() !== (string) $check->auditeeId
+            && $this->scopes->canAccessDepartment($actor, MongoId::parse((string) $check->departmentId));
+    }
+
+    private function atlReviewerId(ComplianceCheck $check): ?string
+    {
+        $reviewerId = $check->atlReviewerId ?: ($check->sourceAuditId ? Audit::find($check->sourceAuditId)?->reviewerId : null);
+
+        return $reviewerId ? (string) $reviewerId : null;
+    }
+
+    private function closureBasis(ComplianceCheck $check): ?array
+    {
+        if ($check->result !== 'non_compliant' || ((int) ($check->workflowVersion ?? 1) >= 2 && empty($check->issuedAt))
+            || !in_array($check->correctiveStatus, ['atl_endorsed', 'pending_official_closure'], true)) {
+            return null;
+        }
+        $verification = collect($check->verificationHistory ?? [])->last();
+        $review = collect($check->atlReviewHistory ?? [])->last();
+        $verifiedAt = CarTimeline::date($verification['verifiedAt'] ?? null);
+        $reviewedAt = CarTimeline::date($review['reviewedAt'] ?? null);
+        if (($verification['result'] ?? null) !== 'pass' || ($review['decision'] ?? null) !== 'concur'
+            || !$verifiedAt || !$reviewedAt || $reviewedAt->lt($verifiedAt)
+            || (filled($review['verificationId'] ?? null) && $review['verificationId'] !== ($verification['id'] ?? null))) {
+            return null;
+        }
+
+        return compact('verification', 'review', 'reviewedAt');
     }
 }

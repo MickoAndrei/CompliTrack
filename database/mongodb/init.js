@@ -48,6 +48,7 @@ database.audit_plans.createIndex(
 database.audit_plans.createIndex({ status: 1, updatedAt: -1 }, { name: "audit_plans_status_updated" });
 database.audit_plans.createIndex({ createdBy: 1, createdAt: -1 }, { name: "audit_plans_created_by" });
 database.compliance_checks.createIndex({ checkCode: 1 }, { unique: true, name: "checks_code_unique" });
+database.compliance_checks.createIndex({ sourceResultItemKey: 1 }, { unique: true, partialFilterExpression: { sourceResultItemKey: { $type: "string" } }, name: "checks_source_result_item_unique" });
 database.audits.createIndex({ auditCode: 1 }, { unique: true, name: "audits_code_unique" });
 database.audits.createIndex({ assignmentKey: 1 }, { unique: true, sparse: true, name: "audits_assignment_key_unique" });
 database.audits.createIndex({ auditorId: 1, departmentId: 1, createdAt: -1 }, { name: "audits_auditor_department" });

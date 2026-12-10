@@ -55,6 +55,7 @@
     @auth @unless(request()->is('/', 'login', 'forgot-password', 'reset-password'))
         <link rel="stylesheet" href="{{ asset('css/appearance.css') }}?v={{ filemtime(public_path('css/appearance.css')) }}">
     @endunless @endauth
+    @auth @if ($portalRole === 3)<link rel="stylesheet" href="{{ asset('css/auditee-oversight.css') }}?v={{ filemtime(public_path('css/auditee-oversight.css')) }}">@endif @endauth
     @auth<link rel="stylesheet" href="{{ asset('css/chevrons.css') }}?v={{ filemtime(public_path('css/chevrons.css')) }}">@endauth
 </head>
 <body class="min-h-screen @yield('body-class')" data-user-id="{{ auth()->id() }}" data-portal-role="{{ auth()->user()?->roleId }}">

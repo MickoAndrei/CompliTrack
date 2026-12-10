@@ -126,42 +126,46 @@ class _DepartmentManagementScreenState
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
                   color: const Color(0xFFF8F9FA),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       // Campus / Scope Dropdown Badge
-                      Container(
-                        height: 42,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'Assigned organizational scope',
-                              style: TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: Color(0xFF1E293B),
+                      Expanded(
+                        child: Container(
+                          height: 42,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                          ),
+                          child: const Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Assigned organizational scope',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: 'Inter',
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
+                                    color: Color(0xFF1E293B),
+                                  ),
+                                ),
                               ),
-                            ),
-                            SizedBox(width: 8),
-                            Icon(
-                              Icons.arrow_downward,
-                              size: 14,
-                              color: Color(0xFF64748B),
-                            ),
-                          ],
+                              SizedBox(width: 4),
+                              Icon(
+                                Icons.arrow_downward,
+                                size: 14,
+                                color: Color(0xFF64748B),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-
-                      // Add Dept CTA Button
-                      if (canManage)
+                      if (canManage) ...[
+                        const SizedBox(width: 8),
+                        // Add Dept CTA Button
                         Material(
                           color: const Color(0xFFFBBF24),
                           borderRadius: BorderRadius.circular(10),
@@ -171,7 +175,7 @@ class _DepartmentManagementScreenState
                             child: Container(
                               height: 42,
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 14, vertical: 8),
+                                  horizontal: 12, vertical: 8),
                               child: const Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
@@ -180,12 +184,12 @@ class _DepartmentManagementScreenState
                                     size: 18,
                                     color: Color(0xFF0F172A),
                                   ),
-                                  SizedBox(width: 6),
+                                  SizedBox(width: 4),
                                   Text(
                                     'Add Dept',
                                     style: TextStyle(
                                       fontFamily: 'Inter',
-                                      fontSize: 14,
+                                      fontSize: 13,
                                       fontWeight: FontWeight.bold,
                                       color: Color(0xFF0F172A),
                                     ),
@@ -195,6 +199,7 @@ class _DepartmentManagementScreenState
                             ),
                           ),
                         ),
+                      ],
                     ],
                   ),
                 ),
@@ -302,11 +307,11 @@ class _DepartmentCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(16),
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: Column(
@@ -318,16 +323,16 @@ class _DepartmentCard extends StatelessWidget {
             children: [
               Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(
                   color: const Color(0xFFFEF3C7),
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(4),
                 ),
                 child: Text(
                   department.departmentCode,
                   style: const TextStyle(
                     fontFamily: 'Inter',
-                    fontSize: 12.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.bold,
                     color: Color(0xFF0F172A),
                   ),
@@ -337,40 +342,41 @@ class _DepartmentCard extends StatelessWidget {
                 department.campusName,
                 style: const TextStyle(
                   fontFamily: 'Inter',
-                  fontSize: 13,
+                  fontSize: 11.5,
                   color: Color(0xFF64748B),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 4),
 
           // Department Name
           Text(
             department.departmentName,
             style: const TextStyle(
               fontFamily: 'Inter',
-              fontSize: 17,
+              fontSize: 13.5,
               fontWeight: FontWeight.bold,
               color: Color(0xFF0F172A),
             ),
           ),
-          const SizedBox(height: 4),
-
-          // College Name
-          Text(
-            department.collegeName,
-            style: const TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 13.5,
-              color: Color(0xFF64748B),
+          if (department.collegeName.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            // College Name
+            Text(
+              department.collegeName,
+              style: const TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 11,
+                color: Color(0xFF64748B),
+              ),
             ),
-          ),
+          ],
 
           if (canManage) ...[
             // Divider Line
             const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
+              padding: EdgeInsets.symmetric(vertical: 4),
               child: Divider(
                 height: 1,
                 thickness: 1,
@@ -388,14 +394,14 @@ class _DepartmentCard extends StatelessWidget {
                     'Edit',
                     style: TextStyle(
                       fontFamily: 'Inter',
-                      fontSize: 13,
+                      fontSize: 12,
                       fontWeight: FontWeight.bold,
                       color: Color(0xFF2563EB),
                     ),
                   ),
                 ),
                 const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 8),
+                  padding: EdgeInsets.symmetric(horizontal: 6),
                   child: Text(
                     '·',
                     style: TextStyle(
@@ -410,7 +416,7 @@ class _DepartmentCard extends StatelessWidget {
                     'Delete',
                     style: TextStyle(
                       fontFamily: 'Inter',
-                      fontSize: 13,
+                      fontSize: 12.5,
                       fontWeight: FontWeight.bold,
                       color: Color(0xFFEF4444),
                     ),

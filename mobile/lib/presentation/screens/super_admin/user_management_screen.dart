@@ -24,6 +24,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
 
   int? _selectedRoleId;
   bool _isLoading = true;
+  Object? _error;
   List<UserModel> _users = [];
   UserModel? _editingUser;
   bool _isCreatingUser = false;
@@ -69,7 +70,10 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
   }
 
   Future<void> _loadUsers() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
     try {
       final results = await _userRepository.getUsers(
         roleId: _selectedRoleId,
@@ -84,14 +88,10 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     } catch (error) {
       if (mounted) {
         setState(() {
+          _error = error;
           _users = [];
           _isLoading = false;
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Could not load users from database: $error'),
-          ),
-        );
       }
     }
   }
@@ -490,14 +490,40 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                       ? const Center(
                           child: CircularProgressIndicator(
                               color: AppColors.ustpNavy))
-                      : _users.isEmpty
-                          ? const EmptyState(
-                              title: 'No users found',
-                              subtitle:
-                                  'No users match your filter or search query.',
-                              icon: AppIcons.users,
+                      : _error != null
+                          ? Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                                    child: Text(
+                                      'Could not load users from database.\n$_error',
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        fontFamily: 'Inter',
+                                        fontSize: 13.5,
+                                        color: Color(0xFF64748B),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  OutlinedButton.icon(
+                                    onPressed: _loadUsers,
+                                    icon: const Icon(Icons.refresh_rounded, size: 16),
+                                    label: const Text('Retry'),
+                                  ),
+                                ],
+                              ),
                             )
-                          : RefreshIndicator(
+                          : _users.isEmpty
+                              ? const EmptyState(
+                                  title: 'No users found',
+                                  subtitle:
+                                      'No users match your filter or search query.',
+                                  icon: AppIcons.users,
+                                )
+                              : RefreshIndicator(
                               color: AppColors.ustpNavy,
                               onRefresh: _loadUsers,
                               child: ListView.builder(
@@ -542,11 +568,11 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
 
   Widget _buildUserCard(UserModel user) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(16),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: Column(
@@ -560,7 +586,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                 user.userCode,
                 style: const TextStyle(
                   fontFamily: 'Inter',
-                  fontSize: 13,
+                  fontSize: 12,
                   fontWeight: FontWeight.w600,
                   color: Color(0xFF64748B),
                 ),
@@ -568,8 +594,8 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
               Row(
                 children: [
                   Container(
-                    width: 8,
-                    height: 8,
+                    width: 7,
+                    height: 7,
                     decoration: BoxDecoration(
                       color: user.isActive
                           ? const Color(0xFF10B981)
@@ -577,12 +603,12 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                       shape: BoxShape.circle,
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 5),
                   Text(
                     user.isActive ? 'Active' : 'Inactive',
                     style: TextStyle(
                       fontFamily: 'Inter',
-                      fontSize: 13,
+                      fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: user.isActive
                           ? const Color(0xFF10B981)
@@ -593,45 +619,46 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
 
           // Middle: Full Name
           Text(
             user.fullName,
             style: const TextStyle(
               fontFamily: 'Inter',
-              fontSize: 17,
+              fontSize: 14.5,
               fontWeight: FontWeight.bold,
               color: Color(0xFF0F172A),
             ),
           ),
-          const SizedBox(height: 3),
+          const SizedBox(height: 2),
 
           // Email
           Text(
             user.email,
             style: const TextStyle(
               fontFamily: 'Inter',
-              fontSize: 13.5,
+              fontSize: 12,
               color: Color(0xFF64748B),
             ),
           ),
-          const SizedBox(height: 3),
-
-          // Office / Department
-          Text(
-            user.officeName,
-            style: const TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 13.5,
-              fontWeight: FontWeight.w500,
-              color: Color(0xFF334155),
+          if (user.officeName.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            // Office / Department
+            Text(
+              user.officeName,
+              style: const TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: Color(0xFF334155),
+              ),
             ),
-          ),
+          ],
 
           // Divider Line
           const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
+            padding: EdgeInsets.symmetric(vertical: 8),
             child: Divider(
               height: 1,
               thickness: 1,

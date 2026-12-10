@@ -58,7 +58,7 @@ function openDetail(control, tabOverride) {
     originatingControl = control;
     modalSession += 1;
     detailUrl = control.href;
-    const tab = tabOverride || control.dataset?.resultModalTab || new URL(control.href, window.location.href).hash.slice(1);
+    const tab = tabOverride || control.dataset?.resultModalTab || (detailUrl && new URL(detailUrl, window.location.href).hash.slice(1));
     requestedTab = ['overview', 'evidence', 'corrective'].includes(tab) ? tab : 'overview';
     dialog.querySelector('[data-result-modal-heading]').innerHTML = '<h2 id="audit-result-modal-title">Audit Result Details</h2>';
     dialog.querySelector('[data-result-modal-message]').textContent = '';
@@ -69,7 +69,16 @@ function openDetail(control, tabOverride) {
     scrollLocks.forEach(({ element }) => { element.style.overflow = 'hidden'; });
     dialog.showModal();
     dialog.querySelector('[data-result-modal-close]').focus({ preventScroll: true });
-    loadDetail(requestedTab);
+    if (control.dataset?.resultModalOpen === 'inline') {
+        detailRequest?.abort();
+        dialog.querySelector('[data-result-modal-tabs]').replaceChildren();
+        const body = dialog.querySelector('[data-result-modal-body]');
+        const template = control.parentElement.querySelector('template[data-result-modal-content]');
+        body.setAttribute('aria-busy', 'false');
+        body.replaceChildren(template.content.cloneNode(true));
+    } else {
+        loadDetail(requestedTab);
+    }
 }
 
 document.addEventListener('click', event => {
@@ -121,7 +130,7 @@ if (dialog) {
     });
     const requestedDetail = new URL(window.location.href).searchParams.get('detail');
     if (/^[a-f\d]{24}$/i.test(requestedDetail || '')) {
-        const control = [...document.querySelectorAll('[data-result-modal-open]')]
+        const control = [...document.querySelectorAll('a[data-result-modal-open][href]')]
             .find(element => new URL(element.href).pathname === `/auditee/finding-details/${requestedDetail}`);
         openDetail(control || { href: `/auditee/finding-details/${requestedDetail}` }, window.location.hash.slice(1));
         const url = new URL(window.location.href);

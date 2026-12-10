@@ -979,6 +979,40 @@ class AuditPlanAcceptanceMongoTest extends TestCase
         $this->actingAs($this->atl)->getJson($url)->assertUnauthorized();
     }
 
+    public function test_explicit_plan_approvers_can_read_retained_assignments_for_returned_plans(): void
+    {
+        $audit = $this->publishSyntheticAssignment();
+        $plan = $this->planDocument->fresh();
+        $planData = $plan->auditPlan;
+        $planData['status'] = 'returned';
+        $plan->forceFill(['auditPlan' => $planData])->save();
+        $id = (string) $plan->getKey();
+
+        // Approval permission is explicit; the built-in Super Admin role alone is not enough.
+        \App\Models\Role::create(['roleId' => 0, 'permissions' => [\App\Services\AuditPlanPermissions::APPROVE]]);
+        $approver = User::create(['fullName' => 'Synthetic Plan Approver', 'roleId' => 0, 'isActive' => true]);
+        $this->actingAs($approver)->getJson('/api/v1/audit-plans/'.$id.'/assignments')->assertOk()
+            ->assertJsonPath('summary.total', 1)
+            ->assertJsonPath('data.0.id', (string) $audit->getKey())
+            ->assertJsonPath('planContext.status', 'returned')
+            ->assertJsonPath('planContext.hasPublishedAssignments', true)
+            ->assertHeader('Cache-Control', 'no-store, private');
+    }
+
+    public function test_approver_assignment_reads_remain_within_the_approvers_current_unit_scope(): void
+    {
+        $audit = $this->publishSyntheticAssignment();
+        $outside = $audit->replicate(['publicationAssignmentKey', 'assignmentKey']);
+        $outside->forceFill(['departmentId' => $this->otherAuditee->departmentId, 'departmentName' => 'OUTSIDE-APPROVAL-SCOPE',
+            'auditorId' => $this->otherAuditee->getKey(), 'auditCode' => 'SYN-OUTSIDE-APPROVAL-SCOPE'])->save();
+        \App\Models\Role::create(['roleId' => 2, 'permissions' => [\App\Services\AuditPlanPermissions::APPROVE]]);
+        $url = '/api/v1/audit-plans/'.$this->planDocument->getKey().'/assignments';
+
+        $response = $this->actingAs($this->auditor)->getJson($url)->assertOk()
+            ->assertJsonPath('summary.total', 1)->assertJsonPath('data.0.id', (string) $audit->getKey());
+        $this->assertStringNotContainsString('OUTSIDE-APPROVAL-SCOPE', $response->getContent());
+    }
+
     public function test_v71_unlinked_history_is_scoped_read_only_and_never_fabricates_relationships(): void
     {
         $audit = $this->publishSyntheticAssignment();

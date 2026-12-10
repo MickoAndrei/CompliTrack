@@ -32,6 +32,14 @@ html[data-theme="dark"] .header-notification-panel :is(.header-notification-item
 html[data-theme="dark"] .header-notification-panel :is(button:not(:disabled),a):focus-visible{outline:2px solid var(--appearance-link);outline-offset:2px}
 html[data-theme="dark"] .header-notification-panel > :is(header,footer) :is(button:not(:disabled),a):hover{color:var(--appearance-text)}
 html[data-theme="dark"] .header-notification-panel .header-notification-error{color:#fca5a5}
+html[data-theme="dark"] .notification-action-center .notification-action-summary{border-color:var(--appearance-border)}
+html[data-theme="dark"] .notification-action-center .notification-action-summary>span{background:var(--appearance-elevated);border-color:var(--appearance-border);color:var(--appearance-muted)}
+html[data-theme="dark"] .notification-action-center .notification-action-summary strong{color:var(--appearance-text)}
+html[data-theme="dark"] .notification-action-filters{border-color:var(--appearance-border)}
+html[data-theme="dark"] .notification-action-filters button.is-active{background:var(--appearance-elevated);color:var(--appearance-text)}
+html[data-theme="dark"] .notification-action-center .notification-action-meta>span{color:#ffdf80}
+html[data-theme="dark"] .notification-clear-confirm{background:#302914;border-color:#665522;color:var(--appearance-text)}
+html[data-theme="dark"] .notification-clear-confirm button:not(.is-danger){background:var(--appearance-elevated);color:var(--appearance-text);border-color:var(--appearance-border)}
 html[data-theme="dark"] .ad-v2 .ad-action.ad-primary{background:#ffc52e;color:#142b4d}
 html[data-theme="dark"] .ad-v2 .ad-action:not(.ad-primary){background:var(--appearance-elevated);color:var(--appearance-text);border-color:var(--appearance-border)}
 html[data-theme="dark"] :is(.ad-v2 .ad-success,.ad-v2 .ad-text-green){color:#4ade80}html[data-theme="dark"] .ad-v2 .ad-text-red{color:#fca5a5}html[data-theme="dark"] .ad-v2 .ad-text-amber{color:#fbbf24}html[data-theme="dark"] .ad-v2 .ad-text-blue{color:#93c5fd}

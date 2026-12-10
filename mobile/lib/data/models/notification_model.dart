@@ -9,6 +9,7 @@ class NotificationModel {
   final String message;
   final String? relatedCheckId;
   final String? relatedUserCode;
+  final String? destination;
   final bool isRead;
   final DateTime createdAt;
 
@@ -21,6 +22,7 @@ class NotificationModel {
     required this.message,
     this.relatedCheckId,
     this.relatedUserCode,
+    this.destination,
     required this.isRead,
     required this.createdAt,
   });
@@ -35,6 +37,7 @@ class NotificationModel {
       message: ModelJson.requiredString(json, 'message'),
       relatedCheckId: ModelJson.optionalString(json, 'relatedCheckId'),
       relatedUserCode: ModelJson.optionalString(json, 'relatedUserCode'),
+      destination: ModelJson.optionalString(json, 'destination'),
       isRead: ModelJson.requiredBool(json, 'isRead'),
       createdAt: ModelJson.requiredDateTime(json, 'createdAt'),
     );
@@ -50,6 +53,7 @@ class NotificationModel {
       'message': message,
       'relatedCheckId': relatedCheckId,
       'relatedUserCode': relatedUserCode,
+      'destination': destination,
       'isRead': isRead,
       'createdAt': createdAt.toIso8601String(),
     };

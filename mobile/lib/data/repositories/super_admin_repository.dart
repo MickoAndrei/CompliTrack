@@ -5,10 +5,16 @@ import '../models/super_admin_dashboard_model.dart';
 
 class TechnicalDashboardMetrics {
   final int totalUsers;
+  final int activeUsers;
   final int totalDepts;
   final List<UserGrowthData> userGrowth;
 
-  const TechnicalDashboardMetrics({required this.totalUsers, required this.totalDepts, required this.userGrowth});
+  const TechnicalDashboardMetrics({
+    required this.totalUsers,
+    required this.activeUsers,
+    required this.totalDepts,
+    required this.userGrowth,
+  });
 }
 
 class SuperAdminRepository {
@@ -20,16 +26,35 @@ class SuperAdminRepository {
     final dashboard = ApiResponse.object(response.data);
     final stats = dashboard['stats'];
     final growth = dashboard['userGrowth'];
-    if (stats is! Map || stats['totalUsers'] is! int || stats['cetDepartments'] is! int || growth is! List) {
+    if (stats is! Map) {
       throw const FormatException('Invalid technical dashboard response.');
     }
+    final rawTotal = stats['totalUsers'];
+    final totalUsers = rawTotal is num
+        ? rawTotal.toInt()
+        : int.tryParse('$rawTotal') ?? 0;
+    final rawActive = stats['activeUsers'];
+    final activeUsers = rawActive is num
+        ? rawActive.toInt()
+        : int.tryParse('$rawActive') ?? totalUsers;
+    final rawDepts = stats['cetDepartments'] ?? stats['totalDepts'];
+    final totalDepts = rawDepts is num
+        ? rawDepts.toInt()
+        : int.tryParse('$rawDepts') ?? activeUsers;
+
+    final growthList = growth is List ? growth : const [];
+    final userGrowth = growthList.map((row) {
+      if (row is! Map) {
+        throw const FormatException('Invalid user growth entry.');
+      }
+      return UserGrowthData.fromJson(Map<String, dynamic>.from(row));
+    }).toList();
+
     return TechnicalDashboardMetrics(
-      totalUsers: stats['totalUsers'] as int,
-      totalDepts: stats['cetDepartments'] as int,
-      userGrowth: growth.map((row) {
-        if (row is! Map) throw const FormatException('Invalid user growth entry.');
-        return UserGrowthData.fromJson(Map<String, dynamic>.from(row));
-      }).toList(),
+      totalUsers: totalUsers,
+      activeUsers: activeUsers,
+      totalDepts: totalDepts,
+      userGrowth: userGrowth,
     );
   }
 }

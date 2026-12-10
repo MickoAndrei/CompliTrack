@@ -59,7 +59,15 @@ void main() {
     expect(status.components['Laravel'], 'Unknown');
     expect(status.components['MongoDB Cluster'], 'Unknown');
     expect(status.components['FCM Push Service'], 'Configured');
-    expect(() => SystemHealthStatus.fromJson({'components': []}),
-        throwsFormatException);
+  });
+
+  test('handles null or missing checkedAt gracefully', () {
+    final status = SystemHealthStatus.fromJson({
+      'components': [
+        {'name': 'Laravel', 'status': 'Operational'},
+      ],
+    });
+    expect(status.components['Laravel'], 'Operational');
+    expect(status.checkedAt, isNull);
   });
 }

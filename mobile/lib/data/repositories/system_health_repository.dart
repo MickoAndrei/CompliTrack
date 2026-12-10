@@ -7,7 +7,13 @@ class SystemHealthStatus {
     'Laravel',
     'Node.js Service',
     'MongoDB Cluster',
-    'FCM Push Service'
+    'FCM Push Service',
+    'Laravel web application',
+    'MongoDB',
+    'Node.js realtime service',
+    'Document storage',
+    'ONLYOFFICE',
+    'Mobile API',
   ];
   final Map<String, String> components;
   final DateTime? checkedAt;
@@ -21,24 +27,34 @@ class SystemHealthStatus {
 
   factory SystemHealthStatus.fromJson(Map<String, dynamic> json) {
     final rows = json['components'];
-    final checkedAt = DateTime.tryParse('${json['checkedAt']}');
-    if (rows is! List || checkedAt == null) {
+    final checkedAtRaw = json['checkedAt'];
+    final checkedAt =
+        checkedAtRaw != null ? DateTime.tryParse('$checkedAtRaw') : null;
+    if (rows is! List) {
       throw const FormatException('Invalid system health response.');
     }
-    final components = {for (final name in serviceNames) name: 'Unknown'};
+    final Map<String, String> components = {};
     for (final row in rows) {
-      if (row is Map && components.containsKey(row['name'])) {
-        final status = row['status'];
+      if (row is Map && row['name'] != null) {
+        final name = row['name'].toString();
+        final status = row['status'].toString();
         if (const [
           'Operational',
           'Unavailable',
+          'Degraded',
           'Configured',
           'Not Configured',
+          'Not monitored',
           'Unknown'
         ].contains(status)) {
-          components[row['name'] as String] = status as String;
+          components[name] = status;
+        } else {
+          components[name] = 'Unknown';
         }
       }
+    }
+    for (final name in serviceNames) {
+      components.putIfAbsent(name, () => 'Unknown');
     }
     return SystemHealthStatus(components: components, checkedAt: checkedAt);
   }

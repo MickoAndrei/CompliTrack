@@ -425,6 +425,15 @@ class AuditPlanWorkflow
         abort_unless($write->update($changes) === 1,
             409, 'The plan changed. Reload before saving.');
         app(AuditLogService::class)->record($request, 'Audit plan '.$action, 'archive_document', $archive->getKey());
+        if ($action === 'submit' && $schema >= 2) {
+            foreach (User::where('roleId', 0)->where('isActive', true)->get(['_id']) as $superAdmin) {
+                app(NotificationDispatchService::class)->persist($superAdmin->getKey(),
+                    'audit-plan-submitted:'.$archive->getKey().':'.$plan['version'], 'audit_plan_submitted',
+                    'Audit plan awaiting authorization review',
+                    ($archive->title ?: $archive->originalName ?: 'Audit plan').' was submitted for external authorization review.',
+                    $actor->getKey(), null, '/audit-plans?plan='.(string) $archive->getKey());
+            }
+        }
         return $archive->fresh();
     }
 }

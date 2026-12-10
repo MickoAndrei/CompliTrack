@@ -56,8 +56,9 @@ class ComplianceCheckService
 
         $now = now()->utc();
         $nonCompliant = $data['result'] === 'non_compliant';
+        $checkCode = $this->counters->next('CHK', yearly: true);
         $check = ComplianceCheck::create([
-            'checkCode' => $this->counters->next('CHK', yearly: true),
+            'checkCode' => $checkCode,
             'departmentId' => $departmentId,
             'auditorId' => $actor->getKey(),
             'auditeeId' => $auditeeId,
@@ -65,6 +66,13 @@ class ComplianceCheckService
             'result' => $data['result'],
             'remarks' => $data['remarks'] ?? null,
             'correctiveStatus' => $nonCompliant ? 'open' : null,
+            'carLog' => $nonCompliant ? [
+                'carNo' => $checkCode,
+                'type' => 'Nonconformity',
+                'source' => 'Internal Audit',
+                'dateSubmitted' => $now->toIso8601String(),
+                'issue' => $data['remarks'] ?? '',
+            ] : null,
             'statusHistory' => $nonCompliant ? [[
                 'status' => 'open',
                 'changedByUserId' => $actor->getKey(),
@@ -99,13 +107,8 @@ class ComplianceCheckService
         abort_unless($check->result === 'non_compliant', 422, 'Only a nonconforming check can have a corrective action.');
         abort_if((int) ($check->workflowVersion ?? 1) >= 2, 409,
             'This CAR uses the versioned Part 2, independent verification and ATL concurrence workflow. Use its stage-specific action.');
+        abort_if($nextStatus === 'closed', 403, 'Official CAR closure is recorded by the designated ATL in Corrective Monitoring.');
         $previousStatus = $check->getRawOriginal('correctiveStatus');
-        if ($nextStatus === 'closed') {
-            $permissions = app(CarPermissions::class);
-            abort_unless($permissions->allows($actor, CarPermissions::VERIFY)
-                && $permissions->allows($actor, CarPermissions::CLOSE), 403, 'Explicit CAR verification and closure permissions are required.');
-        }
-
         $allowed = self::allowedTransitions($check);
 
         if (!in_array($nextStatus, $allowed, true)) {
@@ -118,12 +121,6 @@ class ComplianceCheckService
                 'remarks' => 'Remarks are required when reopening or resolving an unknown legacy state.',
             ]);
         }
-        if ($nextStatus === 'closed' && trim((string) $remarks) === '') {
-            throw ValidationException::withMessages([
-                'remarks' => 'Record the corrective-action verification performed before closing this check.',
-            ]);
-        }
-
         $now = now()->utc();
         $update = [
             '$set' => [
@@ -141,9 +138,7 @@ class ComplianceCheckService
             ],
         ];
 
-        if ($nextStatus === 'closed') {
-            $update['$set']['closedAt'] = new UTCDateTime($now->getTimestamp() * 1000);
-        } elseif (\App\Support\CarStatus::canonical($previousStatus) === 'closed') {
+        if (\App\Support\CarStatus::canonical($previousStatus) === 'closed') {
             $update['$unset'] = ['closedAt' => ''];
         }
 
@@ -172,8 +167,9 @@ class ComplianceCheckService
         if ($check->result !== 'non_compliant') { return []; }
         if ((int) ($check->workflowVersion ?? 1) >= 2) { return []; }
         return match ($check->correctiveStatus) {
-            'open' => ['in_progress'], 'in_progress' => ['closed'], 'awaiting_verification' => ['in_progress', 'closed'],
-            'returned_for_revision' => ['in_progress'], 'closed' => ['open'], default => ['open'],
+            'open', 'awaiting_verification', 'returned_for_revision' => ['in_progress'],
+            'in_progress', 'closure_recommended', 'atl_endorsed', 'pending_official_closure', 'officially_closed' => [],
+            'closed' => ['open'], default => ['open'],
         };
     }
 }

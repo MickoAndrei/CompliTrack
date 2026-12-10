@@ -178,7 +178,7 @@ class _CreateCheckScreenState extends State<CreateCheckScreen> {
                 children: [
                   const Expanded(
                     child: Text(
-                      'New Compliance Check',
+                      'Historical Compliance Check',
                       style: TextStyle(
                         fontFamily: 'Poppins',
                         fontSize: 15,
@@ -195,7 +195,53 @@ class _CreateCheckScreenState extends State<CreateCheckScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 5),
+              const SizedBox(height: 6),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEFF6FF),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFBFDBFE)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.info_outline_rounded, size: 14, color: AppColors.info),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: RichText(
+                        text: TextSpan(
+                          style: const TextStyle(
+                            fontSize: 9,
+                            color: AppColors.ustpDark,
+                          ),
+                          children: [
+                            const TextSpan(
+                              text:
+                                  'New audit evaluations belong in assigned audit checklists. ',
+                            ),
+                            WidgetSpan(
+                              alignment: PlaceholderAlignment.middle,
+                              child: GestureDetector(
+                                onTap: () => context.go('/auditor/checks'),
+                                child: const Text(
+                                  'Open My Assigned Audits',
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.ustpNavy,
+                                    decoration: TextDecoration.underline,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
               const _FormLabel('Department'),
               const SizedBox(height: 4),
               _DropdownField<String>(

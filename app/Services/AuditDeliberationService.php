@@ -10,12 +10,11 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
-/** Persists confidential deliberation drafts and finding-linked CAR proposals. */
+/** Persists confidential deliberation drafts and authorized recovery actions. */
 class AuditDeliberationService
 {
     public function __construct(
         private readonly AuditResultWorkflow $results,
-        private readonly CounterService $counters,
         private readonly AuditLogService $logs,
     ) {}
 
@@ -86,45 +85,10 @@ class AuditDeliberationService
         abort_unless((string) $auditee->departmentId === (string) $audit->departmentId, 422,
             'The responsible account must belong to the audited unit.');
 
-        $existing = ComplianceCheck::whereIn('sourceAuditId', [$audit->getKey(), (string) $audit->getKey()])
-            ->where('sourceItemId', $data['itemId'])->first();
-        if ($existing) { return $existing; }
-
-        $now = now()->utc();
-        $check = ComplianceCheck::create([
-            'checkCode' => $this->counters->next('CAR-DRAFT', yearly: true),
-            'departmentId' => $audit->departmentId,
-            'auditorId' => $audit->auditorId,
-            'auditeeId' => $auditee->getKey(),
-            'referenceStandard' => trim((string) ($item['criteria'] ?? $item['reference'] ?? '')) ?: 'Exact criterion recorded in source result',
-            'result' => 'non_compliant',
-            'remarks' => $decision['consensusWording'] ?: $item['finding'],
-            'correctiveStatus' => 'proposed',
-            'statusHistory' => [[
-                'status' => 'proposed', 'changedByUserId' => $actor->getKey(),
-                'remarks' => 'Draft CAR Part 1 prepared from a confirmed finding; external issuance is not recorded.', 'timestamp' => $now,
-            ]],
-            'linkedArchiveIds' => [],
-            'dueDate' => null,
-            'closedAt' => null,
-        ]);
-        $check->forceFill([
-            'workflowVersion' => 2,
-            'recordVersion' => 1,
-            'sourceAuditId' => $audit->getKey(),
-            'sourceItemId' => $data['itemId'],
-            'sourceSubmissionId' => $submission['id'],
-            'sourceSubmissionHash' => $submission['hash'],
-            'sourceEvidenceReferences' => array_values($item['evidence'] ?? []),
-            'sourceReferenceRevisionIds' => array_values($item['referenceRevisionIds'] ?? []),
-            'proposal' => [
-                'issue' => $decision['consensusWording'] ?: $item['finding'],
-                'criterion' => $item['criteria'] ?? $item['reference'] ?? null,
-                'preparedBy' => (string) $actor->getKey(),
-                'preparedAt' => $now->toIso8601String(),
-            ],
-        ])->save();
-        $this->logs->record($request, 'Prepared draft CAR Part 1', 'compliance_check', $check->getKey());
+        $cars = app(AcceptedAuditCarService::class);
+        $cars->prepareStorage();
+        $check = $cars->createForReviewer($audit, $submission, $item, $auditee, $actor);
+        $this->logs->record($request, 'Created or linked Open CAR from accepted finding', 'compliance_check', $check->getKey());
 
         return $check;
     }

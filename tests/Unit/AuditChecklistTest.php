@@ -74,6 +74,28 @@ class AuditChecklistTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
+    public function test_uploaded_files_need_item_level_acknowledgements_but_digital_references_do_not(): void
+    {
+        $archiveId = '000000000000000000000001';
+        $requestId = 'd2a9a82b-c10f-4d36-a367-6bf937d5c993';
+        $item = ['id' => 'item-a', 'evidence' => [['archiveId' => $archiveId, 'requestId' => $requestId]]];
+        $fileRequest = ['id' => $requestId, 'itemId' => 'item-a', 'status' => 'reviewed', 'responses' => [
+            ['method' => 'file', 'archiveId' => $archiveId, 'review' => ['decision' => 'reviewed', 'author' => 'auditor', 'at' => '2026-12-10T00:00:00Z']],
+        ]];
+        $this->assertFalse(AuditChecklist::hasEvidenceReview($item, [$fileRequest]));
+
+        $item['auditeeEvidenceReviews'] = [['attachmentId' => $archiveId, 'reviewerId' => 'auditor']];
+        $this->assertTrue(AuditChecklist::hasEvidenceReview($item, [$fileRequest], 'auditor'));
+        $this->assertFalse(AuditChecklist::hasEvidenceReview($item, [$fileRequest], 'replacement-auditor'));
+
+        $referenceRequest = array_replace($fileRequest, ['responses' => [[
+            'method' => 'digital-reference', 'archiveId' => $archiveId,
+            'review' => ['decision' => 'reviewed', 'author' => 'auditor', 'at' => '2026-12-10T00:00:00Z'],
+        ]]]);
+        unset($item['auditeeEvidenceReviews']);
+        $this->assertTrue(AuditChecklist::hasEvidenceReview($item, [$referenceRequest]));
+    }
+
     public function test_pending_items_cannot_be_submitted(): void
     {
         $this->expectException(ValidationException::class);

@@ -34,6 +34,7 @@
         @endforelse
         @if($actions->count() > 4)<div class="workflow-actions"><a href="/auditee/my-findings?actionable=1">All corrective actions</a><a href="/auditee/evidence-requests">All evidence requests</a></div>@endif
     </section>
+    @include('auditee.organizational-oversight')
     <div class="workflow-grid">
         <section class="workflow-card" aria-labelledby="compliance-title">
             <div class="dashboard-section-heading"><h2 id="compliance-title">Compliance Summary</h2><a href="/auditee/my-findings">All results</a></div>

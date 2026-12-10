@@ -1,11 +1,23 @@
 <section class="plan-assignment-register" :aria-busy="assignmentsLoading" aria-label="Persisted assignment register">
     <p class="plan-note" x-show="!historicalView">These are persisted assignments, including any retained from earlier published versions. Proposed selections in the editor stay inactive until authorized publication.</p>
     <p class="plan-note" x-show="historicalView">Scoped historical records without a recorded plan relationship. These records are read only; no plan relationship has been inferred.</p>
-    <p role="status" x-show="assignmentsLoading">Loading assignments…</p>
-    <div x-show="assignmentsError"><p x-page-notice role="alert" x-text="assignmentsError"></p><button type="button" class="plan-secondary" @click="loadAssignments()">Retry loading assignments</button></div>
+    <div class="plan-actions" x-show="!historicalView && !assignmentsError" aria-live="polite">
+        <span class="plan-note" x-show="assignmentData.planContext" x-text="`Plan status: ${detailRow?.stateLabel || assignmentData.planContext?.status || 'Unknown'}`"></span>
+        <button type="button" class="plan-secondary" @click="loadAssignments()" :disabled="assignmentsLoading">
+            <span x-text="assignmentsLoading ? 'Loading…' : 'Refresh assignments'"></span>
+        </button>
+    </div>
+    <p role="status" x-show="assignmentsLoading">Loading audit assignments...</p>
+    <div x-show="assignmentsError"><p x-page-notice role="alert" x-text="assignmentsError"></p>
+        <button type="button" class="plan-secondary" x-show="assignmentsRetryable" :disabled="assignmentsLoading" @click="retryAssignments()">
+            <span x-text="assignmentsLoading ? 'Loading…' : 'Retry loading assignments'"></span>
+        </button>
+    </div>
     <div x-show="!assignmentsLoading && !assignmentsError">
         <dl class="plan-assignment-counts" aria-label="Assignment summary">
             <div><dt>Total records</dt><dd x-text="assignmentData.summary.total || 0"></dd></div>
+            <div><dt>Assigned auditors</dt><dd x-text="assignmentData.summary.auditors || 0"></dd></div>
+            <div><dt>Departments / offices</dt><dd x-text="assignmentData.summary.departments || 0"></dd></div>
             <div><dt>Preparing</dt><dd x-text="assignmentData.summary.draft || 0"></dd></div>
             <div><dt>In progress</dt><dd x-text="(assignmentData.summary.ready || 0) + (assignmentData.summary.in_progress || 0)"></dd></div>
             <div><dt>Submitted</dt><dd x-text="assignmentData.summary.submitted || 0"></dd></div>
@@ -18,7 +30,10 @@
             <label>Assigned auditor<select x-model="assignmentFilters.auditorId" @change="loadAssignments(1)"><option value="">All auditors</option><template x-for="person in assignmentData.filters.auditors" :key="person.id"><option :value="person.id" x-text="person.name"></option></template></select></label>
             <div class="plan-actions"><button type="submit" class="plan-secondary">Search</button><button type="button" class="plan-secondary" @click="clearAssignmentFilters()">Reset filters</button></div>
         </form>
-        <p role="status" x-show="!assignmentData.data.length">No persisted assignments match this view. Draft selections do not create active assignments.</p>
+        <p role="status" x-show="!assignmentData.data.length && historicalView">No historical assignments match your search or filters.</p>
+        <p role="status" x-show="!assignmentData.data.length && !historicalView && assignmentData.summary.total > 0">No assignments match your search or filters.</p>
+        <p role="status" x-show="!assignmentData.data.length && !historicalView && !assignmentData.summary.total && assignmentData.planContext?.hasPublishedAssignments">No retained assignments are available within your current authorized scope.</p>
+        <p role="status" x-show="!assignmentData.data.length && !historicalView && !assignmentData.summary.total && !assignmentData.planContext?.hasPublishedAssignments">No published assignments yet. Proposed assignments will become active after authorized publication.</p>
         <div class="plan-assignment-records">
             <template x-for="assignment in assignmentData.data" :key="assignment.id"><article class="plan-assignment-record" :class="{'is-linked-record': linkedAssignmentId === assignment.id}">
                 <header><div><h3 x-text="assignment.code || assignment.title"></h3><p x-text="assignment.title"></p></div><span class="plan-state" x-text="assignment.statusLabel"></span></header>

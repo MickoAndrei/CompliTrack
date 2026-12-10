@@ -38,14 +38,17 @@ class AuditeeResultsViewTest extends TestCase
         $this->view('auditee.my-findings', ['summary' => ['total' => 0, 'nonconformities' => 0, 'openCars' => 0],
             'checks' => new LengthAwarePaginator([], 0, 20), 'published' => collect()])
             ->assertSee('No accepted workspace results have been shared with you yet.')
-            ->assertSee('No legacy compliance results yet.')->assertSee('data-results-loading hidden', false)->assertDontSee('Loading results…')
+            ->assertSee('No audit results are available yet.')->assertSee('data-results-loading hidden', false)->assertDontSee('Loading results…')
             ->assertDontSee('More filters')->assertSee('id="auditee-results-card"', false)
             ->assertSee('<dialog id="audit-result-modal"', false)->assertSee('aria-labelledby="audit-result-modal-title"', false);
         $this->view('auditee.my-findings', ['summary' => ['total' => 0, 'nonconformities' => 0, 'openCars' => 0],
             'checks' => new LengthAwarePaginator([], 0, 20),
             'published' => collect([['auditCode' => 'SHARED-OBSERVATION', 'result' => 'O', 'summary' => 'Permitted summary',
-                'department' => 'Test department', 'at' => '2026-11-06', 'requestId' => 'test-request']])])
-            ->assertSee('O — Observation')->assertSee('Permitted summary')->assertSee('No legacy compliance results yet.')
+                'department' => 'Test department', 'at' => '2026-11-06', 'requestId' => 'test-request', 'itemNumber' => 1,
+                'question' => '', 'questionRecorded' => false, 'criterion' => '', 'criterionRecorded' => false,
+                'finding' => '', 'findingRecorded' => false, 'remarks' => 'Permitted summary', 'evidenceCount' => 0,
+                'evidenceFiles' => [], 'dpmReferences' => [], 'carId' => null, 'carCode' => null, 'carStatus' => null]])])
+            ->assertSee('O — Observation')->assertSee('Permitted summary')->assertSee('No audit results are available yet.')
             ->assertSee('/auditee/evidence-requests#request-test-request');
     }
 
@@ -76,11 +79,65 @@ class AuditeeResultsViewTest extends TestCase
         $check->correctiveStatus = 'returned_for_revision';
         $this->view('auditee.result-detail-content', $data)->assertSee('Provide Corrective Evidence');
         $check->correctiveStatus = 'closed';
-        $this->view('auditee.result-detail-content', $data)->assertSee('This corrective action is closed.')
+        $this->view('auditee.result-detail-content', $data)->assertSee('This legacy CAR is recorded as closed.')
             ->assertDontSee('Provide Corrective Evidence')->assertDontSee('name="submissionKey"', false);
         $check->result = 'compliant';
         $check->correctiveStatus = null;
         $this->view('auditee.result-detail-content', $data)->assertSee('No corrective action (CAR) is recorded for this audit result.')
             ->assertDontSee('class="car-timeline"', false)->assertDontSee('name="submissionKey"', false);
+    }
+
+    public function test_my_findings_summary_reflects_published_auditor_results(): void
+    {
+        $user = $this->actor();
+        $user->departmentId = new \MongoDB\BSON\ObjectId();
+
+        $published = collect([
+            ['auditCode' => 'IQA-2026-0001', 'result' => 'N', 'summary' => 'Non-conformance finding', 'department' => 'IT', 'at' => '2026-11-01', 'requestId' => 'req-1',
+                'itemNumber' => 1, 'question' => '', 'questionRecorded' => false, 'criterion' => '', 'criterionRecorded' => false,
+                'finding' => '', 'findingRecorded' => false, 'remarks' => 'Non-conformance finding', 'evidenceCount' => 0,
+                'evidenceFiles' => [], 'dpmReferences' => [], 'carId' => null, 'carCode' => null, 'carStatus' => null],
+        ]);
+
+        $this->view('auditee.my-findings', [
+            'summary' => ['total' => 1, 'nonconformities' => 1, 'openCars' => 0],
+            'checks' => new LengthAwarePaginator([], 0, 20),
+            'published' => $published,
+        ])->assertSee('IQA-2026-0001')
+          ->assertSee('N — Non-Conformance')
+          ->assertViewHas('summary', fn ($sum) => $sum['total'] === 1 && $sum['nonconformities'] === 1);
+    }
+
+    public function test_workspace_audit_item_opens_details_without_a_separate_action_button(): void
+    {
+        $this->actor();
+        $entry = ['type' => 'workspace', 'data' => [
+            'auditId' => '0123456789abcdef01234567', 'itemId' => 'item-1', 'resultKey' => 'audit:item-1',
+            'auditCode' => 'IQA-2026-0001', 'department' => 'Test department', 'requestId' => 'request-1',
+            'result' => 'N', 'summary' => 'Permitted public remarks', 'question' => 'Approved checklist question',
+            'questionRecorded' => true, 'criterion' => 'Approved criterion', 'criterionRecorded' => true,
+            'finding' => 'Approved finding description', 'findingRecorded' => true, 'remarks' => 'Permitted public remarks',
+            'itemNumber' => 1, 'evidenceCount' => 0, 'evidenceFiles' => [], 'dpmReferences' => [], 'at' => '2026-11-06T00:00:00Z',
+            'carCode' => null,
+            'carStatus' => null, 'carId' => null,
+        ]];
+        $this->view('auditee.my-findings', [
+            'summary' => ['total' => 1, 'nonconformities' => 1, 'openCars' => 0],
+            'checks' => new LengthAwarePaginator([$entry], 1, 20),
+            'resultRows' => new LengthAwarePaginator([$entry], 1, 20), 'published' => collect(),
+        ])->assertSeeInOrder([
+            '<td data-label="Audit Item">',
+            '<button type="button" class="results-item-button" data-result-modal-open="inline" aria-haspopup="dialog">',
+            '<strong>IQA-2026-0001 · Item 1</strong>',
+            '<small>Approved checklist question · Test department</small>',
+            '</button>',
+            '<template data-result-modal-content>',
+            '<td data-label="Action">',
+        ], false)->assertDontSee('>View Details</button>', false)
+            ->assertDontSee('results-row-details', false)->assertSee('Non-Conformance')
+            ->assertSee('Approved criterion')
+            ->assertSee('Approved finding description')->assertSee('Permitted public remarks')
+            ->assertSee('/auditee/evidence-requests?auditId=0123456789abcdef01234567&amp;requestId=request-1', false)
+            ->assertSee('None');
     }
 }

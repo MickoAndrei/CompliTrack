@@ -61,28 +61,44 @@ class CorrectiveActionPresenter
         $archiveIds = $this->archives->ids($checks->flatMap(fn ($check) => $check->linkedArchiveIds ?? [])->all());
         return ['people' => User::whereIn('_id', $this->archives->ids($people->filter()->all()))->get(['fullName', 'roleId'])->keyBy(fn ($user) => (string) $user->getKey()),
             'departments' => Department::whereIn('_id', $this->archives->ids($checks->pluck('departmentId')->all()))->get(['departmentName'])->keyBy(fn ($unit) => (string) $unit->getKey()),
-            'audits' => Audit::whereIn('_id', $auditIds)->whereIn((int) $actor->roleId === 1 ? 'reviewerId' : 'auditorId', [MongoId::parse((string) $actor->getKey()), (string) $actor->getKey()])->get(['departmentId', 'items'])->keyBy(fn ($audit) => (string) $audit->getKey()),
+            'audits' => Audit::whereIn('_id', $auditIds)->whereIn((int) $actor->roleId === 1 ? 'reviewerId' : 'auditorId', [MongoId::parse((string) $actor->getKey()), (string) $actor->getKey()])->get(['departmentId', 'items', 'resultSubmissions'])->keyBy(fn ($audit) => (string) $audit->getKey()),
             'archives' => ArchiveDocument::whereIn('_id', $archiveIds)->get(['createdAt', 'uploadedByUserId', 'departmentId'])->keyBy(fn ($archive) => (string) $archive->getKey())];
     }
 
     protected function card(ComplianceCheck $check, array $context): array
     {
         $audit = $context['audits']->get((string) $check->sourceAuditId);
-        $item = $audit && filled($check->sourceItemId) && (string) $audit->departmentId === (string) $check->departmentId
-            ? collect($audit->items ?? [])->firstWhere('id', $check->sourceItemId) : null;
+        $item = null;
+        if ($audit && (string) $audit->departmentId === (string) $check->departmentId && filled($check->sourceItemId)) {
+            $submission = collect($audit->resultSubmissions ?? [])->firstWhere('id', (string) ($check->sourceSubmissionId ?? ''));
+            $item = $submission
+                ? collect($submission['items'] ?? [])->firstWhere('id', $check->sourceItemId)
+                : null;
+            $item ??= $check->sourceItemSnapshot ?? collect($audit->items ?? [])->firstWhere('id', $check->sourceItemId);
+        }
         $finding = trim((string) ($item['finding'] ?? '')) ?: trim((string) $check->remarks);
         $title = trim((string) ($item['question'] ?? '')) ?: ($finding ?: 'Corrective action requires review');
+        $criterion = trim((string) ($item['carPart1']['criterion'] ?? $item['criterion'] ?? $item['criteria'] ?? $item['reference'] ?? '')) ?: $check->referenceStandard;
         $status = $check->correctiveStatus;
+        $planDecision = $check->planReview['decision'] ?? null;
         return ['_id' => (string) $check->getKey(), 'checkCode' => $check->checkCode, 'auditItem' => $title,
             'finding' => $finding ?: 'Not recorded', 'auditorRemarks' => trim((string) ($item['remarks'] ?? '')) ?: $check->remarks,
-            'referenceStandard' => trim((string) ($item['reference'] ?? '')) ?: $check->referenceStandard,
+            'referenceStandard' => $criterion,
             'departmentId' => (string) $check->departmentId,
             'departmentName' => $context['departments']->get((string) $check->departmentId)?->departmentName ?? 'Not recorded',
             'auditeeName' => $context['people']->get((string) $check->auditeeId)?->fullName ?? 'Not recorded',
             'auditorName' => $context['people']->get((string) $check->auditorId)?->fullName ?? 'Not recorded',
             'correctiveStatus' => $check->correctiveStatus, 'displayStatus' => $status,
-            'nextAction' => \App\Support\CarStatus::nextAction($status),
-            'statusLabel' => $status === 'awaiting_verification' ? 'Awaiting Verification' : CarTimeline::label($status),
+            'nextAction' => CorrectiveActionWorkflow::requiresPlanReview($check) && in_array($status, ['open', 'in_progress', 'returned_for_revision'], true)
+                ? match ($planDecision) {
+                    'pending' => 'Review the proposed corrective action plan.',
+                    'approved' => 'The auditee can implement the approved plan and submit evidence for verification.',
+                    'returned' => 'The auditee needs to revise and resubmit the action plan.',
+                    default => 'The auditee needs to submit an action plan for approval.',
+                }
+                : \App\Support\CarStatus::nextAction($status),
+            'statusLabel' => $status === 'in_progress' && $planDecision === 'pending' ? 'Awaiting Plan Approval'
+                : ($status === 'awaiting_verification' ? 'Awaiting Verification' : CarTimeline::label($status)),
             'createdAt' => CarTimeline::date($check->createdAt)?->toIso8601String(), 'dueDate' => CarTimeline::date($check->dueDate)?->toIso8601String()];
     }
 
@@ -105,6 +121,7 @@ class CorrectiveActionPresenter
         $evidence = app(AtlWorkspace::class)->evidence($actor, $ids);
         $responses = collect($check->evidenceResponses ?? [])->map(fn ($response) => [
             'method' => $response['method'] ?? null, 'reference' => $response['reference'] ?? null, 'notes' => $response['notes'] ?? null,
+            'immediateCorrection' => $response['immediateCorrection'] ?? false,
             'availability' => $response['availability'] ?? null, 'at' => CarTimeline::date($response['at'] ?? null)?->toIso8601String(),
             'actor' => $context['people']->get((string) ($response['author'] ?? ''))?->fullName,
             'review' => isset($response['review']) ? ['feedback' => $response['review']['feedback'] ?? null,
@@ -131,17 +148,26 @@ class CorrectiveActionPresenter
             }
         }
         $transitions = (int) $actor->roleId === 2 ? ComplianceCheckService::allowedTransitions($check) : [];
-        if (in_array('closed', $transitions, true) && (!app(CarPermissions::class)->allows($actor, CarPermissions::VERIFY)
-            || !app(CarPermissions::class)->allows($actor, CarPermissions::CLOSE))) { $transitions = array_values(array_diff($transitions, ['closed'])); }
-        $canVerify = (int) ($check->workflowVersion ?? 1) >= 2 && $check->correctiveStatus === 'awaiting_verification'
+        $workflow = app(CorrectiveActionWorkflow::class);
+        $canVerify = (int) $actor->roleId === 2 && $workflow->isAwaitingVerification($check)
             && (string) ($check->verifierId ?: $check->auditorId) === (string) $actor->getKey()
             && $this->scopes->canAccessDepartment($actor, MongoId::parse((string) $check->departmentId));
+        $submittedPlan = (int) $actor->roleId === 1
+            ? collect($check->correctionHistory ?? [])->whereIn('action', ['submit_plan', 'submit'])->last()
+            : null;
         return $card + ['timeline' => $timeline, 'evidence' => $evidence, 'responses' => $responses, 'allowedTransitions' => $transitions,
             'recordVersion' => (int) ($check->recordVersion ?? 0), 'workflowVersion' => (int) ($check->workflowVersion ?? 1),
-            'part2' => $check->part2, 'verificationHistory' => array_values($check->verificationHistory ?? []),
+            'carPart1' => $check->carPart1, 'part2' => $check->part2, 'planReview' => $check->planReview,
+            'canReviewPlan' => (int) $actor->roleId === 2 && $check->correctiveStatus === 'in_progress'
+                && ($check->planReview['decision'] ?? null) === 'pending' && (string) $check->auditorId === (string) $actor->getKey(),
+            'immediateCorrectionArchiveIds' => array_map('strval', $check->immediateCorrectionArchiveIds ?? []),
+            'verificationHistory' => array_values($check->verificationHistory ?? []),
             'atlReviewHistory' => array_values($check->atlReviewHistory ?? []), 'canVerify' => $canVerify,
-            'canConcur' => (int) $actor->roleId === 1 && $check->correctiveStatus === 'closure_recommended',
+            'officialClosure' => $check->officialClosure,
+            'submittedPlan' => $submittedPlan['plan'] ?? null,
+            'canConcur' => $workflow->canConcur($actor, $check),
+            'canRecordClosure' => $workflow->canRecordClosure($actor, $check),
             'transitionExplanation' => !$transitions && in_array($check->correctiveStatus, ['in_progress', 'awaiting_verification'], true)
-                ? ($canVerify ? null : 'No stage action is available to this account. Verification requires the designated conflict-free verifier; official closure remains external.') : null];
+                ? ($canVerify ? null : 'Verification becomes available to the designated auditor after the auditee requests it.') : null];
     }
 }

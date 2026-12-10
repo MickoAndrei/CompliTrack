@@ -2,8 +2,9 @@
 let pendingUrl;
 
 async function updateResults(url, focusValue) {
+    const root = document.querySelector('#auditee-results-root');
     const card = document.querySelector('#auditee-results-card');
-    if (!card || card.getAttribute('aria-busy') === 'true') return;
+    if (!root || !card || card.getAttribute('aria-busy') === 'true') return;
     card.querySelector('[data-results-error]').hidden = true;
     // Reserve the current card and table space while the next results are fetched.
     card.style.minHeight = `${card.getBoundingClientRect().height}px`;
@@ -21,25 +22,26 @@ async function updateResults(url, focusValue) {
         });
         if (!response.ok || response.redirected) throw new Error('Results request failed');
         const page = new DOMParser().parseFromString(await response.text(), 'text/html');
-        const updated = page.querySelector('#auditee-results-card');
-        if (!updated) throw new Error('Results card missing');
-        card.replaceChildren(...updated.childNodes);
+        const updated = page.querySelector('#auditee-results-root');
+        if (!updated || !updated.querySelector('#auditee-results-card')) throw new Error('Results view missing');
+        root.replaceChildren(...updated.childNodes);
         window.renderIcons?.();
         if (focusValue !== undefined) {
-            [...card.querySelectorAll('.results-filter-pill')]
+            [...root.querySelectorAll('.results-filter-pill')]
                 .find(button => button.value === focusValue)?.focus({ preventScroll: true });
         }
     } catch {
         // Keep the last successful results and let the user retry in place.
-        card.querySelector('[data-results-error]').hidden = false;
+        root.querySelector('[data-results-error]').hidden = false;
     } finally {
-        card.setAttribute('aria-busy', 'false');
-        card.style.minHeight = '';
-        card.querySelector('[data-results-loading]').hidden = true;
-        card.querySelector('[data-results-rows]').hidden = false;
-        card.querySelector('.results-table-wrapper').style.height = '';
-        card.querySelector('[data-results-status]').textContent = '';
-        card.querySelectorAll('button').forEach(button => { button.disabled = false; });
+        const currentCard = root.querySelector('#auditee-results-card');
+        currentCard.setAttribute('aria-busy', 'false');
+        currentCard.style.minHeight = '';
+        currentCard.querySelector('[data-results-loading]').hidden = true;
+        currentCard.querySelector('[data-results-rows]').hidden = false;
+        currentCard.querySelector('.results-table-wrapper').style.height = '';
+        currentCard.querySelector('[data-results-status]').textContent = '';
+        currentCard.querySelectorAll('button').forEach(button => { button.disabled = false; });
     }
 }
 
@@ -67,9 +69,20 @@ document.addEventListener('click', event => {
 });
 
 if (document.querySelector('#auditee-results-card')) {
+    const refreshWhenAvailable = () => {
+        if (document.hidden || document.querySelector('dialog[open]') ||
+            document.activeElement?.matches('input, textarea, select')) return;
+        updateResults(pendingUrl || window.location.href);
+    };
     const timer = window.setInterval(() => {
-        if (!document.hidden && !document.querySelector('dialog[open]') &&
-            !document.activeElement?.matches('input, textarea, select')) updateResults(pendingUrl || window.location.href);
+        refreshWhenAvailable();
     }, 30000);
     window.addEventListener('pagehide', () => window.clearInterval(timer), { once: true });
+    window.addEventListener('focus', refreshWhenAvailable);
+    window.addEventListener('online', refreshWhenAvailable);
+    window.addEventListener('complitrack:notifications-changed', refreshWhenAvailable);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshWhenAvailable(); });
+    document.addEventListener('focusout', event => {
+        if (event.target.closest('#auditee-results-card .results-filters')) window.setTimeout(refreshWhenAvailable, 0);
+    });
 }

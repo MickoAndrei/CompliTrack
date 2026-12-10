@@ -72,6 +72,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/audit-plans/{id}/export', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'export']);
         Route::get('/audit-plans/{id}/export/print', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'printableExport']);
         Route::post('/audit-plans/{id}/authorization-evidence', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'attachEvidence']);
+        Route::middleware('role:0')->post('/audit-plans/{id}/publish', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'publish']);
         Route::post('/audit-plans/{id}', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'update']);
         Route::middleware('role:0,1')->group(function () {
             Route::apiResource('users', UserController::class)->only(['index', 'show'])->parameters(['users' => 'id']);
@@ -113,11 +114,16 @@ Route::prefix('v1')->group(function () {
         Route::post('/documents/{id}/share', [\App\Http\Controllers\Api\V1\QmsArchiveController::class, 'share']);
         Route::delete('/documents/{id}/share/{auditId}', [\App\Http\Controllers\Api\V1\QmsArchiveController::class, 'revokeShare']);
         Route::get('/documents/{id}/download', [ArchiveController::class, 'download']);
+        Route::get('/documents/{id}/preview', [ArchiveController::class, 'preview']);
         Route::get('/documents/{id}/verify-checksum', [ArchiveController::class, 'verifyChecksum']);
         });
 
-        // Compliance checks (Auditor creates, all roles can view per scope)
-        Route::middleware('role:2')->get('/auditor/metrics', [\App\Http\Controllers\Web\AuditController::class, 'metrics']);
+        // Compliance checks & Assigned Audits
+        Route::middleware('role:2')->group(function () {
+            Route::get('/auditor/metrics', [\App\Http\Controllers\Web\AuditController::class, 'metrics']);
+            Route::get('/auditor/audits', [\App\Http\Controllers\Web\AuditController::class, 'index']);
+            Route::get('/audits', [\App\Http\Controllers\Web\AuditController::class, 'index']);
+        });
         Route::middleware('role:1,2,3')->group(function () {
         Route::get('/compliance-checks', [ComplianceCheckController::class, 'index']);
         Route::post('/compliance-checks', [ComplianceCheckController::class, 'store']);

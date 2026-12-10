@@ -62,7 +62,7 @@ class AuditChecklist
         }
     }
 
-    public static function readiness(array $items, array $requests = []): array
+    public static function readiness(array $items, array $requests = [], ?string $reviewerId = null): array
     {
         $missing = ['decisions' => 0, 'remarks' => 0, 'evidence' => 0, 'findings' => 0];
         $incomplete = [];
@@ -71,7 +71,7 @@ class AuditChecklist
             foreach ([
                 'decisions' => !in_array($item['result'] ?? null, ['N', 'C', 'O'], true),
                 'remarks' => trim($item['remarks'] ?? '') === '',
-                'evidence' => empty($item['evidence']),
+                'evidence' => !self::hasEvidenceReview($item, $requests, $reviewerId),
                 'findings' => ($item['result'] ?? '') === 'N' && trim($item['finding'] ?? '') === '',
             ] as $field => $needed) {
                 if ($needed) { $missing[$field]++; $reasons[] = $field; }
@@ -93,6 +93,33 @@ class AuditChecklist
         }));
     }
 
+    public static function hasEvidenceReview(array $item, array $requests = [], ?string $reviewerId = null): bool
+    {
+        $itemId = (string) ($item['id'] ?? '');
+        $matching = $itemId === '' ? [] : array_values(array_filter($requests, fn ($entry) => (string) ($entry['itemId'] ?? '') === $itemId));
+        $uploadedIds = collect($matching)->flatMap(fn ($entry) => collect($entry['responses'] ?? [])
+            ->filter(fn ($response) => ($response['method'] ?? null) === 'file')->pluck('archiveId'))
+            ->filter(fn ($id) => filled($id))->map('strval')->unique()->values();
+        $reviewedIds = collect($item['auditeeEvidenceReviews'] ?? [])->filter(fn ($review) =>
+            !$reviewerId || (string) ($review['reviewerId'] ?? '') === $reviewerId
+        )->pluck('attachmentId')->map('strval')->unique();
+
+        if ($uploadedIds->isNotEmpty()) {
+            return $uploadedIds->every(fn ($id) => $reviewedIds->contains($id));
+        }
+
+        if (!empty($item['evidence']) || !empty($item['auditeeEvidenceReviews'])) { return true; }
+
+        return collect($matching)->contains(function ($entry) {
+            $responses = $entry['responses'] ?? [];
+            $last = $responses ? $responses[array_key_last($responses)] : [];
+            return ($entry['status'] ?? '') === 'reviewed'
+                && ($last['review']['decision'] ?? '') === 'reviewed'
+                && filled($last['review']['author'] ?? null)
+                && filled($last['review']['at'] ?? null);
+        });
+    }
+
     public static function progress(array $items): array
     {
         $counts = ['N' => 0, 'C' => 0, 'O' => 0];
@@ -107,7 +134,7 @@ class AuditChecklist
             'percent' => count($items) ? round($evaluated / count($items) * 100) : 0];
     }
 
-    public static function validateSubmission(array $items, array $requests = []): void
+    public static function validateSubmission(array $items, array $requests = [], ?string $reviewerId = null): void
     {
         if (self::outstandingRequests($requests)) {
             throw ValidationException::withMessages(['evidenceRequests' => 'Resolve outstanding evidence requests and review each latest response before submission.']);
@@ -117,7 +144,7 @@ class AuditChecklist
         }
         foreach ($items as $item) {
             if (!in_array($item['result'] ?? null, ['N', 'C', 'O'], true)
-                || trim($item['remarks'] ?? '') === '' || empty($item['evidence'])) {
+                || trim($item['remarks'] ?? '') === '' || !self::hasEvidenceReview($item, $requests, $reviewerId)) {
                 throw ValidationException::withMessages(['checklist' => 'Every item needs N/C/O, audit remarks, and at least one evidence review. No upload is required.']);
             }
             if ($item['result'] === 'N' && trim($item['finding'] ?? '') === '') {

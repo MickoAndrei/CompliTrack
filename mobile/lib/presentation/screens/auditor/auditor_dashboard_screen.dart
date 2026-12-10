@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:percent_indicator/circular_percent_indicator.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_icons.dart';
+import '../../../data/models/assigned_audit_model.dart';
 import '../../../data/models/compliance_check_model.dart';
 import '../../../data/repositories/compliance_repository.dart';
 import '../../widgets/auditor_page_header.dart';
@@ -20,17 +21,31 @@ class AuditorDashboardScreen extends StatefulWidget {
 
 class _AuditorDashboardScreenState extends State<AuditorDashboardScreen> {
   final _repository = ComplianceRepository();
-  late Future<List<ComplianceCheckModel>> _checks;
+  late Future<
+      ({
+        List<ComplianceCheckModel> checks,
+        AssignedAuditsResponseModel assignedAudits
+      })> _futureData;
 
   @override
   void initState() {
     super.initState();
-    _checks = _repository.getChecks(perPage: 100);
+    _futureData = _loadData();
+  }
+
+  Future<
+      ({
+        List<ComplianceCheckModel> checks,
+        AssignedAuditsResponseModel assignedAudits
+      })> _loadData() async {
+    final checks = await _repository.getChecks(perPage: 100);
+    final assignedAudits = await _repository.getAssignedAudits(perPage: 5);
+    return (checks: checks, assignedAudits: assignedAudits);
   }
 
   Future<void> _refresh() async {
-    setState(() => _checks = _repository.getChecks(perPage: 100));
-    await _checks;
+    setState(() => _futureData = _loadData());
+    await _futureData;
   }
 
   @override
@@ -41,12 +56,16 @@ class _AuditorDashboardScreenState extends State<AuditorDashboardScreen> {
         onNotificationTap: () async =>
             context.go('/auditor/profile/notifications'),
       ),
-      body: FutureBuilder<List<ComplianceCheckModel>>(
-        future: _checks,
+      body: FutureBuilder<
+          ({
+            List<ComplianceCheckModel> checks,
+            AssignedAuditsResponseModel assignedAudits
+          })>(
+        future: _futureData,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return _LoadError(
-              message: 'Could not load assigned checks.',
+              message: 'Could not load auditor overview.',
               onRetry: _refresh,
             );
           }
@@ -54,20 +73,16 @@ class _AuditorDashboardScreenState extends State<AuditorDashboardScreen> {
             return const Center(child: CircularProgressIndicator());
           }
 
-          final checks = snapshot.data!;
+          final data = snapshot.data!;
+          final checks = data.checks;
+          final assignedAudits = data.assignedAudits;
+
           final compliant =
               checks.where((check) => check.result == 'compliant').length;
           final nonCompliant =
               checks.where((check) => check.result == 'non_compliant').length;
           final open =
               checks.where((check) => check.correctiveStatus == 'open').length;
-          final closedThisMonth = checks.where((check) {
-            final closedAt = check.closedAt;
-            final now = DateTime.now();
-            return closedAt != null &&
-                closedAt.year == now.year &&
-                closedAt.month == now.month;
-          }).length;
 
           return RefreshIndicator(
             onRefresh: _refresh,
@@ -84,7 +99,7 @@ class _AuditorDashboardScreenState extends State<AuditorDashboardScreen> {
                       ),
                     ),
                     FilledButton.icon(
-                      onPressed: () => context.push('/auditor/checks/create'),
+                      onPressed: () => context.go('/auditor/checks'),
                       style: FilledButton.styleFrom(
                         backgroundColor: AppColors.ustpGold,
                         foregroundColor: AppColors.ustpDark,
@@ -97,8 +112,8 @@ class _AuditorDashboardScreenState extends State<AuditorDashboardScreen> {
                           fontWeight: FontWeight.bold,
                         ),
                       ),
-                      icon: const Icon(AppIcons.plus, size: 16),
-                      label: const Text('New Check'),
+                      icon: const Icon(AppIcons.compliance, size: 16),
+                      label: const Text('My Assigned Audits'),
                     ),
                   ],
                 ),
@@ -111,15 +126,15 @@ class _AuditorDashboardScreenState extends State<AuditorDashboardScreen> {
                   childAspectRatio: 1.85,
                   children: [
                     _MetricCard(
-                      title: 'TOTAL CHECKS CONDUCTED',
-                      value: checks.length,
+                      title: 'ASSIGNED AUDITS',
+                      value: assignedAudits.summary.total,
                       icon: AppIcons.compliance,
                     ),
                     _MetricCard(
-                      title: 'CLOSED THIS MONTH',
-                      value: closedThisMonth,
-                      icon: AppIcons.closed,
-                      iconColor: AppColors.success,
+                      title: 'IN PROGRESS',
+                      value: assignedAudits.summary.inProgress,
+                      icon: AppIcons.inProgress,
+                      iconColor: AppColors.warning,
                     ),
                     _MetricCard(
                       title: 'OPEN CARs ASSIGNED',
@@ -127,7 +142,68 @@ class _AuditorDashboardScreenState extends State<AuditorDashboardScreen> {
                       icon: AppIcons.open,
                       iconColor: AppColors.error,
                     ),
+                    _MetricCard(
+                      title: 'COMPLETED AUDITS',
+                      value: assignedAudits.summary.completed,
+                      icon: AppIcons.closed,
+                      iconColor: AppColors.success,
+                    ),
                   ],
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: _cardDecoration(),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'My Assigned Audits',
+                            style: TextStyle(
+                              fontFamily: 'Poppins',
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.ustpDark,
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => context.go('/auditor/checks'),
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              foregroundColor: AppColors.ustpNavy,
+                            ),
+                            child: const Row(
+                              children: [
+                                Text(
+                                  'View All',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                SizedBox(width: 4),
+                                Icon(Icons.arrow_forward, size: 12),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      if (assignedAudits.audits.isEmpty)
+                        const EmptyState(
+                          title: 'No assigned audits yet',
+                          subtitle:
+                              'Your audits will appear after an authorized assignment.',
+                          icon: AppIcons.compliance,
+                        )
+                      else
+                        for (final audit in assignedAudits.audits.take(3))
+                          _AssignedAuditRow(audit: audit),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 14),
                 Container(
@@ -292,6 +368,56 @@ class _MetricCard extends StatelessWidget {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AssignedAuditRow extends StatelessWidget {
+  const _AssignedAuditRow({required this.audit});
+
+  final AssignedAuditModel audit;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: AppColors.ustpLight,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${audit.code} · ${audit.department}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.ustpNavy,
+                  ),
+                ),
+                Text(
+                  audit.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 9,
+                    color: AppColors.ustpDark,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          StatusBadge(status: audit.status),
         ],
       ),
     );
