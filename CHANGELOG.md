@@ -2,6 +2,12 @@
 
 All notable changes to CompliTrack are documented here.
 
+## [Unreleased] - 2026-12-11
+
+### Changed
+
+- Compacted the Auditor Corrective Actions list. Search and filters sit at the top with the summary note directly underneath. Shorter rows and compact pagination make room for more records.
+
 ## [Unreleased] - 2026-12-05
 
 ### Added

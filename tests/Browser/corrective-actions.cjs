@@ -122,7 +122,11 @@ const server = http.createServer((request, response) => {
             await waitFor("!document.querySelector('.car-dialog').open");
             assert.equal(await evaluate("document.activeElement === document.querySelector('.car-record button')"), true, 'Closing details restores focus to its record');
         }
-        await evaluate(`${app}.load(2)`); await waitFor(`${app}.page === 2 && !${app}.loading`);
+        const pagination = '.car-records .app-pagination-compact';
+        assert.equal(await evaluate(`document.querySelector('${pagination} .app-pagination-total').textContent`), '12 records · Page 1 of 2');
+        await evaluate(`document.querySelector('${pagination} button:last-child').click()`);
+        await waitFor(`${app}.page === 2 && !${app}.loading`);
+        assert.equal(await evaluate(`document.querySelector('${pagination} .app-pagination-total').textContent`), '12 records · Page 2 of 2');
         assert.equal(await evaluate("document.querySelectorAll('.car-record').length"), 2);
         await evaluate(`${app}.search='register 12'; ${app}.departmentId='engineering'; ${app}.status='awaiting_verification'; ${app}.sort='due'; ${app}.load(1)`);
         await waitFor(`${app}.rows.length === 1 && !${app}.loading`);

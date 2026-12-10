@@ -13,10 +13,9 @@
         <article class="car-metric"><div><p>{{ $label }}</p><strong x-text="summary?.{{ $key }} ?? '—'"></strong></div><span class="car-metric-icon" data-tone="{{ $key }}"><i data-lucide="{{ $icon }}" aria-hidden="true"></i></span></article>
         @endforeach
     </div>
-    <div class="car-records">
-        <header class="car-section-heading"><h2>Corrective Action Records</h2><span x-text="`${meta.total || 0} records`"></span></header>
+    <section class="car-records" aria-label="Corrective action records">
         <div class="car-filters ct-filter-toolbar">
-            <label class="car-search ct-filter-search"><span class="sr-only">Search corrective actions</span><i data-lucide="search" aria-hidden="true"></i><input type="search" x-model="search" @input.debounce.350ms="load(1)" maxlength="255" placeholder="Search audit item, department, auditee, or reference..."></label>
+            <label class="car-search ct-filter-search"><span class="sr-only">Search corrective actions</span><i data-lucide="search" aria-hidden="true"></i><input type="search" aria-describedby="car-summary-note" x-model="search" @input.debounce.350ms="load(1)" maxlength="255" placeholder="Search audit item, department, auditee, or reference..."></label>
             <x-filter-popover>
             <label>Department<select aria-label="Filter by department" x-model="departmentId" @change="load(1)"><option value="">All departments</option><template x-for="unit in departments" :key="unit.id"><option :value="unit.id" x-text="unit.name"></option></template></select></label>
             <label>Status<select aria-label="Filter by status" x-model="status" @change="load(1)"><option value="">All statuses</option><option value="open">Issued / Open</option><option value="in_progress">In Progress</option><option value="awaiting_verification">Awaiting Verification</option><option value="returned_for_revision">Returned for Further Action</option><option value="closure_recommended">Closure Recommended</option><option value="atl_endorsed">ATL Concurrence Recorded</option><option value="pending_official_closure">Official Closure Pending</option><option value="officially_closed">Officially Closed</option><option value="closed">Legacy Closed</option></select></label>
@@ -24,7 +23,7 @@
             <button type="button" class="car-secondary" @click="clearFilters()">Clear filters</button>
             </x-filter-popover>
         </div>
-        <p class="car-summary-note">Summary totals follow your search and department filter across all pages.</p>
+        <p id="car-summary-note" class="car-summary-note">Summary totals follow your search and department filter across all pages.</p>
         <p x-page-notice="'success'" role="status" x-show="notice" x-cloak x-text="notice"></p>
         <div x-page-notice role="alert" x-show="error" x-cloak><p x-text="error"></p><button type="button" class="car-secondary" @click="load()">Retry</button></div>
         <div x-show="initialLoading"><span class="sr-only" role="status">Loading corrective actions</span><x-dashboard-skeleton type="activity" /></div>
@@ -51,8 +50,8 @@
             </template>
             <div class="car-empty" x-show="!rows.length"><i data-lucide="clipboard-check" aria-hidden="true"></i><h3>No corrective actions match these filters</h3><p>Try another search, department, or status.</p><button type="button" class="car-secondary" @click="clearFilters()">Clear filters</button></div>
         </div>
-        <x-pagination-controls label="Corrective action pages" />
-    </div>
+        <x-pagination-controls compact total-expression="meta.total || 0" label="Corrective action pages" />
+    </section>
     <dialog class="car-dialog" x-ref="details" aria-labelledby="car-details-title" @close="closeDetails()" @cancel="if (saving) $event.preventDefault()">
         <header class="car-dialog-header"><div><h2 id="car-details-title">Corrective Action Details</h2><p x-text="detail ? `${detail.checkCode} · ${detail.departmentName}` : 'Loading audit item…'"></p></div><button type="button" class="car-close" aria-label="Close corrective action details" :disabled="saving" @click="$refs.details.close()">×</button></header>
         <div class="car-dialog-body">
