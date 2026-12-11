@@ -43,6 +43,8 @@ Route::prefix('v1')->group(function () {
             Route::patch('/users/{id}/organizational-scopes', [\App\Http\Controllers\Api\V1\OrganizationController::class, 'scopes']);
         });
         Route::get('/auth/avatar', [AuthController::class, 'avatar']);
+        Route::put('/push-installations', [\App\Http\Controllers\Api\V1\PushInstallationController::class, 'store'])->middleware('throttle:30,1');
+        Route::delete('/push-installations', [\App\Http\Controllers\Api\V1\PushInstallationController::class, 'destroy'])->middleware('throttle:30,1');
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::patch('/auth/password', [AuthController::class, 'changePassword']);
         Route::post('/auth/avatar', [AuthController::class, 'uploadAvatar']);

@@ -35,6 +35,11 @@ return [
         ],
     ],
 
+    'fcm' => [
+        'project_id' => env('FCM_PROJECT_ID'),
+        'credentials' => env('GOOGLE_APPLICATION_CREDENTIALS'),
+    ],
+
     'complitrack' => [
         'encryption_key' => env('ENCRYPTION_KEY'),
         'realtime_url' => env('NODE_SOCKET_URL', 'http://localhost:4000'),

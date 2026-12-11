@@ -7,6 +7,7 @@ import '../models/notification_model.dart';
 class NotificationRepository {
   static final _changes = ValueNotifier<int>(0);
   static Listenable get changes => _changes;
+  static void refresh() => _changes.value++;
 
   final Dio _dio;
 
@@ -17,6 +18,11 @@ class NotificationRepository {
     return ApiResponse.list(response.data)
         .map(NotificationModel.fromJson)
         .toList();
+  }
+
+  Future<NotificationModel> getNotification(String id) async {
+    final response = await _dio.get('/api/v1/notifications/$id');
+    return NotificationModel.fromJson(ApiResponse.object(response.data));
   }
 
   Future<int> getUnreadCount() async {

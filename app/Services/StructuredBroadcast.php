@@ -13,7 +13,11 @@ use MongoDB\BSON\UTCDateTime;
 
 class StructuredBroadcast
 {
-    public function __construct(private RoleScopeService $scopes, private AuditLogService $logs) {}
+    public function __construct(
+        private RoleScopeService $scopes,
+        private AuditLogService $logs,
+        private NotificationDispatchService $notifications,
+    ) {}
 
     private function departments(User $actor)
     {
@@ -158,7 +162,14 @@ class StructuredBroadcast
                 'createdAt' => $dispatch['sentAt'], 'sentAt' => $dispatch['sentAt'], 'isRead' => false,
             ]], ['upsert' => true]]];
         }
-        $db->selectCollection('notifications')->bulkWrite($writes);
+        $resultingWrites = $db->selectCollection('notifications')->bulkWrite($writes);
+
+        // Bulk upserts bypass Eloquent's created event. The operation index
+        // identifies newly inserted notices without replaying existing pushes.
+        foreach ($resultingWrites->getUpsertedIds() as $index => $noticeId) {
+            $this->notifications->queuePush((string) $noticeId, $ids[$index]);
+        }
+
         $this->logs->record($request, 'Sent broadcast notification', 'notification', $id,
             details: ['recipientCount' => count($ids)], entryId: $id);
         $dispatches->updateOne(['_id' => $id], ['$set' => ['complete' => true]]);

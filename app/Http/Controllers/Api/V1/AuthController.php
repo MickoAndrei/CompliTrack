@@ -79,6 +79,12 @@ class AuthController extends Controller
                 $request->session()->regenerateToken();
             }
         } else {
+            if ($request->bearerToken() && $request->user() && \App\Services\FirebaseMessaging::enabled()) {
+                app(\App\Services\PushInstallations::class)->forgetSession(
+                    (string) $request->user()->getKey(),
+                    $request->bearerToken(),
+                );
+            }
             auth('api')->logout(); // blacklist the JWT
         }
 

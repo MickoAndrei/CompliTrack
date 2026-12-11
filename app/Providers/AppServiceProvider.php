@@ -20,6 +20,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->singleton(\App\Services\FirebaseMessaging::class);
         $this->app->bind(AuditPlanAuthorizationVerifier::class, UnavailableAuditPlanAuthorizationVerifier::class);
         $this->app->bind(AuditPlanPublicationObserver::class, NullAuditPlanPublicationObserver::class);
     }
@@ -37,6 +38,7 @@ class AppServiceProvider extends ServiceProvider
 
             return $app['auth']->createSessionDriver($tab ? $name.'_tab_'.$tab : $name, $config);
         });
+        \App\Models\Notification::observe(\App\Observers\NotificationPushObserver::class);
         Sanctum::usePersonalAccessTokenModel(PersonalAccessToken::class);
         Mail::extend('phpmailer', fn (array $config) => new PhpMailerTransport($config));
         Gate::define(

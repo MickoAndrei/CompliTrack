@@ -2,6 +2,17 @@
 
 All notable changes to CompliTrack are documented here.
 
+## [Unreleased] - 2026-12-12
+
+### Added
+
+- Android users can receive Firebase Cloud Messaging push notifications for new CompliTrack inbox activity, including evidence requests and admin broadcasts. Alerts keep audit details inside CompliTrack and open the signed-in recipient’s inbox.
+- Added Android push registration and retry status in System Settings. Device registration is tied to the signed-in account and removed on sign-out.
+
+### Fixed
+
+- Structured broadcasts now queue pushes for newly created notifications. Retrying a broadcast does not queue a duplicate push.
+
 ## [Unreleased] - 2026-12-11
 
 ### Changed

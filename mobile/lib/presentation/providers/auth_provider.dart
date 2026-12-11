@@ -1,13 +1,16 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../../core/services/avatar_cache.dart';
+import '../../core/services/push_notifications.dart';
 import '../../data/models/user_model.dart';
 import '../../data/repositories/auth_repository.dart';
 
 class AuthProvider extends ChangeNotifier {
   final AuthRepository _authRepository;
 
-  AuthProvider({AuthRepository? authRepository})
+  final PushNotifications? push;
+
+  AuthProvider({AuthRepository? authRepository, this.push})
       : _authRepository = authRepository ?? AuthRepository() {
     _avatarCache = AvatarCache(load: _authRepository.fetchAvatar);
     _initSession();
@@ -41,6 +44,7 @@ class AuthProvider extends ChangeNotifier {
       if (_isLoggedIn) {
         _roleId = session.roleId!;
         _currentUser = session.user;
+        push?.startSession(session.token!);
       }
     } catch (error, stackTrace) {
       FlutterError.reportError(FlutterErrorDetails(
@@ -65,6 +69,7 @@ class AuthProvider extends ChangeNotifier {
       _isLoggedIn = true;
       _roleId = result.user.roleId;
       _currentUser = result.user;
+      push?.startSession(result.token);
       notifyListeners();
       return true;
     }
@@ -73,6 +78,7 @@ class AuthProvider extends ChangeNotifier {
 
   Future<void> logout() async {
     try {
+      await push?.stopSession();
       await _authRepository.logout();
     } finally {
       _avatarCache.clear();

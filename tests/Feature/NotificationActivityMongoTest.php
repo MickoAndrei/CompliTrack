@@ -53,6 +53,30 @@ class NotificationActivityMongoTest extends TestCase
             'roleId' => $role, 'administrativeScopes' => $role === 1 ? [['level' => 'university', 'organizationId' => 'ustp']] : [], 'isActive' => true, 'password' => Hash::make('Attention-test-password-123!')]);
     }
 
+    public function test_push_jobs_target_only_registered_recipients_and_skip_duplicate_notifications(): void
+    {
+        config(['services.fcm.project_id' => 'test', 'services.fcm.credentials' => 'unused']);
+        \Illuminate\Support\Facades\Queue::fake();
+        $recipient = $this->account();
+        $other = $this->account();
+        $installations = app(\App\Services\PushInstallations::class);
+        $fid = 'c'.str_repeat('a', 21);
+        $installations->register($fid, (string) $recipient->getKey(), 'signed-in-session');
+        $installations->register('c'.str_repeat('b', 21), (string) $other->getKey(), 'other-session');
+        $service = app(\App\Services\NotificationDispatchService::class);
+
+        $notification = $service->persist($recipient->getKey(), 'test:push', 'general', 'Update', 'Private message');
+        $service->persist($recipient->getKey(), 'test:push', 'general', 'Update', 'Private message');
+
+        \Illuminate\Support\Facades\Queue::assertPushedOn('push', \App\Jobs\SendNotificationPush::class,
+            fn ($job) => $job->fid === $fid && $job->notificationId === (string) $notification->getKey());
+        \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\SendNotificationPush::class, 1);
+
+        $installations->forgetSession((string) $recipient->getKey(), 'signed-in-session');
+        $service->persist($recipient->getKey(), 'test:after-signout', 'general', 'Update', 'Private message');
+        \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\SendNotificationPush::class, 1);
+    }
+
     public function test_every_role_can_open_its_notification_page_and_read_its_inbox(): void
     {
         foreach (['super-admin', 'admin', 'auditor', 'auditee'] as $role => $portal) {
@@ -177,6 +201,11 @@ class NotificationActivityMongoTest extends TestCase
         $sender = $this->account(1);
         $recipient = $this->account(2);
         $recipient->forceFill(['departmentId' => $department->getKey()])->save();
+        config(['services.fcm.project_id' => 'test', 'services.fcm.credentials' => 'unused']);
+        \Illuminate\Support\Facades\Queue::fake();
+        $fid = 'c'.str_repeat('a', 21);
+        app(\App\Services\PushInstallations::class)->register($fid, (string) $recipient->getKey(), 'recipient-session');
+        app(\App\Services\PushInstallations::class)->register('c'.str_repeat('b', 21), (string) $sender->getKey(), 'sender-session');
         $payload = [
             'submissionId' => (string) \Illuminate\Support\Str::uuid(), 'title' => 'Records review',
             'departmentId' => (string) $department->getKey(), 'priority' => 'High', 'audience' => 'auditors',
@@ -192,9 +221,15 @@ class NotificationActivityMongoTest extends TestCase
         $this->postJson($endpoint, array_merge($payload, ['recipientIds' => [(string) $sender->getKey()]]))->assertJsonValidationErrors('recipientIds');
         $this->postJson($endpoint, $payload)->assertCreated()->assertJsonPath('recipientCount', 1);
         $notice = Notification::firstOrFail();
+        \Illuminate\Support\Facades\Queue::assertPushedOn(
+            'push',
+            \App\Jobs\SendNotificationPush::class,
+            fn ($job) => $job->fid === $fid && $job->notificationId === (string) $notice->getKey(),
+        );
         $this->actingAs($recipient)->patchJson('/api/v1/notifications/'.$notice->getKey().'/read')->assertOk()
             ->assertJsonPath('data.announcement.details.what', 'Review records.')->assertJsonPath('data.announcement.priority', 'High');
         $this->actingAs($sender)->postJson($endpoint, $payload)->assertOk();
+        \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\SendNotificationPush::class, 1);
         $this->assertSame(1, Notification::count());
         $this->assertTrue($notice->fresh()->isRead);
         $this->assertSame(1, AuditLog::where('action', 'Sent broadcast notification')->count());

@@ -46,4 +46,5 @@ settings.local.json
 /CompliTrack/
 /CompliTrack-important-files/CompliTrack/
 /*.zip
+/storage/app/firebase-credentials.json
 

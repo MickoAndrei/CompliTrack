@@ -282,6 +282,23 @@ Navigate to `http://localhost:8000/login`. The route will be active, and views w
 
 ---
 
+### Android push notifications
+
+Use the same Firebase project for Flutter and Laravel. The Android application ID is `ph.edu.ustp.complitrack`. For a fresh checkout, run `flutterfire configure` from `mobile/` using that project, and make sure `mobile/android/app/google-services.json` is present before building.
+
+Enable the Firebase Cloud Messaging API for the project. Set `FCM_PROJECT_ID` in Laravel's `.env` and set `GOOGLE_APPLICATION_CREDENTIALS` to the absolute path of a service-account JSON file that can send FCM messages. Keep the file outside the repository and make it readable by the Laravel queue worker.
+
+Run the migration and start a worker from the repository root.
+
+```bash
+php artisan migrate
+php artisan queue:work --queue=push
+```
+
+If Laravel caches its configuration, rebuild that cache and restart existing workers after updating the environment. Use an asynchronous queue connection, such as the existing MongoDB connection.
+
+To verify delivery, sign in on an Android device with Google Play services, allow notifications, and background the app. Create an evidence request for that account. The device should receive a generic CompliTrack alert. Tap it to open the message in the recipient's inbox. Sign out and repeat the request to verify that the device no longer receives pushes for that account.
+
 ## Usage
 
 ### Running the Services
