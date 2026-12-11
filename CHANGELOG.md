@@ -6,6 +6,7 @@ All notable changes to CompliTrack are documented here.
 
 ### Changed
 
+- Set the password reset minimum to eight characters in the web and Flutter forms and in the server validation.
 - Compacted the Auditor Corrective Actions list. Search and filters sit at the top with the summary note directly underneath. Shorter rows and compact pagination make room for more records.
 
 - Updated the Flutter Super Admin dashboard with a fixed title, compact metrics, a database overview, and current service health. Added a pill navigation bar with a More menu and shared CompliTrack branding with an unread notification badge.
@@ -14,6 +15,7 @@ All notable changes to CompliTrack are documented here.
 
 ### Fixed
 
+- Kept legacy account activation links working, added a branded recovery page for unavailable invitations, and allowed administrators to resend activation links while setup is pending.
 - Fixed notification loading and kept broadcast forms scrollable without an animated scrollbar. Kept growth chart labels inside their card.
 
 ## [Unreleased] - 2026-12-05

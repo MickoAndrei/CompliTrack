@@ -21,6 +21,8 @@ class ResetPasswordScreen extends StatefulWidget {
 }
 
 class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
+  static const _minimumPasswordLength = 8;
+
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
   final _repository = AuthRepository();
@@ -43,9 +45,9 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
           'This password reset link is incomplete or invalid. Request a new link.');
       return;
     }
-    if (password.length < 12) {
-      setState(() =>
-          _errorMessage = 'Choose a password with at least 12 characters.');
+    if (password.runes.length < _minimumPasswordLength) {
+      setState(() => _errorMessage =
+          'Choose a password with at least $_minimumPasswordLength characters.');
       return;
     }
     if (password != _confirmController.text) {
@@ -114,7 +116,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                           ),
                           const SizedBox(height: 5),
                           const Text(
-                            'Please choose a secure password with at least 12 characters.',
+                            'Use at least $_minimumPasswordLength characters.',
                             style: TextStyle(
                               fontFamily: 'Inter',
                               fontSize: 12,

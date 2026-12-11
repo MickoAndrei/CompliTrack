@@ -14,6 +14,16 @@ class PasswordResetLink extends Notification
     {
     }
 
+    public static function forAccountActivation(string $email, string $token, ?string $fullName = null): self
+    {
+        $url = rtrim(config('app.url'), '/').route('account.activate', [
+            'email' => $email,
+            'token' => $token,
+        ], false);
+
+        return new self($url, $fullName, accountSetup: true);
+    }
+
     public function via(object $notifiable): array
     {
         return ['mail'];

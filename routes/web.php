@@ -19,8 +19,11 @@ Route::get('/logout', function (\Illuminate\Http\Request $request) {
     return redirect()->route('login');
 });
 
+Route::get('/activate-account/unavailable', [\App\Http\Controllers\Web\AccountActivationController::class, 'unavailable'])->name('account.activation.unavailable');
+
 Route::middleware('throttle:5,1')->group(function () {
-    Route::get('/activate-account', [\App\Http\Controllers\Web\AccountActivationController::class, 'activate'])->name('account.activate');
+    Route::get('/account/activate', [\App\Http\Controllers\Web\AccountActivationController::class, 'activate'])->name('account.activate');
+    Route::get('/activate-account', [\App\Http\Controllers\Web\AccountActivationController::class, 'activate']);
     Route::get('/forgot-password', [AuthController::class, 'showForgotForm'])->name('password.request');
     Route::post('/forgot-password', [AuthController::class, 'sendCode'])->name('password.email');
     Route::get('/reset-password', [AuthController::class, 'showResetForm'])->name('password.reset.form');

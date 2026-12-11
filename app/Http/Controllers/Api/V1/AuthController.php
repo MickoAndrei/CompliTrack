@@ -199,7 +199,7 @@ class AuthController extends Controller
         $validated = $request->validate([
             'email' => ['required', 'email', 'max:255'],
             'token' => ['required', 'string', 'size:64'],
-            'password' => ['required', 'string', 'min:12', 'confirmed'],
+            'password' => ['required', 'string', 'min:'.PasswordResetService::MINIMUM_PASSWORD_LENGTH, 'confirmed'],
         ]);
         if (!$passwordResets->redeem($request, strtolower(trim($validated['email'])), $validated['token'], $validated['password'], 'Reset account password')) {
             return response()->json(['message' => 'The password reset token is invalid or expired.'], 422);

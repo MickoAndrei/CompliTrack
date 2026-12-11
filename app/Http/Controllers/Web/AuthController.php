@@ -71,7 +71,7 @@ class AuthController extends Controller
         $validated = $request->validate([
             'email' => ['required', 'email', 'max:255'],
             'token' => ['required', 'string', 'size:64'],
-            'password' => ['required', 'string', 'min:12', 'confirmed'],
+            'password' => ['required', 'string', 'min:'.PasswordResetService::MINIMUM_PASSWORD_LENGTH, 'confirmed'],
         ], ['token.size' => 'This reset link is invalid. Request a new password reset link.']);
 
         if (!$this->passwordResets->redeem($request, strtolower(trim($validated['email'])), $validated['token'], $validated['password'], 'Reset password via web')) {

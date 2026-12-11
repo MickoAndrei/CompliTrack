@@ -11,6 +11,8 @@ use Illuminate\Support\Str;
 
 class PasswordResetService
 {
+    public const MINIMUM_PASSWORD_LENGTH = 8;
+
     public function redeem(\Illuminate\Http\Request $request, string $email, string $token, string $password, string $action): bool
     {
         $consumed = \Illuminate\Support\Facades\DB::connection('mongodb')->transaction(function () use ($request, $email, $token, $password, $action) {
@@ -90,26 +92,28 @@ class PasswordResetService
 
     public function send(User $user, ?string $watch = null, bool $accountSetup = false): void
     {
+        $email = strtolower($user->email);
         $token = Str::random(64);
         $reset = PasswordResetToken::updateOrCreate(
-            ['email' => strtolower($user->email)],
+            ['email' => $email],
             ['token' => hash('sha256', $token), 'createdAt' => now()->utc(),
                 'purpose' => $accountSetup ? 'account_setup' : 'password_reset',
                 'userId' => $accountSetup ? (string) $user->getKey() : null],
         );
 
         // The configured public URL is authoritative, including when requested from localhost.
-        $resetUrl = rtrim(config('app.url'), '/').route($accountSetup ? 'account.activate' : 'password.reset.form', [
-            'email' => strtolower($user->email),
-            'token' => $token,
-        ], false);
+        $notification = $accountSetup
+            ? PasswordResetLink::forAccountActivation($email, $token, $user->fullName)
+            : new PasswordResetLink(rtrim(config('app.url'), '/').route('password.reset.form', [
+                'email' => $email,
+                'token' => $token,
+            ], false), $user->fullName);
 
         try {
-            Notification::route('mail', $user->email)
-                ->notify(new PasswordResetLink($resetUrl, $user->fullName, $accountSetup));
+            Notification::route('mail', $user->email)->notify($notification);
         } catch (\Throwable $exception) {
             if (!$accountSetup) {
-                PasswordResetToken::where('email', strtolower($user->email))->where('token', hash('sha256', $token))->delete();
+                PasswordResetToken::where('email', $email)->where('token', hash('sha256', $token))->delete();
                 throw $exception;
             }
             throw new \App\Exceptions\AccountSetupDeliveryException('Account setup email submission failed.', 0, $exception);

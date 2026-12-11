@@ -26,7 +26,7 @@ class AccountActivationController extends Controller
             'token' => ['required', 'string', 'size:64'],
         ]);
         if ($validator->fails()) {
-            return redirect()->route('password.request')->with('status', 'This activation link is invalid. Request a password reset below or contact your administrator for a new invitation.')
+            return redirect()->route('account.activation.unavailable')
                 ->header('Cache-Control', 'no-store')->header('Referrer-Policy', 'no-referrer');
         }
         $data = $validator->validated();
@@ -49,7 +49,7 @@ class AccountActivationController extends Controller
         });
 
         if (!$user) {
-            return redirect()->route('password.request')->with('status', 'This activation link is invalid or has expired. Request a password reset below or contact your administrator for a new invitation.')
+            return redirect()->route('account.activation.unavailable')
                 ->header('Cache-Control', 'no-store')->header('Referrer-Policy', 'no-referrer');
         }
 
@@ -63,11 +63,17 @@ class AccountActivationController extends Controller
         return redirect()->route('account.setup')->header('Cache-Control', 'no-store')->header('Referrer-Policy', 'no-referrer');
     }
 
+    public function unavailable()
+    {
+        return response()->view('auth.activation-unavailable')
+            ->header('Cache-Control', 'no-store')->header('Referrer-Policy', 'no-referrer');
+    }
+
     public function show(Request $request)
     {
         if (!$request->user()->passwordChangeRequired) return redirect('/profile');
         if ($request->session()->get('account_setup_user') !== (string) $request->user()->getKey()) {
-            return redirect()->route('password.request')->with('status', 'Request a password reset to finish setting up your account.');
+            return redirect()->route('account.activation.unavailable');
         }
         return response()->view('auth.account-setup')->header('Cache-Control', 'no-store');
     }

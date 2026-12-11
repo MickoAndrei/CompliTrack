@@ -1,14 +1,17 @@
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
+    @php
+        $showPortal = auth()->check() && ! $__env->hasSection('auth-layout');
+    @endphp
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    @auth
+    @if ($showPortal)
         <script src="{{ asset('js/sidebar.js') }}?v={{ filemtime(public_path('js/sidebar.js')) }}"></script>
-    @endauth
-    @auth @unless(request()->is('/', 'login', 'forgot-password', 'reset-password'))
+    @endif
+    @if ($showPortal && ! request()->is('/', 'login', 'forgot-password', 'reset-password'))
         <script src="{{ asset('js/appearance.js') }}?v={{ filemtime(public_path('js/appearance.js')) }}"></script>
-    @endunless @endauth
+    @endif
     <script src="{{ asset('js/tab-session.js') }}?v={{ filemtime(public_path('js/tab-session.js')) }}"></script>
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'CompliTrack') | USTP Quality Assurance</title>
@@ -17,10 +20,10 @@
     <link rel="stylesheet" href="{{ asset('css/fonts.css') }}?v={{ filemtime(public_path('css/fonts.css')) }}">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <link rel="stylesheet" href="{{ asset('css/page-notices.css') }}?v={{ filemtime(public_path('css/page-notices.css')) }}">
-    @guest
+    @unless ($showPortal)
         <link rel="stylesheet" href="{{ asset('css/auth-login.css') }}">
-    @endguest
-    @auth
+    @endunless
+    @if ($showPortal)
         @php
             $portalStyles = [
                 0 => 'css/super-admin-portal.css',
@@ -40,26 +43,26 @@
         @if (isset($portalStyles[$portalRole]))
             <link rel="stylesheet" href="{{ asset($portalStyles[$portalRole]) }}">
         @endif
-    @endauth
-    @auth @if (in_array($portalRole, [2, 3], true))<link rel="stylesheet" href="{{ asset('css/auditor-ui.css') }}?v={{ filemtime(public_path('css/auditor-ui.css')) }}">@endif @endauth
-    @auth @if ($portalRole === 1)<link rel="stylesheet" href="{{ asset('css/admin-ui.css') }}?v={{ filemtime(public_path('css/admin-ui.css')) }}">@endif @endauth
+    @endif
+    @if ($showPortal && in_array($portalRole, [2, 3], true))<link rel="stylesheet" href="{{ asset('css/auditor-ui.css') }}?v={{ filemtime(public_path('css/auditor-ui.css')) }}">@endif
+    @if ($showPortal && $portalRole === 1)<link rel="stylesheet" href="{{ asset('css/admin-ui.css') }}?v={{ filemtime(public_path('css/admin-ui.css')) }}">@endif
     @stack('styles')
     <link rel="stylesheet" href="{{ asset('css/filter-popover.css') }}?v={{ filemtime(public_path('css/filter-popover.css')) }}">
-    @auth
+    @if ($showPortal)
         <link rel="stylesheet" href="{{ asset('css/portal-header.css') }}?v={{ filemtime(public_path('css/portal-header.css')) }}">
         <link rel="stylesheet" href="{{ asset('css/portal-typography.css') }}?v={{ filemtime(public_path('css/portal-typography.css')) }}">
-    @endauth
-    @auth
+    @endif
+    @if ($showPortal)
         <link rel="stylesheet" href="{{ asset('css/sidebar.css') }}?v={{ filemtime(public_path('css/sidebar.css')) }}">
-    @endauth
-    @auth @unless(request()->is('/', 'login', 'forgot-password', 'reset-password'))
+    @endif
+    @if ($showPortal && ! request()->is('/', 'login', 'forgot-password', 'reset-password'))
         <link rel="stylesheet" href="{{ asset('css/appearance.css') }}?v={{ filemtime(public_path('css/appearance.css')) }}">
-    @endunless @endauth
-    @auth @if ($portalRole === 3)<link rel="stylesheet" href="{{ asset('css/auditee-oversight.css') }}?v={{ filemtime(public_path('css/auditee-oversight.css')) }}">@endif @endauth
-    @auth<link rel="stylesheet" href="{{ asset('css/chevrons.css') }}?v={{ filemtime(public_path('css/chevrons.css')) }}">@endauth
+    @endif
+    @if ($showPortal && $portalRole === 3)<link rel="stylesheet" href="{{ asset('css/auditee-oversight.css') }}?v={{ filemtime(public_path('css/auditee-oversight.css')) }}">@endif
+    @if ($showPortal)<link rel="stylesheet" href="{{ asset('css/chevrons.css') }}?v={{ filemtime(public_path('css/chevrons.css')) }}">@endif
 </head>
 <body class="min-h-screen @yield('body-class')" data-user-id="{{ auth()->id() }}" data-portal-role="{{ auth()->user()?->roleId }}">
-    @auth
+    @if ($showPortal)
         @php($portalLayout = 'app-container')
         @php($mainLayout = 'main-wrapper')
         @php($contentLayout = match ($portalRole) {
@@ -81,8 +84,8 @@
         </div>
     @else
         @yield('content')
-    @endauth
+    @endif
     @stack('scripts')
-    @auth @if ($portalRole === 1)<x-atl-review-modal />@endif @endauth
+    @if ($showPortal && $portalRole === 1)<x-atl-review-modal />@endif
 </body>
 </html>

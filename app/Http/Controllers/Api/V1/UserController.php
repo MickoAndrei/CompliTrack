@@ -420,7 +420,7 @@ class UserController extends Controller
         $user = $this->scopes->users($request->user())
             ->where('_id', MongoId::parse($id))
             ->firstOrFail();
-        $invitation = (bool) $user->passwordChangeRequired && !$user->email_verified_at;
+        $invitation = (bool) $user->passwordChangeRequired;
         $this->passwordResets->send($user, null, $invitation);
         $this->auditLogs->record($request, $invitation ? 'Sent account activation link' : 'Sent password reset link', 'user', $user->getKey());
 
