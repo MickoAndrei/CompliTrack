@@ -13,7 +13,7 @@ class CarTimeline
     public static function label(?string $status): string
     {
         return match (CarStatus::canonical($status)) {
-            'proposed' => 'Proposed — Not Issued', 'open' => 'Issued / Open', 'in_progress' => 'Corrective Action In Progress',
+            'proposed' => 'Pending ATL Approval', 'open' => 'Issued / Open', 'in_progress' => 'Corrective Action In Progress',
             'closed' => 'Legacy Closed', 'closure_recommended' => 'Closure Recommended',
             'atl_endorsed' => 'ATL Endorsed — Pending Closure', 'pending_official_closure' => 'Pending Official Closure',
             'officially_closed' => 'Officially Closed',

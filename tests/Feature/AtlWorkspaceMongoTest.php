@@ -95,7 +95,7 @@ class AtlWorkspaceMongoTest extends TestCase
         $older = $this->audit('submitted', ['cycle' => 'Internal Quality Audit August 2026',
             'schedule' => '2026-08-10', 'evidenceRequests' => [$entry()]]);
         $current = $this->audit('accepted', ['cycle' => 'Internal Quality Audit November 2026', 'evidenceRequests' => [
-            $entry() + ['published' => ['result' => 'C', 'at' => '2026-11-12']],
+            $entry() + ['itemId' => 'question-C', 'published' => ['result' => 'C', 'at' => now()->addSecond()->utc()->toIso8601String()]],
         ]]);
         $legacy = $this->audit('ready', ['schedule' => '2026-11-11']);
         $olderCar = $this->car();
@@ -140,6 +140,73 @@ class AtlWorkspaceMongoTest extends TestCase
             ->assertSee('August evidence activity')->assertSee('August corrective activity')->assertDontSee('November result activity');
         $this->get('/auditee/dashboard?cycle=all')->assertOk()
             ->assertSee('August evidence activity')->assertSee('November result activity')->assertSee('General inbox activity');
+    }
+
+    public function test_auditee_dashboard_counts_visible_results_cars_and_pending_evidence_by_iqa(): void
+    {
+        $auditeeId = (string) $this->auditee->getKey();
+        $shared = fn (string $result) => ['auditeeId' => $auditeeId, 'result' => $result,
+            'question' => 'Shared question', 'criterion' => 'Shared criterion', 'finding' => '', 'remarks' => 'Shared remarks'];
+        $currentItems = $this->items(['C', 'O']);
+        $currentItems[0]['sharedEvaluation'] = $shared('C');
+        $currentItems[1]['sharedEvaluation'] = $shared('O');
+        $current = $this->audit('ready', ['cycle' => 'December 2026', 'schedule' => '2026-12-10', 'items' => $currentItems]);
+        $older = $this->audit('submitted', ['cycle' => 'November 2026', 'evidenceRequests' => [[
+            'id' => (string) Str::uuid(), 'auditeeId' => $auditeeId,
+            'description' => 'Awaiting auditor review', 'status' => 'response_submitted',
+        ], [
+            'id' => (string) Str::uuid(), 'auditeeId' => $auditeeId,
+            'description' => 'Already reviewed evidence', 'status' => 'reviewed',
+        ]]]);
+        $this->car(['correctiveStatus' => 'officially_closed'])->forceFill([
+            'sourceAuditId' => $current->getKey(), 'sourceItemId' => 'question-C',
+        ])->save();
+        $this->car(['correctiveStatus' => 'awaiting_verification'])->forceFill(['sourceAuditId' => $older->getKey()])->save();
+        $this->car(['correctiveStatus' => 'proposed'])->forceFill(['sourceAuditId' => $older->getKey()])->save();
+
+        $assertCounts = function ($response, array $counts): void {
+            $response->assertOk();
+            $document = new \DOMDocument();
+            @$document->loadHTML($response->getContent());
+            $metrics = (new \DOMXPath($document))->query('//*[contains(concat(" ", normalize-space(@class), " "), " metric-number ")]');
+            $this->assertSame($counts, array_map(fn ($node) => (int) $node->textContent, iterator_to_array($metrics)));
+        };
+        $latest = $this->actingAs($this->auditee)->get('/auditee/dashboard');
+        $assertCounts($latest, [2, 0, 0, 1]);
+        $latest->assertSee('Audit results: 1 compliant, 0 non-conforming, 1 observations; 2 total')
+            ->assertDontSee('Awaiting auditor review');
+
+        $november = $this->get('/auditee/dashboard?cycle='.sha1('november 2026|'));
+        $assertCounts($november, [1, 1, 1, 0]);
+        $november->assertSee('Audit results: 0 compliant, 1 non-conforming, 0 observations; 1 total')
+            ->assertSee('Awaiting auditor review')->assertDontSee('Already reviewed evidence')
+            ->assertSee("You're up to date", false);
+        $assertCounts($this->get('/auditee/dashboard?cycle=all'), [3, 1, 1, 1]);
+    }
+
+    public function test_auditee_results_use_the_latest_visible_evaluation_and_sort_before_paginating(): void
+    {
+        $recipient = (string) $this->auditee->getKey();
+        $items = $this->items(['C']);
+        $items[0]['sharedEvaluation'] = ['auditeeId' => $recipient, 'result' => 'O', 'question' => 'Shared question',
+            'criterion' => 'Shared criterion', 'finding' => '', 'remarks' => 'New shared evaluation',
+            'at' => now()->utc()->toIso8601String(), 'version' => 5];
+        $this->audit('accepted', ['auditCode' => 'Z-WORKSPACE', 'items' => $items, 'evidenceRequests' => [[
+            'id' => (string) Str::uuid(), 'auditeeId' => $recipient, 'itemId' => 'question-C',
+            'published' => ['result' => 'C', 'summary' => 'Older accepted result', 'version' => 4,
+                'at' => now()->addSecond()->utc()->toIso8601String()],
+        ]]]);
+        $this->car(['checkCode' => 'A-LEGACY']);
+
+        $this->actingAs($this->auditee)->get('/auditee/my-findings?result=observation')->assertOk()
+            ->assertSee('New shared evaluation')->assertDontSee('Older accepted result')
+            ->assertViewHas('resultRows', fn ($rows) => $rows->total() === 1 && $rows->first()['data']['result'] === 'O');
+        $this->get('/auditee/my-findings?sort=item_asc&perPage=1')->assertOk()
+            ->assertSee('A-LEGACY')->assertDontSee('Z-WORKSPACE');
+        $this->get('/auditee/my-findings?sort=item_asc&perPage=1&page=2')->assertOk()
+            ->assertSee('Z-WORKSPACE')->assertDontSee('A-LEGACY');
+        $this->get('/auditee/my-findings?sort=result_desc&perPage=1')->assertOk()->assertSee('Z-WORKSPACE');
+        $this->get('/auditee/my-findings?sort=status_desc&perPage=1')->assertOk()->assertSee('A-LEGACY');
     }
 
     public function test_auditee_sees_published_plan_coverage_before_their_unit_has_a_scheduled_assignment(): void

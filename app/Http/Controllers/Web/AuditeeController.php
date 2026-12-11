@@ -20,7 +20,8 @@ class AuditeeController extends Controller
         abort_unless($request->user()->isActive, 403);
         $request->validate(['cycle' => DashboardAuditFilter::RULE]);
         $checks = $this->scopes->checks($request->user())->orderBy('createdAt', 'desc')->get();
-        $audits = $this->evidence->addressedAudits($request->user())->get();
+        $audits = $this->evidence->addressedAudits($request->user())->get()
+            ->merge(app(AuditEvaluationShare::class)->auditsFor($request->user()));
         $unitIds = app(OrganizationScope::class)->values([$request->user()->departmentId]);
         $publishedUnitCycles = Audit::whereIn('departmentId', $unitIds)
             ->whereNotNull('publicationAssignmentKey')->whereNotIn('status', ['cancelled', 'revoked'])
@@ -45,7 +46,7 @@ class AuditeeController extends Controller
             });
         }
         $notifications = $notifications->orderBy('createdAt', 'desc')->limit(4)->get();
-        $published = $this->published($request->user(), $audits->where('status', 'accepted'));
+        $published = $this->visibleResults($request->user(), $audits);
         $oversight = app(\App\Services\QmsOversightService::class)->summary($request->user());
         return view('auditee.dashboard', compact('checks', 'requests', 'notifications', 'published', 'oversight', 'auditFilter'));
     }
@@ -286,29 +287,53 @@ class AuditeeController extends Controller
             'finding' => $item['result'] === 'N' ? (trim((string) ($data['publicFinding'] ?? '')) ?: null) : null,
             'itemId' => $requests[$index]['itemId'], 'submissionId' => $submission['id'], 'submissionHash' => $submission['hash'],
             'author' => (string) $request->user()->getKey(), 'at' => now()->utc()->toIso8601String(),
+            'version' => (int) $audit->version + 1,
         ], fn ($value) => $value !== null);
         $share = function () use ($audit, $data, $requests, $request, $index, $submission, $item) {
             $changed = Audit::where('_id', $audit->getKey())->where('version', (int) $data['version'])->where('status', 'accepted')
                 ->update(['evidenceRequests' => $requests, 'version' => (int) $audit->version + 1]);
             abort_unless($changed === 1, 409, 'Refresh before sharing this result.');
             if (($item['result'] ?? null) === 'N') {
-                app(\App\Services\AcceptedAuditCarService::class)->share($audit, $submission, $item, $requests[$index], $request->user());
+                return app(\App\Services\AcceptedAuditCarService::class)->share($audit, $submission, $item, $requests[$index], $request->user());
             }
+
+            return null;
         };
         if (($item['result'] ?? null) === 'N') {
             $cars = app(\App\Services\AcceptedAuditCarService::class);
             $cars->prepareStorage();
-            \Illuminate\Support\Facades\DB::connection('mongodb')->transaction($share);
+            $car = \Illuminate\Support\Facades\DB::connection('mongodb')->transaction($share);
         } else {
-            $share();
+            $car = $share();
         }
         app(\App\Services\AuditLogService::class)->record($request, 'Shared accepted audit result', 'audit', $audit->getKey());
+        if ($car?->correctiveStatus === 'proposed') {
+            return back()->with('status', 'Nonconformity saved for ATL review before release.');
+        }
         app(NotificationDispatchService::class)->persist($requests[$index]['auditeeId'], 'published:'.$requestId.':'.$submission['id'], 'audit_result_shared',
             'Accepted audit result shared', $audit->auditCode.' has an authorized result for you.', $request->user()->getKey(), null, '/auditee/my-findings');
         return back()->with('status', 'Accepted result shared with the addressed auditee.');
     }
 
-    private function published(User $actor, ?Collection $audits = null)
+    private function visibleResults(User $actor, ?Collection $audits = null): Collection
+    {
+        $published = $this->published($actor, $audits?->where('status', 'accepted'))->keyBy('resultKey');
+        foreach (app(AuditEvaluationShare::class)->resultsFor($actor, $audits) as $shared) {
+            $accepted = $published->get($shared['resultKey']);
+            $isNewer = isset($shared['version'], $accepted['version'])
+                ? $shared['version'] > $accepted['version']
+                : ($shared['at'] ?? '') > ($accepted['at'] ?? '');
+            if (!$accepted || $isNewer) {
+                // Keep linked evidence the accepted publication already authorized for this item.
+                $published->put($shared['resultKey'], $accepted ? array_replace($shared,
+                    array_intersect_key($accepted, array_flip(['evidenceFiles', 'responseFileCount', 'dpmReferences']))) : $shared);
+            }
+        }
+
+        return $published->sortByDesc('at')->values();
+    }
+
+    private function published(User $actor, ?Collection $audits = null): Collection
     {
         $audits ??= $this->evidence->addressedAudits($actor)->where('status', 'accepted')->get();
         $rows = $audits->flatMap(function ($audit) use ($actor) {
@@ -369,14 +394,14 @@ class AuditeeController extends Controller
                     'evidenceFiles' => $evidenceFiles,
                     'responseFileCount' => count($evidenceFiles),
                     'evidenceCount' => count($item['evidence'] ?? []) + count($item['auditeeEvidenceReviews'] ?? []),
-                    'status' => 'accepted_shared',
+                    'status' => 'accepted_shared', 'version' => $publication['version'] ?? null,
                     'submissionId' => (string) ($publication['submissionId'] ?? $submission['id'] ?? ''),
                     'at' => $publication['at'] ?? null,
                 ];
             });
         });
 
-        return $rows->groupBy('resultKey')
+        return app(AuditEvaluationShare::class)->releasedResults($actor, $rows)->groupBy('resultKey')
             ->map(fn ($versions) => $versions->sortByDesc('at')->first())
             ->sortByDesc('at')->values();
     }
@@ -389,6 +414,8 @@ class AuditeeController extends Controller
             return redirect('/auditee/my-findings?detail='.urlencode((string) $check->getKey()));
         }
         $archives = $this->scopes->archives($request->user())->whereIn('_id', array_map(fn ($id) => MongoId::parse((string) $id), $check->linkedArchiveIds ?? []))->get();
+        $downloadableArchiveIds = $archives->isEmpty() ? [] : app(QmsArchiveAccess::class)->documents($request->user(), true)
+            ->whereIn('_id', $archives->modelKeys())->get(['_id'])->map(fn ($archive) => (string) $archive->getKey())->all();
         $auditorName = User::find($check->auditorId)?->fullName;
         $departmentName = \App\Models\Department::find($check->departmentId)?->departmentName;
         $actorIds = collect($check->statusHistory ?? [])->pluck('changedByUserId')
@@ -397,18 +424,18 @@ class AuditeeController extends Controller
         $roles = $actorIds->isEmpty() ? [] : User::whereIn('_id', $actorIds->map(fn ($id) => MongoId::parse($id))->values()->all())
             ->get(['roleId'])->mapWithKeys(fn ($actor) => [(string) $actor->getKey() => $actor->roleId])->all();
         $carTimeline = \App\Support\CarTimeline::forCheck($check, $roles);
-        return view('auditee.result-detail-content', compact('check', 'archives', 'auditorName', 'departmentName', 'carTimeline'));
+        $reviewedChecklistEvidence = $this->evidence->reviewedResultEvidence($request->user(), $check);
+        return view('auditee.result-detail-content', compact('check', 'archives', 'auditorName', 'departmentName', 'carTimeline', 'reviewedChecklistEvidence', 'downloadableArchiveIds'));
     }
 
     public function results(Request $request)
     {
         abort_unless($request->user()->isActive, 403);
         $request->validate(['search' => 'nullable|string|max:120', 'result' => 'nullable|in:compliant,non_compliant,observation',
-            'actionable' => 'nullable|boolean', 'archived' => 'nullable|boolean']);
+            'actionable' => 'nullable|boolean', 'archived' => 'nullable|boolean',
+            'sort' => 'nullable|in:recent,item_asc,item_desc,result_asc,result_desc,status_asc,status_desc']);
         try {
-            $published = $this->published($request->user())->keyBy('resultKey')
-                ->union(app(AuditEvaluationShare::class)->resultsFor($request->user())->keyBy('resultKey'))
-                ->sortByDesc('at')->values();
+            $published = $this->visibleResults($request->user());
             $scope = $this->scopes->checks($request->user());
             $linkedChecks = collect();
             if ($published->isNotEmpty()) {
@@ -464,33 +491,56 @@ class AuditeeController extends Controller
             if ($request->boolean('archived')) { $legacyQuery->whereIn('correctiveStatus', \App\Support\CarStatus::storedValues($closed)); }
             if ($duplicateIds->isNotEmpty()) { $legacyQuery->whereNotIn('_id', $duplicateIds->all()); }
             $legacyCount = (clone $legacyQuery)->count();
-            $perPage = min(max($request->integer('perPage', 20), 1), 100);
+            $perPage = min(max($request->integer('perPage', 5), 1), 100);
             $page = max($request->integer('page', 1), 1);
             $workspaceCount = $filteredPublished->count();
             $total = $workspaceCount + $legacyCount;
+            $page = min($page, max(1, (int) ceil($total / $perPage)));
             $offset = ($page - 1) * $perPage;
-            $workspaceRows = $offset < $workspaceCount ? $filteredPublished->slice($offset, $perPage)->values() : collect();
-            $legacyOffset = max(0, $offset - $workspaceCount);
-            $remaining = $perPage - $workspaceRows->count();
-            $legacyRows = $remaining > 0 && $legacyOffset < $legacyCount
-                ? (clone $legacyQuery)->orderBy('createdAt', 'desc')->skip($legacyOffset)->take($remaining)->get()
-                : collect();
-            $items = $workspaceRows->map(fn ($entry) => ['type' => 'workspace', 'data' => $entry])
-                ->concat($legacyRows->map(fn ($check) => ['type' => 'legacy', 'data' => $check]))->values();
+            $sort = $request->query('sort') ?? 'recent';
+            if ($sort !== 'recent') {
+                $items = $filteredPublished->map(fn ($entry) => ['type' => 'workspace', 'data' => $entry])
+                    ->concat($legacyQuery->orderBy('createdAt', 'desc')->orderBy('_id', 'desc')->get()
+                        ->map(fn ($check) => ['type' => 'legacy', 'data' => $check]));
+                [$column, $direction] = explode('_', $sort);
+                $items = $items->sortBy(fn ($row) => $this->resultSortValue($row, $column), SORT_NATURAL | SORT_FLAG_CASE, $direction === 'desc')
+                    ->slice($offset, $perPage)->values();
+            } else {
+                $workspaceRows = $offset < $workspaceCount ? $filteredPublished->slice($offset, $perPage)->values() : collect();
+                $legacyOffset = max(0, $offset - $workspaceCount);
+                $remaining = $perPage - $workspaceRows->count();
+                $legacyRows = $remaining > 0 && $legacyOffset < $legacyCount
+                    ? (clone $legacyQuery)->orderBy('createdAt', 'desc')->skip($legacyOffset)->take($remaining)->get()
+                    : collect();
+                $items = $workspaceRows->map(fn ($entry) => ['type' => 'workspace', 'data' => $entry])
+                    ->concat($legacyRows->map(fn ($check) => ['type' => 'legacy', 'data' => $check]))->values();
+            }
             $resultRows = new \Illuminate\Pagination\LengthAwarePaginator(
                 $items, $total, $perPage, $page,
                 ['path' => $request->url(), 'query' => $request->except('page')]);
             $checks = $resultRows;
-            $published = $filteredPublished->where('status', 'accepted_shared');
-            return response()->view('auditee.my-findings', compact('checks', 'resultRows', 'published', 'summary'))
+            return response()->view('auditee.my-findings', compact('checks', 'resultRows', 'summary'))
                 ->header('Cache-Control', 'private, no-store');
         } catch (\MongoDB\Driver\Exception\Exception $exception) {
             report($exception);
-            return response()->view('auditee.my-findings', ['summary' => null, 'published' => collect(),
-                'checks' => new \Illuminate\Pagination\LengthAwarePaginator([], 0, 20),
-                'resultRows' => new \Illuminate\Pagination\LengthAwarePaginator([], 0, 20), 'loadError' => true], 503)
+            return response()->view('auditee.my-findings', ['summary' => null,
+                'checks' => new \Illuminate\Pagination\LengthAwarePaginator([], 0, 5),
+                'resultRows' => new \Illuminate\Pagination\LengthAwarePaginator([], 0, 5), 'loadError' => true], 503)
                 ->header('Cache-Control', 'private, no-store');
         }
+    }
+
+    private function resultSortValue(array $row, string $column): string
+    {
+        $data = $row['data'];
+        $workspace = $row['type'] === 'workspace';
+        return match ($column) {
+            'item' => $workspace ? $data['auditCode'].' '.($data['itemNumber'] ?? '') : $data->checkCode,
+            'result' => match ($workspace ? $data['result'] : $data->result) {
+                'C', 'compliant' => 'Compliant', 'N', 'non_compliant' => 'Non-Conformance', 'O' => 'Observation', default => 'Unknown',
+            },
+            'status' => ($workspace ? $data['carStatus'] : ($data->result === 'non_compliant' ? $data->correctiveStatus : null)) ?? 'none',
+        };
     }
 
     public function archives(Request $request)
@@ -532,6 +582,17 @@ class AuditeeController extends Controller
         $message = 'Corrective evidence saved; the CAR remains subject to authorized verification.';
         if ($request->expectsJson()) { return response()->json(['message' => $message]); }
         return back()->with('status', $message);
+    }
+
+    public function acknowledgePart1(Request $request, string $id, CorrectiveActionWorkflow $workflow)
+    {
+        $data = $request->validate(['version' => 'required|integer|min:1']);
+        $check = $this->scopes->checks($request->user())->where('_id', MongoId::parse($id))->firstOrFail();
+        $workflow->acknowledgePart1($request->user(), $check, (int) $data['version'], $request);
+        $message = 'Part 1 acknowledged. You can now prepare Part 2.';
+
+        return $request->expectsJson() ? response()->json(['message' => $message])
+            : redirect('/auditee/my-findings?detail='.$check->getKey().'#corrective')->with('status', $message);
     }
 
     public function correctivePlan(Request $request, string $id, CorrectiveActionWorkflow $workflow)

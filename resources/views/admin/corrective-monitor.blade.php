@@ -11,7 +11,7 @@
         <form method="GET" class="car-filters ct-filter-toolbar"><input type="hidden" name="monitor" value="1"><input type="hidden" name="perPage" value="{{ request('perPage', 10) }}">
             <label class="ct-filter-search"><span class="sr-only">Search</span><i data-lucide="search" aria-hidden="true"></i><input name="search" value="{{ request('search') }}" placeholder="CAR no., issue or responsible person"></label>
             <x-filter-popover>
-            <label>Workflow status<select name="status"><option value="">All statuses</option>@foreach(['proposed'=>'Draft Part 1','open'=>'Issued / Open','in_progress'=>'In Progress','awaiting_verification'=>'Awaiting Verification','returned_for_revision'=>'Returned for Further Action','closure_review'=>'Closure review','closure_recommended'=>'Closure Recommended','atl_endorsed'=>'ATL Concurrence Recorded','pending_official_closure'=>'Official Closure Pending','officially_closed'=>'Officially Closed','closed'=>'Legacy Closed'] as $value=>$label)<option value="{{ $value }}" @selected(request('status')===$value)>{{ $label }}</option>@endforeach</select></label>
+            <label>Workflow status<select name="status"><option value="">All statuses</option>@foreach(['proposed'=>'Pending ATL Approval','open'=>'Issued / Open','in_progress'=>'In Progress','awaiting_verification'=>'Awaiting Verification','returned_for_revision'=>'Returned for Further Action','closure_review'=>'Closure review','closure_recommended'=>'Closure Recommended','atl_endorsed'=>'ATL Concurrence Recorded','pending_official_closure'=>'Official Closure Pending','officially_closed'=>'Officially Closed','closed'=>'Legacy Closed'] as $value=>$label)<option value="{{ $value }}" @selected(request('status')===$value)>{{ $label }}</option>@endforeach</select></label>
             <label>Department<select name="departmentId"><option value="">All departments</option>@foreach($departments as $unit)<option value="{{ $unit['id'] }}" @selected(request('departmentId')===$unit['id'])>{{ $unit['name'] }}</option>@endforeach</select></label>
             <label>Record type<select name="kind"><option value="">All records</option><option value="formal" @selected(request('kind')==='formal')>Issued CARs</option><option value="legacy" @selected(request('kind')==='legacy')>Legacy checks</option></select></label>
             <label>Sort by<select name="sort">@foreach(['target'=>'Target date','reference'=>'Reference','newest'=>'Newest first'] as $value=>$label)<option value="{{ $value }}" @selected(request('sort','target')===$value)>{{ $label }}</option>@endforeach</select></label>
@@ -19,18 +19,28 @@
             </x-filter-popover>
             <a class="um-primary user-create-trigger car-export" target="_blank" rel="noopener" href="{{ request()->fullUrlWithQuery(['export'=>'log','car'=>null,'history'=>null,'page'=>null]) }}"><i data-lucide="download" aria-hidden="true"></i>Export CAR Log</a>
         </form></div>
-        <div class="um-table-wrap"><table class="um-table"><thead><tr><th>CAR / Issue</th><th>Department / Responsible</th><th>Target Closed-Out Date <small class="car-date-format">MM/DD/YYYY</small></th><th>Workflow Status</th><th>Verification Results</th><th>Details</th></tr></thead><tbody>
+        <div class="um-table-wrap"><table class="um-table"><thead><tr><th scope="col">CAR / Issue</th><th scope="col">Department / Responsible</th><th scope="col">Target close-out <small class="car-date-format">MM/DD/YYYY</small></th><th scope="col">Workflow status</th><th scope="col">Verification</th><th scope="col" class="car-action-cell" data-no-sort><span class="sr-only">Actions</span></th></tr></thead><tbody>
         @forelse($cars as $car)<tr>
-            <td data-label="CAR / Issue"><strong>{{ $car['formal'] ? $car['carNo'] : $car['checkCode'] }}</strong>@unless($car['formal'])<span class="car-badge legacy">Legacy check · CAR not recorded</span>@endunless<p class="car-issue">{{ $car['official']['Issue'] }}</p></td>
+            <td data-label="CAR / Issue"><strong>{{ $car['displayStatus'] === 'proposed' ? 'CAR Part 1' : ($car['formal'] ? $car['carNo'] : $car['checkCode']) }}</strong>@if(!$car['formal'] && $car['displayStatus'] !== 'proposed')<span class="car-badge legacy">Legacy check · CAR not recorded</span>@endif<p class="car-issue">{{ $car['official']['Issue'] }}</p></td>
             <td data-label="Department / Responsible"><strong>{{ $car['departmentName'] }}</strong><p>{{ $car['official']['Assigned To'] }}</p></td>
             @php($targetDate = \DateTimeImmutable::createFromFormat('!M j, Y', $car['official']['Target Closed-Out Date']))
-            <td data-label="Target Closed-Out Date (MM/DD/YYYY)">{{ $targetDate ? $targetDate->format('m/d/Y') : $car['official']['Target Closed-Out Date'] }}@if($car['overdue'])<span class="car-badge overdue">Overdue</span>@endif</td>
-            <td data-label="Workflow Status"><span class="car-badge {{ $car['displayStatus'] }}">{{ $car['statusLabel'] ?: 'Not recorded' }}</span></td>
+            <td data-label="Target close-out">
+                @if ($targetDate)
+                    <time class="car-target-date" datetime="{{ $targetDate->format('Y-m-d') }}">{{ $targetDate->format('m/d/Y') }}</time>
+                @else
+                    {{ $car['official']['Target Closed-Out Date'] }}
+                @endif
+                @if ($car['overdue'])<span class="car-badge overdue">Overdue</span>@endif
+            </td>
+            <td data-label="Workflow Status"><span class="car-badge car-workflow-badge {{ $car['displayStatus'] }}">{{ $car['statusLabel'] ?: 'Not recorded' }}</span></td>
             <td data-label="Verification Results">{{ $car['verification'] }}</td>
-            <td data-label="Details">
-                <a class="car-view" data-car-history href="{{ request()->fullUrlWithQuery(['car' => $car['_id'], 'carTab' => $car['inClosureReview'] ? 'verification' : null, 'export' => null]) }}#car-history">
-                    {{ $car['inClosureReview'] ? 'Review for closure' : 'View details' }}
-                </a>
+            <td class="car-action-cell">
+                <button type="button" class="car-action-trigger" data-car-actions popovertarget="car-actions-{{ $car['_id'] }}" aria-label="Actions for {{ $car['formal'] ? $car['carNo'] : $car['checkCode'] }}">
+                    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>
+                </button>
+                <div id="car-actions-{{ $car['_id'] }}" class="car-row-actions" popover="auto">
+                    <a class="car-view" data-car-history href="{{ request()->fullUrlWithQuery(['car' => $car['_id'], 'carTab' => $car['inClosureReview'] ? 'verification' : null, 'export' => null]) }}#car-history">View details</a>
+                </div>
             </td>
         </tr>@empty<tr><td colspan="6">
             <div class="car-register-empty">
@@ -41,11 +51,11 @@
     </tbody></table><footer class="car-register-pagination"><nav class="app-pagination" aria-label="Record pages"><span class="app-pagination-total">{{ $cars->total() }} {{ $cars->total() === 1 ? 'record' : 'records' }} · Page {{ $cars->currentPage() }} of {{ $cars->lastPage() }}</span><x-server-page-size :paginator="$cars" />@if($cars->onFirstPage())<span class="app-pagination-button" aria-disabled="true">Previous</span>@else<a class="app-pagination-button" href="{{ $cars->previousPageUrl() }}" rel="prev">Previous</a>@endif @if($cars->hasMorePages())<a class="app-pagination-button" href="{{ $cars->nextPageUrl() }}" rel="next">Next</a>@else<span class="app-pagination-button" aria-disabled="true">Next</span>@endif</nav></footer></div>
     </section>
     <dialog id="car-history-dialog" class="car-dialog" aria-labelledby="car-dialog-title" data-auto-open="{{ $detail ? 'true' : 'false' }}">
-        <header><div><small>CORRECTIVE ACTION REPORT · FM-USTP-009-2</small><h2 id="car-dialog-title">{{ $detail ? (($detail['formal'] ? $detail['carNo'] : $detail['checkCode']).' · ') : '' }}Corrective Action Details</h2></div><button type="button" data-car-history-close aria-label="Close CAR details">×</button></header>
+        <header><div><small>CORRECTIVE ACTION REPORT · FM-USTP-009-2</small><h2 id="car-dialog-title">{{ $detail ? (($detail['displayStatus'] === 'proposed' ? 'Part 1' : ($detail['formal'] ? $detail['carNo'] : $detail['checkCode'])).' · ') : '' }}Corrective Action Details</h2></div><button type="button" data-car-history-close aria-label="Close CAR details"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
         <div class="car-dialog-body" data-car-history-body aria-busy="false">@if($detail) @include('admin.partials.car-history') @endif</div>
         <template data-car-details-skeleton><x-car-details-skeleton /></template>
         <span class="car-loading-status" role="status" aria-live="polite" data-car-loading-status></span>
-        <footer><p>The designated ATL records official CAR closure.</p><div class="car-detail-actions"><button type="button" data-car-view-history>View History</button><button type="button" data-car-history-close class="car-close-details">Close Details</button></div></footer>
+        <footer><p>The designated ATL records official CAR closure.</p><div class="car-detail-actions"><button type="button" data-car-view-history>View History</button></div></footer>
     </dialog>
 </section>
 @endsection

@@ -23,6 +23,22 @@ class AuditeeResultsViewTest extends TestCase
             ->assertSee('id="evidence-preview-modal"', false)->assertSee('Back to audit result');
     }
 
+    public function test_reviewed_interview_renders_without_an_uploaded_file(): void
+    {
+        $this->actor();
+        $check = new \App\Models\ComplianceCheck(['checkCode' => 'REVIEWED-TEST', 'result' => 'non_compliant', 'correctiveStatus' => 'open']);
+        $check->setAttribute('_id', new \MongoDB\BSON\ObjectId());
+        $this->view('auditee.result-detail-content', [
+            'check' => $check,
+            'archives' => collect(),
+            'reviewedChecklistEvidence' => [[
+                'method' => 'interview-process', 'reference' => 'Interview register', 'notes' => 'Reviewed process description.',
+                'at' => '2026-11-06T00:00:00+00:00', 'file' => null,
+            ]],
+        ])->assertSee('Reviewed checklist evidence')->assertSee('Interview Process')->assertSee('Interview register')
+            ->assertSee('Reviewed process description.')->assertDontSee('No accessible files are linked to this result.');
+    }
+
     private function actor(): User
     {
         $user = new User(['fullName' => 'Results test', 'roleId' => 3, 'isActive' => true]);
@@ -36,20 +52,20 @@ class AuditeeResultsViewTest extends TestCase
     {
         $this->actor();
         $this->view('auditee.my-findings', ['summary' => ['total' => 0, 'nonconformities' => 0, 'openCars' => 0],
-            'checks' => new LengthAwarePaginator([], 0, 20), 'published' => collect()])
-            ->assertSee('No accepted workspace results have been shared with you yet.')
+            'checks' => new LengthAwarePaginator([], 0, 20)])
+            ->assertDontSee('Shared Accepted Audit Results')
             ->assertSee('No audit results are available yet.')->assertSee('data-results-loading hidden', false)->assertDontSee('Loading results…')
             ->assertDontSee('More filters')->assertSee('id="auditee-results-card"', false)
             ->assertSee('<dialog id="audit-result-modal"', false)->assertSee('aria-labelledby="audit-result-modal-title"', false);
-        $this->view('auditee.my-findings', ['summary' => ['total' => 0, 'nonconformities' => 0, 'openCars' => 0],
-            'checks' => new LengthAwarePaginator([], 0, 20),
-            'published' => collect([['auditCode' => 'SHARED-OBSERVATION', 'result' => 'O', 'summary' => 'Permitted summary',
+        $entry = ['type' => 'workspace', 'data' => ['auditId' => 'test-audit', 'auditCode' => 'SHARED-OBSERVATION', 'result' => 'O', 'summary' => 'Permitted summary',
                 'department' => 'Test department', 'at' => '2026-11-06', 'requestId' => 'test-request', 'itemNumber' => 1,
                 'question' => '', 'questionRecorded' => false, 'criterion' => '', 'criterionRecorded' => false,
                 'finding' => '', 'findingRecorded' => false, 'remarks' => 'Permitted summary', 'evidenceCount' => 0,
-                'evidenceFiles' => [], 'dpmReferences' => [], 'carId' => null, 'carCode' => null, 'carStatus' => null]])])
-            ->assertSee('O — Observation')->assertSee('Permitted summary')->assertSee('No audit results are available yet.')
-            ->assertSee('/auditee/evidence-requests#request-test-request');
+                'evidenceFiles' => [], 'dpmReferences' => [], 'carId' => null, 'carCode' => null, 'carStatus' => null]];
+        $this->view('auditee.my-findings', ['summary' => ['total' => 1, 'nonconformities' => 0, 'openCars' => 0],
+            'resultRows' => new LengthAwarePaginator([$entry], 1, 20)])
+            ->assertSee('O — Observation')->assertSee('Permitted summary')->assertDontSee('Shared Accepted Audit Results')
+            ->assertSee('/auditee/evidence-requests?auditId=test-audit&amp;requestId=test-request', false);
     }
 
     public function test_database_failure_returns_retry_state_instead_of_zero_statistics(): void
@@ -92,17 +108,15 @@ class AuditeeResultsViewTest extends TestCase
         $user = $this->actor();
         $user->departmentId = new \MongoDB\BSON\ObjectId();
 
-        $published = collect([
-            ['auditCode' => 'IQA-2026-0001', 'result' => 'N', 'summary' => 'Non-conformance finding', 'department' => 'IT', 'at' => '2026-11-01', 'requestId' => 'req-1',
+        $entry = ['type' => 'workspace', 'data' => [
+            'auditId' => 'test-audit', 'auditCode' => 'IQA-2026-0001', 'result' => 'N', 'summary' => 'Non-conformance finding', 'department' => 'IT', 'at' => '2026-11-01', 'requestId' => 'req-1',
                 'itemNumber' => 1, 'question' => '', 'questionRecorded' => false, 'criterion' => '', 'criterionRecorded' => false,
                 'finding' => '', 'findingRecorded' => false, 'remarks' => 'Non-conformance finding', 'evidenceCount' => 0,
-                'evidenceFiles' => [], 'dpmReferences' => [], 'carId' => null, 'carCode' => null, 'carStatus' => null],
-        ]);
+                'evidenceFiles' => [], 'dpmReferences' => [], 'carId' => null, 'carCode' => null, 'carStatus' => null]];
 
         $this->view('auditee.my-findings', [
             'summary' => ['total' => 1, 'nonconformities' => 1, 'openCars' => 0],
-            'checks' => new LengthAwarePaginator([], 0, 20),
-            'published' => $published,
+            'resultRows' => new LengthAwarePaginator([$entry], 1, 20),
         ])->assertSee('IQA-2026-0001')
           ->assertSee('N — Non-Conformance')
           ->assertViewHas('summary', fn ($sum) => $sum['total'] === 1 && $sum['nonconformities'] === 1);
@@ -124,7 +138,7 @@ class AuditeeResultsViewTest extends TestCase
         $this->view('auditee.my-findings', [
             'summary' => ['total' => 1, 'nonconformities' => 1, 'openCars' => 0],
             'checks' => new LengthAwarePaginator([$entry], 1, 20),
-            'resultRows' => new LengthAwarePaginator([$entry], 1, 20), 'published' => collect(),
+            'resultRows' => new LengthAwarePaginator([$entry], 1, 20),
         ])->assertSeeInOrder([
             '<td data-label="Audit Item">',
             '<button type="button" class="results-item-button" data-result-modal-open="inline" aria-haspopup="dialog">',

@@ -55,22 +55,42 @@
     </dialog>
     @endif
     @forelse($audit->evidenceRequests ?? [] as $entry)
-    <article class="workflow-request" id="evidence-request-{{ $entry['id'] }}"><div class="aw-row"><h4>{{ $entry['description'] }}</h4><span class="aw-badge">{{ \App\Support\EvidenceRequestStatus::label($entry['status'], $audit->status) }}</span></div><p class="aw-muted">Recipient: {{ $name($entry['auditeeId']) }} · {{ $date($entry['createdAt'] ?? null) }}</p>
+    @php($responses = $entry['responses'] ?? [])
+    <article class="workflow-request" id="evidence-request-{{ $entry['id'] }}">
+        <header class="aw-row aw-request-card-heading">
+            <h4>{{ $entry['description'] }}</h4>
+            <span class="aw-badge">{{ \App\Support\EvidenceRequestStatus::label($entry['status'], $audit->status) }}</span>
+        </header>
         @php($relatedIndex = collect($items)->search(fn ($item) => ($item['id'] ?? '') === ($entry['itemId'] ?? null)))
-        @if($relatedIndex !== false)<button type="button" class="aw-button" @click="go('checklist', {{ $relatedIndex }})">Check item {{ $relatedIndex + 1 }} · {{ $items[$relatedIndex]['question'] }} →</button>@endif
-        <p class="aw-muted">Auditee response: {{ count($entry['responses'] ?? []) ? count($entry['responses']).' response(s) received' : 'Awaiting response' }}</p>
+        <div class="aw-request-card-meta">
+            <p class="aw-muted">Recipient: {{ $name($entry['auditeeId']) }} · {{ $date($entry['createdAt'] ?? null) }}</p>
+            @if($relatedIndex !== false)
+                <button type="button" class="aw-button" @click="go('checklist', {{ $relatedIndex }})">Check item {{ $relatedIndex + 1 }} · {{ $items[$relatedIndex]['question'] }}</button>
+            @endif
+        </div>
+        <p class="aw-muted aw-request-response-count">{{ count($responses) ? count($responses).' '.\Illuminate\Support\Str::plural('response', count($responses)).' received' : 'Awaiting response' }}</p>
         @if((int) auth()->user()->roleId === 2 && $audit->status === 'accepted' && (($entry['published']['submissionId'] ?? '') !== (string) ($audit->currentSubmissionId ?? '')))
         @php($shareItem = collect($audit->items ?? [])->firstWhere('id', $entry['itemId'] ?? null))
-        <form method="POST" action="/audits/{{ $audit->getKey() }}/requests/{{ $entry['id'] }}/publish" class="workflow-form" @if(($shareItem['result'] ?? '') === 'N') data-confirm="Share this accepted nonconformity and create or link its Open CAR for the addressed auditee?" @endif>@csrf<input type="hidden" name="version" value="{{ $audit->version }}">
+        <form method="POST" action="/audits/{{ $audit->getKey() }}/requests/{{ $entry['id'] }}/publish" class="workflow-form" @if(($shareItem['result'] ?? '') === 'N') data-confirm="Save this accepted nonconformity for CAR Part 1 review?" @endif>@csrf<input type="hidden" name="version" value="{{ $audit->version }}">
             <label>Permitted result summary for this auditee<textarea name="publicSummary" required maxlength="3000"></textarea></label>
             <details><summary>Choose checklist details to share</summary><p>These fields are private by default. Add only details approved for this addressed auditee. Internal remarks, evidence notes, and interviews stay private.</p>
                 <label>Checklist item or question (optional)<textarea name="publicQuestion" maxlength="2000" placeholder="Enter the wording approved for this auditee."></textarea></label>
                 <label>Criterion (optional)<textarea name="publicCriterion" maxlength="1000" placeholder="Enter the criterion approved for this auditee."></textarea></label>
                 @if(($shareItem['result'] ?? '') === 'N')<label>Finding description (optional)<textarea name="publicFinding" maxlength="5000" placeholder="Enter the finding details approved for this auditee."></textarea></label>@endif
             </details>
-            <p>The accepted N/C/O result will be shared with the addressed auditee. Sharing details here does not alter the accepted checklist.</p>@if(($shareItem['result'] ?? '') === 'N')<p>For this N finding, sharing creates or links one Open CAR for the addressed auditee. No deadline is assigned unless one is recorded in the CAR workflow.</p>@endif<button class="auditor-gold-button">Share accepted result</button></form>
+            <p>The accepted N/C/O result will be shared with the addressed auditee. Sharing details here does not alter the accepted checklist.</p>@if(($shareItem['result'] ?? '') === 'N')<p>A new CAR for this finding awaits ATL approval before release.</p>@endif<button class="auditor-gold-button">Share accepted result</button></form>
         @endif
-        @foreach($entry['responses'] ?? [] as $response)<div class="workflow-response"><p>{{ ucwords(str_replace('-', ' ', $response['method'])) }} · {{ $response['reference'] ?? '' }} · {{ $date($response['at'] ?? null) }}</p><p>{{ $response['notes'] }}</p>@if(isset($response['availability']))<p>Reported availability: {{ $response['availability'] }} — not a verification.</p>@endif @if(!empty($response['archiveId']) && ($attachment = $attachments->get((string) $response['archiveId']))) @if($attachment['canDownload'])<a href="/api/v1/documents/{{ $attachment['id'] }}/download" data-evidence-preview data-file-name="{{ $attachment['name'] }}" aria-haspopup="dialog" aria-label="Preview {{ $attachment['name'] }}">Preview file</a>@else<small>File download restricted</small>@endif @endif @if(isset($response['review']))<p>Feedback: {{ $response['review']['feedback'] }}</p>@endif</div>@endforeach
+        @foreach($responses as $response)
+            <div class="workflow-response">
+                <p class="aw-request-response-meta"><strong>{{ ucwords(str_replace('-', ' ', $response['method'])) }}</strong>@if(filled($response['reference'] ?? null)) <span>{{ $response['reference'] }}</span>@endif <span class="aw-muted">{{ $date($response['at'] ?? null) }}</span></p>
+                <p class="aw-preserve">{{ $response['notes'] }}</p>
+                @if(isset($response['availability']))<p>Reported availability: {{ $response['availability'] }} — not a verification.</p>@endif
+                @if(!empty($response['archiveId']) && ($attachment = $attachments->get((string) $response['archiveId'])))
+                    @if($attachment['canDownload'])<a href="/api/v1/documents/{{ $attachment['id'] }}/download" data-evidence-preview data-file-name="{{ $attachment['name'] }}" aria-haspopup="dialog" aria-label="Preview {{ $attachment['name'] }}">Preview file</a>@else<small>File download restricted</small>@endif
+                @endif
+                @if(isset($response['review']))<p>Feedback: {{ $response['review']['feedback'] }}</p>@endif
+            </div>
+        @endforeach
         @if((int) auth()->user()->roleId === 2 && $entry['status'] === 'response_submitted' && in_array($audit->status,['draft','ready','returned']))
         <form method="POST" action="/audits/{{ $audit->getKey() }}/requests/{{ $entry['id'] }}/review" class="workflow-form">@csrf<input type="hidden" name="version" value="{{ $audit->version }}">
             <label>Permitted feedback / factual review notes<textarea name="feedback" required maxlength="3000"></textarea></label>

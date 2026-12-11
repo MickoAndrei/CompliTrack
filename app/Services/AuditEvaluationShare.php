@@ -58,17 +58,45 @@ class AuditEvaluationShare
             : $shared + ['at' => $item['evaluatedAt'], 'version' => (int) $audit->version + 1];
     }
 
-    public function resultsFor(User $actor): Collection
+    public function releasedResults(User $actor, Collection $rows): Collection
+    {
+        $keys = $rows->where('result', 'N')->mapWithKeys(fn ($row) => [
+            $row['resultKey'] => hash('sha256', $row['auditId'].'|'.$row['itemId']),
+        ]);
+        if ($keys->isEmpty()) { return $rows; }
+        $cars = \App\Models\ComplianceCheck::whereIn('sourceResultItemKey', $keys->values()->all())->get()->keyBy('sourceResultItemKey');
+
+        return $rows->map(function ($row) use ($actor, $cars, $keys) {
+            $car = $cars->get($keys->get($row['resultKey']));
+            if (!$car) { return $row; }
+            if (in_array($car->correctiveStatus, ['proposed', 'draft'], true)) { return null; }
+            if ((int) $car->workflowVersion < CorrectiveActionWorkflow::PART1_GATE_VERSION) { return $row; }
+            if ((string) $actor->getKey() !== (string) $car->auditeeId) { return null; }
+            $finding = (string) ($car->carLog['issue'] ?? '');
+            $remarks = (string) ($car->carLog['remarks'] ?? '');
+
+            return array_replace($row, ['finding' => $finding, 'criterion' => (string) $car->referenceStandard,
+                'remarks' => $remarks, 'summary' => $remarks, 'carPart1' => $car->carPart1]);
+        })->filter()->values();
+    }
+
+    public function auditsFor(User $actor, array $columns = ['*']): Collection
     {
         if (!$actor->departmentId) { return collect(); }
         $departmentId = (string) $actor->departmentId;
-        $recipientId = (string) $actor->getKey();
-        $audits = Audit::whereIn('departmentId', [MongoId::parse($departmentId), $departmentId])
-            ->whereNotIn('status', ['cancelled', 'revoked'])
-            ->where('items.sharedEvaluation.auditeeId', $recipientId)
-            ->get(['auditCode', 'departmentName', 'items']);
 
-        return $audits->flatMap(function (Audit $audit) use ($recipientId) {
+        return Audit::whereIn('departmentId', [MongoId::parse($departmentId), $departmentId])
+            ->whereNotIn('status', ['cancelled', 'revoked'])
+            ->where('items.sharedEvaluation.auditeeId', (string) $actor->getKey())
+            ->get($columns);
+    }
+
+    public function resultsFor(User $actor, ?Collection $audits = null): Collection
+    {
+        $recipientId = (string) $actor->getKey();
+        $audits ??= $this->auditsFor($actor, ['auditCode', 'departmentName', 'items']);
+
+        $rows = $audits->flatMap(function (Audit $audit) use ($recipientId) {
             return collect($audit->items ?? [])->values()->map(function (array $item, int $index) use ($audit, $recipientId) {
                 $shared = $item['sharedEvaluation'] ?? [];
                 if (($shared['auditeeId'] ?? null) !== $recipientId) { return null; }
@@ -78,6 +106,7 @@ class AuditEvaluationShare
                 return [
                     'auditId' => $auditId, 'itemId' => $itemId, 'resultKey' => $auditId.':'.$itemId,
                     'auditCode' => $audit->auditCode, 'department' => $audit->departmentName ?: 'Department not recorded',
+                    'requestId' => (string) ($shared['requestId'] ?? ''),
                     'itemNumber' => $index + 1, 'summary' => $shared['remarks'], 'status' => 'evaluation_shared',
                     'questionRecorded' => $shared['question'] !== '', 'criterionRecorded' => $shared['criterion'] !== '',
                     'findingRecorded' => $shared['finding'] !== '', 'evidenceFiles' => [],
@@ -85,5 +114,7 @@ class AuditEvaluationShare
                 ] + $shared;
             })->filter();
         });
+
+        return $this->releasedResults($actor, $rows);
     }
 }

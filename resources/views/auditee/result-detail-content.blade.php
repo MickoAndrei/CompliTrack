@@ -1,5 +1,6 @@
 @php
     $hasCar = $check->result === 'non_compliant' && filled($check->correctiveStatus);
+    $awaitsAcknowledgment = \App\Services\CorrectiveActionWorkflow::awaitsAcknowledgment($check);
     $phased = \App\Services\CorrectiveActionWorkflow::requiresPlanReview($check);
     $planDecision = $check->planReview['decision'] ?? null;
     $active = \App\Services\CorrectiveActionWorkflow::acceptsEvidence($check, true);
@@ -22,10 +23,14 @@
         <p class="result-detail-eyebrow">Audit Result Details</p>
         <h2 data-result-title>{{ $check->referenceStandard ?: $check->checkCode }}</h2>
         <div class="result-detail-badges">
-            <span class="result-detail-reference">Reference: {{ $check->checkCode }}</span>
-            <x-status-badge class="results-status-badge" :status="$check->result" :label="$check->result === 'compliant' ? 'C — Compliant' : 'N — Non-Conformance'"/>
-            <x-status-badge class="results-status-badge result-detail-car-badge" :data-status="$hasCar ? $check->correctiveStatus : 'none'" :status="$hasCar ? $check->correctiveStatus : 'none'" :label="$hasCar ? 'CAR '.ucfirst(str_replace('_', ' ', $check->correctiveStatus)) : 'No corrective action'"/>
-            <span class="result-detail-review-date">{{ $check->evaluationSharedAt ? 'Shared '.\App\Support\PortalDate::format($check->evaluationSharedAt, true) : 'Review date: Not recorded' }}</span>
+            <div class="result-detail-meta">
+                <span class="result-detail-reference">Reference: {{ $check->checkCode }}</span>
+                <span class="result-detail-review-date">{{ $check->evaluationSharedAt ? 'Shared '.\App\Support\PortalDate::format($check->evaluationSharedAt, true) : 'Review date: Not recorded' }}</span>
+            </div>
+            <div class="result-detail-statuses">
+                <x-status-badge class="results-status-badge" :data-result-outcome="$check->result" :status="$check->result" :label="$check->result === 'compliant' ? 'C — Compliant' : 'N — Non-Conformance'"/>
+                <x-status-badge class="results-status-badge result-detail-car-badge" :data-status="$hasCar ? $check->correctiveStatus : 'none'" :status="$hasCar ? $check->correctiveStatus : 'none'" :label="$hasCar ? 'CAR '.ucfirst(str_replace('_', ' ', $check->correctiveStatus)) : 'No corrective action'"/>
+            </div>
         </div>
     </header>
     <div data-result-detail-body>
@@ -39,6 +44,11 @@
             <dl class="workflow-details">
                 <dt>Audited department</dt><dd>{{ $departmentName ?? 'Not recorded' }}</dd>
                 <dt>Auditor</dt><dd>{{ $carPart1['auditorName'] ?? $auditorName ?? 'Not recorded' }}</dd>
+                @if(filled($carPart1['finalClassification'] ?? null))
+                    <dt>Classification</dt><dd>{{ ucfirst($carPart1['finalClassification']) }} NC</dd>
+                    <dt>Response due date</dt><dd>{{ \App\Support\PortalDate::format($check->dueDate, true) }}</dd>
+                    @if($check->acknowledgedAt)<dt>Part 1 acknowledged</dt><dd>{{ \App\Support\PortalDate::format($check->acknowledgedAt) }}</dd>@endif
+                @endif
                 @if($carPart1 !== [])
                     <dt>Auditee</dt><dd>{{ $carPart1['auditeeName'] ?? 'Not recorded' }}</dd>
                     <dt>Audit date</dt><dd>{{ \App\Support\PortalDate::format($carPart1['auditDate'] ?? null, true) }}</dd>
@@ -58,15 +68,46 @@
         </section>
         <section role="tabpanel" id="result-panel-evidence" aria-labelledby="result-tab-evidence" data-result-panel="evidence" tabindex="0">
             <h2>Evidence Reviewed and References</h2>
-            @forelse($archives as $archive)<article class="workflow-response evidence-file-row"><div><strong>{{ $archive->originalName }}</strong><p class="workflow-muted">{{ in_array((string) $archive->getKey(), array_map('strval', $check->immediateCorrectionArchiveIds ?? []), true) ? 'Immediate correction evidence' : 'Authorized linked evidence' }}</p>@if(filled($archive->description))<p>{{ $archive->description }}</p>@endif</div><div class="evidence-file-actions"><a class="workflow-secondary" data-evidence-preview data-file-name="{{ $archive->originalName }}" href="/api/v1/documents/{{ $archive->getKey() }}/download" aria-haspopup="dialog" aria-label="Preview {{ $archive->originalName }}">Preview</a><a href="/api/v1/documents/{{ $archive->getKey() }}/download" aria-label="Download {{ $archive->originalName }}">Download</a></div></article>@empty<p class="results-empty">No accessible files are linked to this result.</p>@endforelse
+            @if(!empty($reviewedChecklistEvidence))
+                <h3>Reviewed checklist evidence</h3>
+                @foreach($reviewedChecklistEvidence as $response)
+                    <article class="workflow-response">
+                        <h3>{{ ucwords(str_replace('-', ' ', $response['method'] ?? 'Evidence response')) }}</h3>
+                        <p class="workflow-muted">Submitted {{ \App\Support\PortalDate::format($response['at'] ?? null) }}</p>
+                        @if(filled($response['reference'] ?? null))<p>Reference: {{ $response['reference'] }}</p>@endif
+                        @if(filled($response['notes'] ?? null))<p class="whitespace-pre-wrap">{{ $response['notes'] }}</p>@endif
+                        @if($file = $response['file'])
+                            <div class="evidence-file-row"><strong>{{ $file['filename'] }}</strong><div class="evidence-file-actions">
+                                @if($file['previewUrl'])<a class="workflow-secondary" data-evidence-preview data-file-name="{{ $file['filename'] }}" href="{{ $file['downloadUrl'] }}" aria-haspopup="dialog" aria-label="Preview {{ $file['filename'] }}">Preview</a>@endif
+                                <a href="{{ $file['downloadUrl'] }}" aria-label="Download {{ $file['filename'] }}">Download</a>
+                            </div></div>
+                        @elseif(($response['method'] ?? '') === 'file')
+                            <p class="workflow-muted">The reviewed file is unavailable to download.</p>
+                        @endif
+                    </article>
+                @endforeach
+            @endif
+            @forelse($archives as $archive)<article class="workflow-response evidence-file-row"><div><strong>{{ $archive->originalName }}</strong><p class="workflow-muted">{{ in_array((string) $archive->getKey(), array_map('strval', $check->immediateCorrectionArchiveIds ?? []), true) ? 'Immediate correction evidence' : 'Authorized linked evidence' }}</p>@if(filled($archive->description))<p>{{ $archive->description }}</p>@endif</div><div class="evidence-file-actions"><a class="workflow-secondary" data-evidence-preview data-file-name="{{ $archive->originalName }}" href="/api/v1/documents/{{ $archive->getKey() }}/download" aria-haspopup="dialog" aria-label="Preview {{ $archive->originalName }}">Preview</a><a href="/api/v1/documents/{{ $archive->getKey() }}/download" aria-label="Download {{ $archive->originalName }}">Download</a></div></article>@empty @if(empty($reviewedChecklistEvidence))<p class="results-empty">No accessible files are linked to this result.</p>@endif @endforelse
             @forelse($check->evidenceResponses ?? [] as $response)
             <article class="workflow-response"><h3>{{ ucfirst(str_replace('-', ' ', $response['method'])) }}</h3>@if($response['immediateCorrection'] ?? false)<p class="workflow-muted">Immediate correction evidence</p>@endif<p class="workflow-muted">Submitted {{ \App\Support\PortalDate::format($response['at'] ?? null) }}</p>@if(!empty($response['reference']))<p>Reference: {{ $response['reference'] }}</p>@endif<p>{{ $response['notes'] }}</p>@if($response['method'] === 'physical-original')<p>Original availability: {{ str_replace('-', ' ', $response['availability'] ?? 'not recorded') }}</p><p>Physical-original signature verification: Not recorded. Availability does not confirm verification.</p>@endif</article>
-            @empty<p class="workflow-muted">No corrective evidence references submitted yet.</p>@endforelse
-            <p class="workflow-muted">Only permitted linked files and references are shown. A submitted file or reference does not confirm auditor verification.</p>
+            @empty @if(empty($reviewedChecklistEvidence))<p class="workflow-muted">No corrective evidence references submitted yet.</p>@endif @endforelse
+            @if($hasEvidence || empty($reviewedChecklistEvidence))
+                <p class="workflow-muted">Only permitted linked files and references are shown. Submitted corrective evidence requires separate auditor verification.</p>
+            @endif
         </section>
         <section role="tabpanel" id="result-panel-corrective" aria-labelledby="result-tab-corrective" data-result-panel="corrective" tabindex="0">
             @if($check->dueDate)<p class="workflow-muted">Deadline: {{ $check->dueDate->format('M j, Y') }}</p>@endif
-            @if($active && $phased)
+            @if($awaitsAcknowledgment)
+                <section class="results-next-action" aria-labelledby="acknowledge-car-title">
+                    <h2 id="acknowledge-car-title">Acknowledge CAR Part 1</h2>
+                    <p>Review the issued finding in Overview. Acknowledging receipt unlocks the action plan.</p>
+                    <form method="POST" action="/auditee/finding-details/{{ $check->getKey() }}/acknowledge-part-1">
+                        @csrf
+                        <input type="hidden" name="version" value="{{ $check->recordVersion }}">
+                        <button type="submit" class="auditor-gold-button">Acknowledge Part 1</button>
+                    </form>
+                </section>
+            @elseif($active && $phased)
                 <div class="results-next-action">
                     @switch($planDecision)
                         @case('pending')
@@ -101,7 +142,7 @@
                 <p class="results-empty">{{ in_array($check->correctiveStatus, ['officially_closed','closed'], true) && $hasCar ? ($check->correctiveStatus === 'officially_closed' ? 'This CAR is officially closed.' : 'This legacy CAR is recorded as closed. Consult its history for authority evidence.') : ($hasCar ? 'This CAR is read-only in its current review stage.' : 'No corrective response is required for this result.') }}</p>
             @endif
             <div class="corrective-detail-grid">
-                @if($active || $isDraftCar || ($hasCar && $part2 !== []))
+                @if($active || $isDraftCar || ($hasCar && ($part2 !== [] || $archives->isNotEmpty())))
                     <div class="corrective-detail-forms">
                         @if($canEditPart2)
                             <section class="corrective-form-card" aria-labelledby="corrective-plan-title">
@@ -151,11 +192,50 @@
                                 </dl>
                             </section>
                         @endif
-                        @if($phased && ($needsEvidence || $immediateCorrection))
+                        <div data-corrective-attachments @if($archives->isEmpty()) hidden @endif>
+                            @if($archives->isNotEmpty())
+                                <section class="corrective-form-card" aria-labelledby="attached-evidence-title">
+                                    <h3 id="attached-evidence-title">Attached evidence ({{ $archives->count() }})</h3>
+                                    <ul class="immediate-evidence-files">
+                                        @foreach($archives as $archive)
+                                            <li class="evidence-file-row">
+                                                <strong>{{ $archive->originalName }}</strong>
+                                                @if(in_array((string) $archive->getKey(), $downloadableArchiveIds ?? [], true))
+                                                    <div class="evidence-file-actions">
+                                                        <a class="workflow-secondary" data-evidence-preview data-file-name="{{ $archive->originalName }}" href="/api/v1/documents/{{ $archive->getKey() }}/download" aria-haspopup="dialog" aria-label="Preview {{ $archive->originalName }}">Preview</a>
+                                                        <a href="/api/v1/documents/{{ $archive->getKey() }}/download" aria-label="Download {{ $archive->originalName }}">Download</a>
+                                                    </div>
+                                                @endif
+                                            </li>
+                                        @endforeach
+                                    </ul>
+                                </section>
+                            @endif
+                        </div>
+                        @if($immediateCorrection)
+                            <section id="corrective-evidence" class="corrective-form-card" aria-labelledby="immediate-evidence-title">
+                                <h3 id="immediate-evidence-title">Attach evidence</h3>
+                                <form method="POST" action="/api/v1/documents/upload" enctype="multipart/form-data" class="workflow-form" data-immediate-correction-upload>
+                                    @csrf
+                                    <input type="hidden" name="purpose" value="qms">
+                                    <input type="hidden" name="unitId" value="{{ $check->departmentId }}">
+                                    <input type="hidden" name="checkId" value="{{ $check->getKey() }}">
+                                    <input type="hidden" name="recordType" value="file">
+                                    <input type="hidden" name="visibility" value="owner">
+                                    <input type="hidden" name="immediateCorrection" value="1">
+                                    <label>Evidence file
+                                        <input type="file" name="file" accept=".pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg" aria-describedby="immediate-evidence-hint" required>
+                                    </label>
+                                    <p id="immediate-evidence-hint" class="workflow-muted">Upload a file documenting the completed correction. PDF, DOCX, XLSX, PPTX, PNG, or JPG, up to 20 MB.</p>
+                                    <label class="immediate-upload-permission"><input type="checkbox" name="copyAuthorized" value="1" required><span>I have permission to store this file in CompliTrack.</span></label>
+                                    <div class="workflow-actions"><button type="submit" class="auditor-gold-button">Upload evidence</button></div>
+                                </form>
+                            </section>
+                        @elseif($phased && $needsEvidence)
                             <section id="corrective-evidence" class="corrective-form-card">
-                                <details @if($needsEvidence) open @endif>
-                                    <summary>{{ $immediateCorrection ? 'Document an immediate correction' : 'Attach implementation evidence' }}</summary>
-                                    <p class="workflow-muted">{{ $immediateCorrection ? 'Use this for a correction already completed during the audit.' : 'Attach evidence of the work completed under the approved plan.' }}</p>
+                                <details open>
+                                    <summary>Attach implementation evidence</summary>
+                                    <p class="workflow-muted">Attach evidence of the work completed under the approved plan.</p>
                                     <form method="POST" action="/api/v1/documents/upload" enctype="multipart/form-data" class="workflow-form">
                                         @csrf
                                         <input type="hidden" name="purpose" value="qms">
@@ -163,9 +243,8 @@
                                         <input type="hidden" name="checkId" value="{{ $check->getKey() }}">
                                         <input type="hidden" name="recordType" value="file">
                                         <input type="hidden" name="visibility" value="owner">
-                                        @if($immediateCorrection)<input type="hidden" name="immediateCorrection" value="1">@endif
                                         <label>Evidence title<input name="title" maxlength="255" required></label>
-                                        <label>{{ $immediateCorrection ? 'What was corrected during the audit?' : 'What completed action does this file show?' }}
+                                        <label>What completed action does this file show?
                                             <textarea name="description" maxlength="3000" rows="2" required></textarea>
                                         </label>
                                         <label>Evidence file<input type="file" name="file" accept=".pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg" required></label>
@@ -174,7 +253,7 @@
                                     </form>
                                     <details class="results-detail-block">
                                         <summary>Provide an evidence reference or physical original</summary>
-                                        @include('auditee.evidence-response-form', ['entry' => [], 'responseAction' => '/auditee/finding-details/'.$check->getKey().'/response', 'canDraft' => false, 'immediateCorrection' => $immediateCorrection])
+                                        @include('auditee.evidence-response-form', ['entry' => [], 'responseAction' => '/auditee/finding-details/'.$check->getKey().'/response', 'canDraft' => false])
                                     </details>
                                 </details>
                             </section>

@@ -4,27 +4,55 @@
     <h2 class="sr-only" data-review-dialog-title>Audit Results Review — {{ $audit->auditCode }}</h2>
     <p class="sr-only" data-review-dialog-meta>{{ \App\Support\AuditStatus::label($audit->status) }} · Version {{ $audit->version }}</p>
     <div class="atl-review-layout">
+        <header class="atl-review-overview">
+            <div class="atl-review-overview-heading">
+                <div><p class="atl-eyebrow">{{ $audit->auditCode }}</p><h3>{{ $audit->departmentName }}</h3><p class="atl-review-audit-title">{{ $audit->title }}</p></div>
+                <span class="review-badge is-{{ $audit->status }}">{{ \App\Support\AuditStatus::label($audit->status) }}</span>
+            </div>
+            <div class="atl-review-meta">
+                <p><span>Assigned auditor</span><strong>{{ $people[(string) $audit->auditorId]?->fullName ?? 'Account unavailable' }}</strong></p>
+                <p><span>Submitted</span><strong>{{ $date($submission['at']) }}</strong></p>
+                <p><span>Scheduled</span><strong>{{ $date($audit->schedule) }}</strong></p>
+                <p><span>Submitted result version</span><strong>{{ $currentSubmission ? '#'.$currentSubmission['number'] : 'Legacy snapshot unavailable' }}</strong></p>
+            </div>
+            <details class="atl-review-scope">
+                <summary>Scope, criteria and submission details</summary>
+                <dl>
+                    <dt>Scope</dt><dd>{{ $audit->scope }}</dd>
+                    <dt>Criteria</dt><dd>{{ $audit->criteria }}</dd>
+                    @if ($currentSubmission)
+                        <dt>Exact submitted result</dt><dd><code>{{ $currentSubmission['id'] }}</code></dd>
+                        <dt>SHA-256</dt><dd><code>{{ $currentSubmission['hash'] }}</code></dd>
+                    @endif
+                </dl>
+            </details>
+        </header>
+        <aside class="atl-review-sidebar" aria-label="Review summary">
+            <section class="atl-review-summary" aria-labelledby="review-summary-title">
+                <h3 id="review-summary-title">Review Summary</h3>
+                <div class="atl-review-progress-label"><span>Checklist progress</span><strong>{{ $progress['percent'] }}%</strong></div>
+                <div class="atl-review-progress" role="progressbar" aria-label="Checklist progress" aria-valuemin="0" aria-valuemax="{{ max(1, $progress['total']) }}" aria-valuenow="{{ $progress['evaluated'] }}">
+                    <span style="width:{{ $progress['percent'] }}%"></span>
+                </div>
+                <p class="atl-review-progress-copy">{{ $progress['evaluated'] }} of {{ $progress['total'] }} evaluated</p>
+                <div class="atl-review-counts">
+                    <p><span><i class="is-compliant" aria-hidden="true"></i>Compliant</span><strong>{{ $progress['C'] }}</strong></p>
+                    <p><span><i class="is-nonconformity" aria-hidden="true"></i>Nonconformity</span><strong>{{ $progress['N'] }}</strong></p>
+                    <p><span><i class="is-observation" aria-hidden="true"></i>Observation</span><strong>{{ $progress['O'] }}</strong></p>
+                    <p><span>Linked CARs</span><strong>{{ $linkedCars }}</strong></p>
+                </div>
+            </section>
+        </aside>
         <main class="atl-review-main">
-            <header class="atl-review-overview">
-                <div class="atl-review-overview-heading">
-                    <div><p class="atl-eyebrow">{{ $audit->auditCode }}</p><h3>{{ $audit->departmentName }}</h3><p class="atl-review-audit-title">{{ $audit->title }}</p></div>
-                    <span class="review-badge is-{{ $audit->status }}">{{ \App\Support\AuditStatus::label($audit->status) }}</span>
-                </div>
-                <div class="atl-review-meta">
-                    <p><span>Assigned auditor</span><strong>{{ $people[(string) $audit->auditorId]?->fullName ?? 'Account unavailable' }}</strong></p>
-                    <p><span>Submitted</span><strong>{{ $date($submission['at']) }}</strong></p>
-                    <p><span>Scheduled</span><strong>{{ $date($audit->schedule) }}</strong></p>
-                    <p><span>Submitted result version</span><strong>{{ $currentSubmission ? '#'.$currentSubmission['number'] : 'Legacy snapshot unavailable' }}</strong></p>
-                </div>
-                @if($currentSubmission)<p class="atl-muted review-version-hash">Exact submitted result: <code>{{ $currentSubmission['id'] }}</code><br>SHA-256: <code>{{ $currentSubmission['hash'] }}</code></p>@endif
-                <details class="atl-review-scope"><summary>Audit scope and criteria</summary><dl><dt>Scope</dt><dd>{{ $audit->scope }}</dd><dt>Criteria</dt><dd>{{ $audit->criteria }}</dd></dl></details>
-            </header>
             <nav class="atl-review-tabs" role="tablist" aria-label="Review sections">
                 <button type="button" id="review-tab-checklist" role="tab" aria-controls="review-checklist" aria-selected="true" tabindex="0">Checklist</button>
                 <button type="button" id="review-tab-evidence" role="tab" aria-controls="review-evidence" aria-selected="false" tabindex="-1">Evidence</button>
                 <button type="button" id="review-tab-findings" role="tab" aria-controls="review-findings" aria-selected="false" tabindex="-1">Findings</button>
                 <button type="button" id="review-tab-history" role="tab" aria-controls="review-history" aria-selected="false" tabindex="-1">History</button>
                 @if($audit->status === 'accepted')<button type="button" id="review-tab-deliberation" role="tab" aria-controls="review-deliberation" aria-selected="false" tabindex="-1">Deliberation</button>@endif
+                @if ($audit->status === 'submitted')
+                    <button type="button" id="review-tab-decision" class="atl-review-decision-tab" role="tab" aria-controls="review-decision" aria-selected="false" tabindex="-1">Review decision</button>
+                @endif
             </nav>
             @if($submission['resubmitted'])<p class="review-revision">Resubmission. {{ $revisionBaseline !== null ? 'Revisions are compared with the latest returned evaluation snapshot.' : 'Historical snapshots are insufficient to identify revisions.' }}</p>@endif
             <section id="review-checklist" class="atl-review-section" role="tabpanel" aria-labelledby="review-tab-checklist" tabindex="0">
@@ -118,46 +146,37 @@
                     @endforeach
                     <div class="atl-actions"><button type="submit" class="atl-primary">Save confidential deliberation draft</button></div>
                 </form>
-                <h3>Corrective Actions</h3><p class="atl-muted">Accepted N findings receive one Open CAR. For a legacy accepted result with no linked CAR, review the finding and choose its responsible auditee to create or link the existing action.</p>
+                <h3>Corrective Actions</h3><p class="atl-muted">Accepted nonconformities receive one CAR draft for Part 1 review. For a legacy accepted result with no linked CAR, review the finding and choose its responsible auditee to create or link the existing action.</p>
                 @foreach(collect($reviewItems)->where('result', 'N') as $item)
                 @php($prepared = $preparedCars->get($item['id'] ?? ''))
                 <article class="atl-review-item"><h4>{{ $item['question'] ?? 'Nonconformity' }}</h4><p>{{ $item['finding'] ?? 'Finding wording not recorded' }}</p>
-                    @if($prepared)<p class="review-revision">{{ $prepared->checkCode }} · {{ \App\Support\CarTimeline::label($prepared->correctiveStatus) }}</p>
-                    @else<form method="POST" action="/audits/{{ $audit->getKey() }}/cars" data-workflow-form data-confirm="Create or link an Open CAR for this accepted finding?">@csrf<input type="hidden" name="version" value="{{ $audit->version }}"><input type="hidden" name="submissionId" value="{{ $currentSubmission['id'] }}"><input type="hidden" name="itemId" value="{{ $item['id'] }}"><label>Responsible auditee / Process Owner<select name="auditeeId" required><option value="">Select an active account in this unit</option>@foreach($auditees as $person)<option value="{{ $person->getKey() }}">{{ $person->fullName }}</option>@endforeach</select></label><button class="atl-secondary" type="submit">Create or link Open CAR</button></form>@endif
+                    @if($prepared)<p class="review-revision"><a href="/admin/compliance-records?monitor=1&amp;car={{ $prepared->getKey() }}#car-history">{{ $prepared->correctiveStatus === 'proposed' ? 'Review CAR Part 1' : $prepared->checkCode }}</a> · {{ \App\Support\CarTimeline::label($prepared->correctiveStatus) }}</p>@endif
+                    @if(!$prepared || ($prepared->correctiveStatus === 'proposed' && !$prepared->auditeeId))<form method="POST" action="/audits/{{ $audit->getKey() }}/cars" data-workflow-form data-confirm="Create or link a CAR for this accepted finding?">@csrf<input type="hidden" name="version" value="{{ $audit->version }}"><input type="hidden" name="submissionId" value="{{ $currentSubmission['id'] }}"><input type="hidden" name="itemId" value="{{ $item['id'] }}"><label>Responsible auditee / Process Owner<select name="auditeeId" required><option value="">Select an active account in this unit</option>@foreach($auditees as $person)<option value="{{ $person->getKey() }}">{{ $person->fullName }}</option>@endforeach</select></label><button class="atl-secondary" type="submit">Create or link CAR</button></form>@endif
                 </article>
                 @endforeach
             </section>
             @endif
+            @if ($audit->status === 'submitted')
+                <section id="review-decision" class="atl-review-section atl-review-decision" role="tabpanel" aria-labelledby="review-tab-decision" tabindex="0" hidden>
+                    <h3>ATL Review Decision</h3>
+                    @if ($linkedCars === 0 && $progress['N'] > 0)
+                        <p class="atl-review-decision-note">Accepting these results prepares a CAR draft for each recorded nonconformity. The CAR appears in Corrective Monitoring.</p>
+                    @endif
+                    <form action="/audits/{{ $audit->getKey() }}" method="POST" data-atl-review-form>
+                        @csrf
+                        <input type="hidden" name="version" value="{{ $audit->version }}">
+                        <div class="atl-review-decision-notes">
+                            <label for="atl-review-notes">Review notes</label>
+                            <p id="atl-review-notes-help" class="atl-muted">Required when returning an audit for revision.</p>
+                            <textarea id="atl-review-notes" name="reviewNotes" aria-describedby="atl-review-notes-help" maxlength="5000" rows="4" placeholder="Enter review notes"></textarea>
+                        </div>
+                        <div class="atl-actions">
+                            <button type="submit" name="action" value="return" class="atl-secondary">Return for Revision</button>
+                            <button type="submit" name="action" value="accept" class="atl-primary">Accept Results</button>
+                        </div>
+                    </form>
+                </section>
+            @endif
         </main>
-        <aside class="atl-review-sidebar" aria-label="Review summary and decision">
-            <section class="atl-review-summary" aria-labelledby="review-summary-title">
-                <h3 id="review-summary-title">Review Summary</h3>
-                <div class="atl-review-progress-label"><span>Checklist progress</span><strong>{{ $progress['percent'] }}%</strong></div>
-                <div class="atl-review-progress" role="progressbar" aria-label="Checklist progress" aria-valuemin="0" aria-valuemax="{{ max(1, $progress['total']) }}" aria-valuenow="{{ $progress['evaluated'] }}">
-                    <span style="width:{{ $progress['percent'] }}%"></span>
-                </div>
-                <p class="atl-review-progress-copy">{{ $progress['evaluated'] }} of {{ $progress['total'] }} evaluated</p>
-                <div class="atl-review-counts">
-                    <p><span><i class="is-compliant"></i>Compliant</span><strong>{{ $progress['C'] }}</strong></p>
-                    <p><span><i class="is-nonconformity"></i>Nonconformity</span><strong>{{ $progress['N'] }}</strong></p>
-                    <p><span><i class="is-observation"></i>Observation</span><strong>{{ $progress['O'] }}</strong></p>
-                </div>
-                <div class="atl-review-car-count"><span>Linked CARs</span><strong>{{ $linkedCars }}</strong></div>
-                <p class="atl-review-legend">C: Compliant · N: Nonconformity · O: Observation</p>
-            </section>
-            <section class="atl-review-decision" aria-labelledby="atl-review-decision-title">
-                <h3 id="atl-review-decision-title">ATL Review Decision</h3>
-                @if($audit->status === 'submitted')
-                @if($linkedCars === 0 && $progress['N'] > 0)
-                    <p class="atl-muted">Accepting these results opens a CAR for each recorded nonconformity. The CAR appears in Corrective Monitoring once it is created.</p>
-                @endif
-                <form action="/audits/{{ $audit->getKey() }}" method="POST" data-atl-review-form>@csrf
-                    <input type="hidden" name="version" value="{{ $audit->version }}">
-                    <label for="atl-review-notes">Review notes <small>Required when returning an audit for revision.</small><textarea id="atl-review-notes" name="reviewNotes" maxlength="5000" rows="4" placeholder="Enter review notes..."></textarea></label>
-                    <div class="atl-actions"><button type="submit" name="action" value="return" class="atl-secondary">Return for Revision</button><button type="submit" name="action" value="accept" class="atl-primary">Accept Results</button></div>
-                </form>
-                @else<p class="atl-muted">Review decisions are available only for submitted audits assigned to you.</p>@endif
-            </section>
-        </aside>
     </div>
 </div>

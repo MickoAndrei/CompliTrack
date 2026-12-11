@@ -5,13 +5,26 @@
 @section('dashboard-audit-filter')
 <x-dashboard-audit-filter :filter="$auditFilter ?? null" />
 @endsection
+@section('body-class', 'auditee-dashboard-page')
 @section('content')
 @php
-    $openCars = $checks->where('result', 'non_compliant')->whereIn('correctiveStatus', ['open', 'in_progress']);
-    $closedCars = $checks->where('result', 'non_compliant')->where('correctiveStatus', 'closed');
-    $pendingRequests = $requests->whereIn('status', ['requested', 'needs_information']);
-    $readyRequests = $pendingRequests->whereIn('auditStatus', ['draft', 'ready', 'returned']);
-    $actions = $openCars->map(fn ($check) => ['title' => 'Corrective evidence required', 'description' => 'Review the finding and provide authorized supporting evidence.', 'code' => $check->checkCode, 'status' => $check->correctiveStatus, 'url' => '/auditee/finding-details/'.$check->getKey()])
+    $cars = $checks->where('result', 'non_compliant');
+    $actionableCars = $cars->whereIn('correctiveStatus', ['open', 'in_progress', 'returned_for_revision']);
+    $openCars = $cars->whereIn('correctiveStatus', ['open', 'in_progress', 'returned_for_revision',
+        'awaiting_verification', 'closure_recommended', 'atl_endorsed', 'pending_official_closure']);
+    $closedCars = $cars->whereIn('correctiveStatus', ['closed', 'officially_closed']);
+    $pendingRequests = $requests->whereIn('status', ['requested', 'needs_information', 'response_submitted']);
+    $readyRequests = $pendingRequests->whereIn('status', ['requested', 'needs_information'])->whereIn('auditStatus', ['draft', 'ready', 'returned']);
+    $publishedKeys = $published->pluck('resultKey')->filter()->flip();
+    $legacyResults = $checks->reject(fn ($check) => $check->result === 'non_compliant'
+        && $publishedKeys->has((string) $check->sourceAuditId.':'.(string) $check->sourceItemId));
+    $compliant = $published->where('result', 'C')->count() + $legacyResults->where('result', 'compliant')->count();
+    $nonConforming = $published->where('result', 'N')->count() + $legacyResults->where('result', 'non_compliant')->count();
+    $observations = $published->where('result', 'O')->count();
+    $decisionTotal = $compliant + $nonConforming + $observations;
+    $compliantPercent = $decisionTotal ? $compliant / $decisionTotal * 100 : 0;
+    $classifiedPercent = $decisionTotal ? ($compliant + $nonConforming) / $decisionTotal * 100 : 0;
+    $actions = $actionableCars->map(fn ($check) => ['title' => 'Corrective evidence required', 'description' => 'Review the finding and provide authorized supporting evidence.', 'code' => $check->checkCode, 'status' => $check->correctiveStatus, 'url' => '/auditee/finding-details/'.$check->getKey()])
         ->values()->concat($readyRequests->map(fn ($entry) => ['title' => $entry['status'] === 'needs_information' ? 'Provide more information' : 'Respond to evidence request', 'description' => $entry['description'], 'code' => $entry['auditCode'], 'status' => $entry['status'], 'url' => '/auditee/evidence-requests#request-'.$entry['id']]));
     // Notifications already describe result and CAR updates; omit matching result rows.
     $notifiedChecks = $notifications->pluck('relatedCheckId')->filter()->map(fn ($id) => (string) $id);
@@ -21,9 +34,32 @@
 @endphp
 <div class="workflow-page auditee-dashboard">
     <div class="auditor-summary-grid">
-        @foreach([['Audit Results', $published->count(), 'clipboard-check', 'blue', 'Shared accepted checklist decisions'], ['Open CARs', $openCars->count(), 'triangle-alert', 'danger', 'Legacy checks requiring follow-up'], ['Pending Evidence', $pendingRequests->count(), 'files', 'purple', 'Requests awaiting your response'], ['Closed CARs', $closedCars->count(), 'check-check', 'green', 'Closed legacy corrective actions']] as [$label, $count, $icon, $color, $hint])
-        <article class="auditee-metric-card metric-stat-card" title="{{ $hint }}"><div class="metric-info"><span class="metric-label">{{ $label }}</span><strong class="metric-number color-dark">{{ $count }}</strong><p class="sr-only">{{ $hint }}</p>@if($label === 'Audit Results')<p class="sr-only">{{ $checks->count() }} legacy checks reported separately</p>@endif</div><div class="metric-icon-box {{ $color }}"><i data-lucide="{{ $icon }}" aria-hidden="true"></i></div></article>
+        @foreach([['Audit Results', $decisionTotal, 'clipboard-check', 'blue', 'Audit results for the selected IQA'], ['Open CARs', $openCars->count(), 'triangle-alert', 'danger', 'Issued corrective actions awaiting resolution'], ['Pending Evidence', $pendingRequests->count(), 'files', 'purple', 'Evidence requests awaiting a response or review'], ['Closed CARs', $closedCars->count(), 'check-check', 'green', 'Closed corrective actions']] as [$label, $count, $icon, $color, $hint])
+        <article class="auditee-metric-card metric-stat-card" title="{{ $hint }}"><div class="metric-info"><span class="metric-label">{{ $label }}</span><strong class="metric-number color-dark">{{ $count }}</strong><p class="sr-only">{{ $hint }}</p></div><div class="metric-icon-box {{ $color }}"><i data-lucide="{{ $icon }}" aria-hidden="true"></i></div></article>
         @endforeach
+    </div>
+    <div class="workflow-grid">
+        <section class="workflow-card" aria-labelledby="compliance-title">
+            <div class="dashboard-section-heading"><h2 id="compliance-title">Compliance Summary</h2><a href="/auditee/my-findings">All results</a></div>
+            <div class="auditor-compliance-chart dashboard-compliance-chart">
+                <div class="auditor-donut" style="background: {{ $decisionTotal ? 'conic-gradient(#10b981 0% '.$compliantPercent.'%, #ef4444 '.$compliantPercent.'% '.$classifiedPercent.'%, #f5b942 '.$classifiedPercent.'% 100%)' : '#cbd5e1' }}" role="img" aria-label="Audit results: {{ $compliant }} compliant, {{ $nonConforming }} non-conforming, {{ $observations }} observations; {{ $decisionTotal }} total">
+                    <div><strong>{{ $decisionTotal }}</strong></div>
+                </div>
+                <div class="auditor-chart-legend">
+                    <p><span class="auditor-legend-dot compliant" aria-hidden="true"></span><span>C: {{ $compliant }}<span class="sr-only"> Compliant</span></span></p>
+                    <p><span class="auditor-legend-dot noncompliant" aria-hidden="true"></span><span>N: {{ $nonConforming }}<span class="sr-only"> Non-Conformance</span></span></p>
+                    <p><span class="auditor-legend-dot observation" aria-hidden="true"></span><span>O: {{ $observations }}<span class="sr-only"> Observation</span></span></p>
+                </div>
+            </div>
+        </section>
+        <section class="workflow-card dashboard-evidence-card" aria-labelledby="evidence-title">
+            <div class="dashboard-section-heading"><h2 id="evidence-title">Evidence Requests</h2><a href="/auditee/evidence-requests">View all</a></div>
+            @forelse($pendingRequests->sortByDesc('createdAt')->take(3) as $entry)
+            <article class="dashboard-record"><h3><a href="/auditee/evidence-requests#request-{{ $entry['id'] }}">{{ $entry['auditCode'] }}</a></h3><p>{{ $entry['description'] }}</p><span class="dashboard-badge">{{ $entry['status'] !== 'response_submitted' && !in_array($entry['auditStatus'], ['draft', 'ready', 'returned']) ? 'Read-only: audit under review or locked' : \App\Support\EvidenceRequestStatus::label($entry['status'], $entry['auditStatus']) }}</span></article>
+            @empty
+            <div class="dashboard-empty"><i data-lucide="inbox" aria-hidden="true"></i><div><h3>No pending requests</h3><p>New audit evidence requests appear here.</p></div></div>
+            @endforelse
+        </section>
     </div>
     <section class="workflow-card" aria-labelledby="next-actions-title">
         <div class="dashboard-section-heading"><h2 id="next-actions-title">My Next Actions</h2><span class="dashboard-badge">{{ $actions->count() }} {{ $actions->count() === 1 ? 'action' : 'actions' }}</span></div>
@@ -35,38 +71,6 @@
         @if($actions->count() > 4)<div class="workflow-actions"><a href="/auditee/my-findings?actionable=1">All corrective actions</a><a href="/auditee/evidence-requests">All evidence requests</a></div>@endif
     </section>
     @include('auditee.organizational-oversight')
-    <div class="workflow-grid">
-        <section class="workflow-card" aria-labelledby="compliance-title">
-            <div class="dashboard-section-heading"><h2 id="compliance-title">Compliance Summary</h2><a href="/auditee/my-findings">All results</a></div>
-            @php
-                $compliant = $published->where('result', 'C')->count();
-                $nonConforming = $published->where('result', 'N')->count();
-                $observations = $published->where('result', 'O')->count();
-                $decisionTotal = $compliant + $nonConforming + $observations;
-                $compliantPercent = $decisionTotal ? $compliant / $decisionTotal * 100 : 0;
-                $classifiedPercent = $decisionTotal ? ($compliant + $nonConforming) / $decisionTotal * 100 : 0;
-            @endphp
-            <div class="auditor-compliance-chart dashboard-compliance-chart">
-                <div class="auditor-donut" style="background: {{ $decisionTotal ? 'conic-gradient(#10b981 0% '.$compliantPercent.'%, #ef4444 '.$compliantPercent.'% '.$classifiedPercent.'%, #f5b942 '.$classifiedPercent.'% 100%)' : '#cbd5e1' }}" role="img" aria-label="Shared accepted checklist decisions: {{ $compliant }} compliant, {{ $nonConforming }} non-conforming, {{ $observations }} observations; {{ $decisionTotal }} total">
-                    <div><strong>{{ $decisionTotal }}</strong></div>
-                </div>
-                <div class="auditor-chart-legend">
-                    <p><span class="auditor-legend-dot compliant" aria-hidden="true"></span><span>C: {{ $compliant }}<span class="sr-only"> Compliant</span></span></p>
-                    <p><span class="auditor-legend-dot noncompliant" aria-hidden="true"></span><span>N: {{ $nonConforming }}<span class="sr-only"> Non-Conformance</span></span></p>
-                    <p><span class="auditor-legend-dot observation" aria-hidden="true"></span><span>O: {{ $observations }}<span class="sr-only"> Observation</span></span></p>
-                </div>
-            </div>
-            <p class="workflow-muted">Illustrative combined counts; legacy results may need separate reporting.</p>
-        </section>
-        <section class="workflow-card dashboard-evidence-card" aria-labelledby="evidence-title">
-            <div class="dashboard-section-heading"><h2 id="evidence-title">Evidence Requests</h2><a href="/auditee/evidence-requests">View all</a></div>
-            @forelse($pendingRequests->sortByDesc('createdAt')->take(3) as $entry)
-            <article class="dashboard-record"><h3><a href="/auditee/evidence-requests#request-{{ $entry['id'] }}">{{ $entry['auditCode'] }}</a></h3><p>{{ $entry['description'] }}</p><span class="dashboard-badge">{{ in_array($entry['auditStatus'], ['draft', 'ready', 'returned']) ? ucfirst(str_replace('_', ' ', $entry['status'])) : 'Read-only: audit under review or locked' }}</span></article>
-            @empty
-            <div class="dashboard-empty"><i data-lucide="inbox" aria-hidden="true"></i><div><h3>No pending requests</h3><p>New audit evidence requests appear here.</p></div></div>
-            @endforelse
-        </section>
-    </div>
     <section class="workflow-card" aria-labelledby="activity-title" x-data="{ cleared: false }" @complitrack:notifications-cleared.window="cleared = true">
         <div class="dashboard-section-heading"><h2 id="activity-title">Recent Activity</h2><a href="/auditee/notifications">All notifications</a></div>
         @foreach($activity as $entry)

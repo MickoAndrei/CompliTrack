@@ -1,6 +1,33 @@
 @php($scheduleHeader = $scheduleMode === 'details' ? 'row.plan.header' : 'draft')
 @if($scheduleMode !== 'edit')
-    <p x-data="{ get scheduleSecretaryId() { const header = {{ $scheduleHeader }}; if (Object.hasOwn(header, 'secretaryId')) return header.secretaryId; const ids = [...new Set((header.dailySecretaries || []).map(item => item.userId).filter(Boolean))]; return ids.length === 1 ? ids[0] : ''; } }" x-show="scheduleSecretaryId"><strong>Secretary:</strong> <span x-text="auditorName(scheduleSecretaryId)"></span></p>
+    <div @class(['plan-schedule-header' => $scheduleMode === 'details'])
+        x-data="{
+            get scheduleSecretaryId() {
+                const header = {{ $scheduleHeader }};
+                if (Object.hasOwn(header, 'secretaryId')) return header.secretaryId;
+                const secretaries = [...new Set((header.dailySecretaries || []).map(item => item.userId).filter(Boolean))];
+                return secretaries.length === 1 ? secretaries[0] : '';
+            }
+        }">
+        @if ($scheduleMode === 'details')
+            <div class="plan-schedule-heading">
+                <span class="plan-schedule-heading-icon" aria-hidden="true" x-init="$nextTick(() => window.renderIcons?.())"><i data-lucide="calendar-days"></i></span>
+                <div>
+                    <div class="plan-schedule-title">
+                        <h3>Audit Schedule</h3>
+                        <span class="plan-state" x-text="row.stateLabel"></span>
+                    </div>
+                    <p class="plan-note">Proposed sessions become active assignments after publication. Each published assignment keeps its plan version and session details.</p>
+                </div>
+            </div>
+            <dl class="plan-schedule-secretary" x-show="scheduleSecretaryId">
+                <dt>Secretary</dt>
+                <dd x-text="auditorName(scheduleSecretaryId)"></dd>
+            </dl>
+        @else
+            <p x-show="scheduleSecretaryId"><strong>Secretary:</strong> <span x-text="auditorName(scheduleSecretaryId)"></span></p>
+        @endif
+    </div>
 @endif
 <template x-for="day in {{ $scheduleMode === 'details' ? 'scheduleDaysFor(row.plan.header)' : 'scheduleDays' }}" :key="day">
     <article class="plan-day plan-day-table" x-data="{ get scheduleHeader() { return {{ $scheduleHeader }} } }">

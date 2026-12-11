@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
-use App\Models\{ArchiveDocument, User};
+use App\Models\{ArchiveDocument, Audit, User};
+use App\Support\MongoId;
+use Illuminate\Support\Collection;
 
 /** Exact, already-authorized controlled-reference revisions available to an audit plan. */
 class AuditPlanReference
@@ -42,6 +44,35 @@ class AuditPlanReference
             $query->whereIn('_id', app(QmsArchiveAccess::class)->ids($revisionIds));
         }
         return $query->get()->filter(fn (ArchiveDocument $document) => $includeDrafts ? $this->eligibleForDraft($document) : $this->eligible($document));
+    }
+
+    /** Resolve only revisions pinned to the already-authorized audits. */
+    public function assignedDpms(iterable $audits): Collection
+    {
+        $byAudit = collect($audits)->mapWithKeys(function (Audit $audit) {
+            $references = collect($audit->referenceRevisions ?: ($audit->planAuthorizationSnapshot['referenceRevisions'] ?? []))
+                ->map(fn ($revision) => data_get($revision, 'revisionId', data_get($revision, 'id', is_string($revision) ? $revision : '')));
+            $itemRevisions = collect($audit->items ?? [])->flatMap(fn ($item) => $item['referenceRevisionIds'] ?? []);
+            $legacyRevisions = collect($audit->planArchiveIds ?? [])->reject(fn ($id) => (string) $id === (string) $audit->planId);
+            $ids = $references->concat($itemRevisions)->concat($legacyRevisions)
+                ->map(fn ($id) => strtolower((string) $id))
+                ->filter(fn ($id) => preg_match('/^[a-f0-9]{24}$/', $id))->unique()->values();
+
+            return [(string) $audit->getKey() => $ids];
+        });
+        $ids = $byAudit->flatten()->unique()->map(fn ($id) => MongoId::parse($id))->values()->all();
+        $documents = $ids === [] ? collect() : ArchiveDocument::whereIn('_id', $ids)
+            ->whereRaw(['referenceKind' => ['$regex' => '^dpm$', '$options' => 'i']])
+            ->get(['_id', 'title', 'documentReference', 'versionNumber'])
+            ->keyBy(fn (ArchiveDocument $document) => (string) $document->getKey())
+            ->map(fn (ArchiveDocument $document) => [
+                'id' => (string) $document->getKey(),
+                'title' => (string) ($document->title ?: 'Assigned DPM'),
+                'code' => (string) ($document->documentReference ?: 'Code not recorded'),
+                'revision' => $document->versionNumber ? 'R'.$document->versionNumber : 'Revision not recorded',
+            ]);
+
+        return $byAudit->map(fn (Collection $ids) => $ids->map(fn ($id) => $documents->get($id))->filter()->values());
     }
 
     public function card(ArchiveDocument $document): array

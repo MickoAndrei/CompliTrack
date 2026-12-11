@@ -228,6 +228,10 @@ class NotificationDestinationResolver
         } elseif (preg_match('~^/(?:auditor/checks|auditee/finding-details)/([a-f0-9]{24})$~i', $path, $match)) {
             $check = app(RoleScopeService::class)->checks($actor)->where('_id', MongoId::parse($match[1]))->firstOrFail();
             abort_unless(app(RoleScopeService::class)->canAccessDepartment($actor, MongoId::parse((string) $check->departmentId)), 404);
+            if ($role === 2 && $notification->type === 'evidence_uploaded' && $check->result === 'non_compliant'
+                && filled($check->correctiveStatus) && !in_array($check->correctiveStatus, ['proposed', 'draft'], true)) {
+                return '/auditor/corrective-actions?car='.(string) $check->getKey();
+            }
         }
 
         return $destination;

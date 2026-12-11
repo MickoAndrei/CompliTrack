@@ -385,8 +385,8 @@ class ArchiveController extends Controller
             'unitId' => 'required|string|regex:/^[a-f0-9]{24}$/i', 'categoryId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i',
             'checkId' => [$requiredForImmediateCorrection, 'nullable', 'string', 'regex:/^[a-f0-9]{24}$/i'],
             'immediateCorrection' => 'sometimes|boolean',
-            'title' => 'required|string|max:255',
-            'description' => [$requiredForImmediateCorrection, 'nullable', 'string', 'max:3000'],
+            'title' => [$immediateCorrection ? 'nullable' : 'required', 'string', 'max:255'],
+            'description' => 'nullable|string|max:3000',
             'documentClass' => ['nullable', \Illuminate\Validation\Rule::in(\App\Services\QmsDocumentIdentity::CLASSES)],
             'repositoryArea' => ['nullable', \Illuminate\Validation\Rule::in(array_keys(\App\Services\QmsLogicalAreas::AREAS))],
             'referenceKind' => ['nullable', \Illuminate\Validation\Rule::in(['standard', 'dpm'])],
@@ -459,6 +459,7 @@ class ArchiveController extends Controller
             $fileData = ['originalName' => basename($file->getClientOriginalName()), 'encryptedPath' => $path,
                 'mimeType' => self::MIME_TYPES[$extension], 'fileSize' => $file->getSize(), 'checksum' => hash('sha256', $file->getContent()),
                 'isEncrypted' => true, 'encryptionIv' => $encrypted['iv'], 'encryptionTag' => $encrypted['tag'], 'encryptionKeyId' => $encrypted['keyId'], 'copyAuthorized' => true];
+            $data['title'] ??= mb_substr($fileData['originalName'], 0, 255);
         }
         $metadata = [
             'fileCode' => $code, 'title' => $data['title'], 'originalName' => $data['title'], 'description' => $data['description'] ?? null,

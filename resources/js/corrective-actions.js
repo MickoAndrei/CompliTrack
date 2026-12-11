@@ -5,7 +5,11 @@ document.addEventListener('alpine:init', () => {
         search: '', departmentId: '', status: '', sort: 'newest', loading: true, error: '', notice: '',
         detail: null, detailLoading: false, detailError: '', remarks: '', verificationResult: 'pass', verificationMethod: 'documentary', additionalAction: '', saving: false,
         listRequest: 0, detailRequest: 0, disposed: false,
-        init() { this.load(1); },
+        init() {
+            this.load(1);
+            const carId = new URLSearchParams(window.location.search).get('car');
+            if (carId && /^[a-f0-9]{24}$/.test(carId)) this.openDetails({ _id: carId });
+        },
         destroy() { this.disposed = true; this.listRequest++; this.detailRequest++; },
         message(error) { return Object.values(error.response?.data?.errors || {}).flat().join(' ') || error.response?.data?.message || 'The request could not be completed. Please retry.'; },
         async load(page = this.page) {

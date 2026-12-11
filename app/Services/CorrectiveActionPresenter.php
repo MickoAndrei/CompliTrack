@@ -89,14 +89,15 @@ class CorrectiveActionPresenter
             'auditeeName' => $context['people']->get((string) $check->auditeeId)?->fullName ?? 'Not recorded',
             'auditorName' => $context['people']->get((string) $check->auditorId)?->fullName ?? 'Not recorded',
             'correctiveStatus' => $check->correctiveStatus, 'displayStatus' => $status,
-            'nextAction' => CorrectiveActionWorkflow::requiresPlanReview($check) && in_array($status, ['open', 'in_progress', 'returned_for_revision'], true)
+            'nextAction' => CorrectiveActionWorkflow::awaitsAcknowledgment($check) ? 'The auditee needs to acknowledge Part 1.'
+                : (CorrectiveActionWorkflow::requiresPlanReview($check) && in_array($status, ['open', 'in_progress', 'returned_for_revision'], true)
                 ? match ($planDecision) {
                     'pending' => 'Review the proposed corrective action plan.',
                     'approved' => 'The auditee can implement the approved plan and submit evidence for verification.',
                     'returned' => 'The auditee needs to revise and resubmit the action plan.',
                     default => 'The auditee needs to submit an action plan for approval.',
                 }
-                : \App\Support\CarStatus::nextAction($status),
+                : \App\Support\CarStatus::nextAction($status)),
             'statusLabel' => $status === 'in_progress' && $planDecision === 'pending' ? 'Awaiting Plan Approval'
                 : ($status === 'awaiting_verification' ? 'Awaiting Verification' : CarTimeline::label($status)),
             'createdAt' => CarTimeline::date($check->createdAt)?->toIso8601String(), 'dueDate' => CarTimeline::date($check->dueDate)?->toIso8601String()];
@@ -155,6 +156,12 @@ class CorrectiveActionPresenter
         $submittedPlan = (int) $actor->roleId === 1
             ? collect($check->correctionHistory ?? [])->whereIn('action', ['submit_plan', 'submit'])->last()
             : null;
+        $canIssue = $workflow->canIssuePart1($actor, $check);
+        $departmentId = (string) $check->departmentId;
+        $eligibleAuditees = $canIssue && !$check->auditeeId
+            ? User::whereIn('departmentId', [MongoId::parse($departmentId), $departmentId])->where('roleId', 3)->where('isActive', true)
+                ->orderBy('fullName')->get(['_id', 'fullName'])
+            : null;
         return $card + ['timeline' => $timeline, 'evidence' => $evidence, 'responses' => $responses, 'allowedTransitions' => $transitions,
             'recordVersion' => (int) ($check->recordVersion ?? 0), 'workflowVersion' => (int) ($check->workflowVersion ?? 1),
             'carPart1' => $check->carPart1, 'part2' => $check->part2, 'planReview' => $check->planReview,
@@ -165,6 +172,7 @@ class CorrectiveActionPresenter
             'atlReviewHistory' => array_values($check->atlReviewHistory ?? []), 'canVerify' => $canVerify,
             'officialClosure' => $check->officialClosure,
             'submittedPlan' => $submittedPlan['plan'] ?? null,
+            'canIssuePart1' => $canIssue, 'part1Auditees' => $eligibleAuditees,
             'canConcur' => $workflow->canConcur($actor, $check),
             'canRecordClosure' => $workflow->canRecordClosure($actor, $check),
             'transitionExplanation' => !$transitions && in_array($check->correctiveStatus, ['in_progress', 'awaiting_verification'], true)

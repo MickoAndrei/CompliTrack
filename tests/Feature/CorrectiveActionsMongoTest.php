@@ -2,13 +2,14 @@
 
 namespace Tests\Feature;
 
-use App\Models\{ArchiveDocument, Audit, ComplianceCheck, Department, Notification, User};
-use Illuminate\Support\Facades\DB;
+use App\Models\{ArchiveDocument, Audit, Campus, College, ComplianceCheck, Department, IqaCluster, IqaClusterMembership, Notification, User};
+use MongoDB\BSON\ObjectId;
 use Tests\TestCase;
 
 class CorrectiveActionsMongoTest extends TestCase
 {
     use \Tests\Support\ConfiguresPilotRegistry;
+    use \Tests\Support\UsesIsolatedMongo;
     private ?string $databaseName = null;
     private User $auditor;
     private User $auditee;
@@ -17,11 +18,7 @@ class CorrectiveActionsMongoTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        if (getenv('RUN_MONGODB_AUDIT_TESTS') !== '1') { $this->markTestSkipped('Uses an isolated temporary MongoDB database.'); }
-        $this->databaseName = 'ct_car_test_'.bin2hex(random_bytes(6));
-        config(['database.connections.mongodb.database' => $this->databaseName]);
-        DB::purge('mongodb');
-        $this->assertSame($this->databaseName, DB::connection('mongodb')->getMongoDB()->getDatabaseName());
+        $this->databaseName = $this->connectToIsolatedMongo('ct_car_test_');
         $this->withoutVite();
         \App\Models\Role::create(['roleId' => 2, 'permissions' => ['cars.verify']]);
         $this->department = Department::create(['departmentName' => 'Engineering', 'collegeName' => 'CET', 'ownershipVerified' => true, 'unitType' => 'academic_department', 'isActive' => true]);
@@ -33,9 +30,7 @@ class CorrectiveActionsMongoTest extends TestCase
     protected function tearDown(): void
     {
         if ($this->databaseName) {
-            $db = DB::connection('mongodb')->getMongoDB();
-            if ($db->getDatabaseName() === $this->databaseName && str_starts_with($this->databaseName, 'ct_car_test_')) { $db->drop(); }
-            DB::purge('mongodb');
+            $this->dropIsolatedMongo($this->databaseName, 'ct_car_test_');
         }
         parent::tearDown();
     }
@@ -43,6 +38,11 @@ class CorrectiveActionsMongoTest extends TestCase
     private function account(int $role, string $name = 'Other account'): User
     {
         return User::create(['fullName' => $name, 'roleId' => $role, 'isActive' => true, 'departmentId' => $this->department->getKey(), 'assignedDepartmentIds' => [$this->department->getKey()]]);
+    }
+
+    private function assignAudit(): Audit
+    {
+        return Audit::create(['auditorId' => $this->auditor->getKey(), 'departmentId' => $this->department->getKey(), 'status' => 'accepted']);
     }
 
     private function car(array $extra = []): ComplianceCheck
@@ -55,6 +55,7 @@ class CorrectiveActionsMongoTest extends TestCase
 
     public function test_auditor_navigation_consolidates_evaluations_and_preserves_historical_routes(): void
     {
+        $this->assignAudit();
         $car = $this->car();
         $dashboard = $this->actingAs($this->auditor)->get('/auditor/dashboard')->assertOk()
             ->assertSee('href="/audits"', false)->assertSee('href="/auditor/historical-records"', false)
@@ -85,13 +86,15 @@ class CorrectiveActionsMongoTest extends TestCase
     {
         $archive = ArchiveDocument::create(['originalName' => 'Historical evidence.pdf', 'departmentId' => $this->department->getKey(),
             'ownershipVerified' => true, 'recordType' => 'file', 'downloadAllowed' => true, 'uploadedByUserId' => $this->auditee->getKey()]);
+        $assignment = $this->assignAudit();
         $car = $this->car(['linkedArchiveIds' => [$archive->getKey()]]);
+        $car->forceFill(['sourceAuditId' => $assignment->getKey()])->save();
         $compliant = $this->car(['result' => 'compliant', 'correctiveStatus' => null, 'statusHistory' => []]);
         $foreign = $this->car(['auditorId' => $this->account(2)->getKey(), 'remarks' => 'PRIVATE legacy finding']);
         $notification = Notification::create(['recipientUserId' => $this->auditor->getKey(), 'relatedCheckId' => $car->getKey(),
             'type' => 'evidence_submitted', 'title' => 'Legacy evidence received', 'message' => 'Review the original check.',
             'destination' => '/auditor/checks/'.$car->getKey(), 'isRead' => false]);
-        $before = [$car->fresh()->toArray(), $compliant->fresh()->toArray(), $notification->fresh()->toArray()];
+        $before = [$car->fresh()->toArray(), $compliant->fresh()->toArray(), $assignment->fresh()->toArray()];
         $this->actingAs($this->auditor)->getJson('/api/v1/compliance-checks')->assertOk()->assertJsonPath('meta.total', 2)
             ->assertDontSee('PRIVATE legacy finding');
         $this->getJson('/api/v1/compliance-checks/'.$car->getKey())->assertOk()
@@ -103,9 +106,10 @@ class CorrectiveActionsMongoTest extends TestCase
             ->assertSee('Finding issued')->assertSee('/api/v1/documents/'.$archive->getKey().'/download');
         $this->getJson('/api/v1/compliance-checks/'.$car->getKey().'?correctiveActions=1')->assertOk()
             ->assertJsonPath('data.evidence.0.name', 'Historical evidence.pdf');
-        $this->assertSame($before, [$car->fresh()->toArray(), $compliant->fresh()->toArray(), $notification->fresh()->toArray()]);
+        $this->assertSame($before, [$car->fresh()->toArray(), $compliant->fresh()->toArray(), $assignment->fresh()->toArray()]);
+        $this->assertTrue($notification->fresh()->isRead);
         $this->assertSame(3, ComplianceCheck::count());
-        $this->assertSame(0, Audit::count());
+        $this->assertSame(1, Audit::count());
         $this->assertSame(1, ArchiveDocument::count());
         $this->auditor->update(['isActive' => false]);
         $this->actingAs($this->auditor)->getJson('/api/v1/compliance-checks')->assertUnauthorized();
@@ -113,6 +117,7 @@ class CorrectiveActionsMongoTest extends TestCase
 
     public function test_cards_search_filters_and_pagination_use_only_authorized_cars(): void
     {
+        $this->assignAudit();
         $this->car(); $this->car(['correctiveStatus' => 'in_progress']); $this->car(['correctiveStatus' => 'closed']);
         $waiting = $this->car(['correctiveStatus' => 'awaiting_verification']);
         $waiting->forceFill(['evidenceResponses' => [['method' => 'digital-reference', 'reference' => 'Revised control', 'at' => now()->subDay()->toIso8601String(), 'author' => (string) $this->auditee->getKey()]]])->save();
@@ -133,6 +138,7 @@ class CorrectiveActionsMongoTest extends TestCase
 
     public function test_sorting_happens_before_pagination_and_keeps_missing_due_dates_last(): void
     {
+        $this->assignAudit();
         $later = $this->car(['checkCode' => 'CAR-10', 'dueDate' => now()->addDays(10)]);
         $earlier = $this->car(['checkCode' => 'CAR-2', 'dueDate' => now()->addDays(2)]);
         $missing = $this->car(['checkCode' => 'CAR-1']);
@@ -184,7 +190,7 @@ class CorrectiveActionsMongoTest extends TestCase
         $before = [$legacy->fresh()->toArray(), $formal->fresh()->toArray()];
         $page = $this->actingAs($admin)->get('/admin/compliance-records?monitor=1')->assertOk()
             ->assertSee('Corrective Action Monitoring')->assertSee('Legacy check')->assertSee('Responsible Auditee')
-            ->assertSee('Inspection evidence missing')->assertSee('Target Closed-Out Date');
+            ->assertSee('Inspection evidence missing')->assertSee('Target close-out');
         $register = app(\App\Services\CarRegister::class);
         $request = \Illuminate\Http\Request::create('/admin/compliance-records', 'GET', ['monitor' => 1]);
         $request->setUserResolver(fn () => $admin);
@@ -197,7 +203,7 @@ class CorrectiveActionsMongoTest extends TestCase
         preg_match_all('/<th>(.*?)<\/th>/u', $export->getContent(), $headings);
         $this->assertSame(\App\Services\CarRegister::HEADINGS, $headings[1]);
         $detail = $this->get('/admin/compliance-records?monitor=1&history=1&car='.$formal->getKey())->assertOk()
-            ->assertSee('Results — Fail')->assertSee('Register incomplete')->assertSee('Not recorded')->assertSee('Assigned Auditor')
+            ->assertSee('Results — Fail')->assertSee('Register incomplete')->assertSee('Not recorded')->assertSee('Assigned Auditor')->assertSee('Target Closed-Out Date')
             ->assertDontSee('changedByUserId');
         if (getenv('WRITE_CAR_UI_FIXTURES') === '1') {
             $directory = storage_path('framework/testing/car-register');
@@ -231,19 +237,32 @@ class CorrectiveActionsMongoTest extends TestCase
 
     public function test_cluster_monitoring_cannot_widen_college_scope_or_reach_foreign_detail_and_export(): void
     {
-        $college = \App\Models\College::create(['collegeName' => 'CET', 'isActive' => true, 'pilotEnabled' => true, 'clusterId' => 'north']);
-        $this->department->forceFill(['collegeId' => $college->getKey()])->save();
+        config(['organization.institutionalGovernanceEnabled' => true]);
+        $clusters = [];
+        $colleges = [];
+        $campuses = [];
+        $day = now(config('system.timezone', 'Asia/Manila'))->subDay();
+        foreach (['north', 'south'] as $direction) {
+            $clusters[$direction] = IqaCluster::create(['code' => strtoupper($direction), 'name' => ucfirst($direction), 'isActive' => true]);
+            $campuses[$direction] = Campus::create(['campusName' => ucfirst($direction).' campus', 'isActive' => true]);
+            $colleges[$direction] = College::create(['collegeName' => ucfirst($direction).' CET', 'campusId' => $campuses[$direction]->getKey(),
+                'isActive' => true, 'pilotEnabled' => true]);
+            IqaClusterMembership::create(['subjectLevel' => 'campus', 'subjectId' => (string) $campuses[$direction]->getKey(),
+                'clusterId' => (string) $clusters[$direction]->getKey(), 'clusterName' => $clusters[$direction]->name,
+                'effectiveDate' => $day->toDateString(), 'verificationStatus' => 'verified',
+                'verifiedBy' => (string) new ObjectId(), 'verifiedAt' => $day->toIso8601String()]);
+        }
+        $this->department->update(['collegeId' => $colleges['north']->getKey(), 'campusId' => $campuses['north']->getKey()]);
         $admin = $this->account(1);
-        $admin->update(['archiveResponsibility' => 'cluster_administrator', 'archiveCluster' => 'north']);
+        $admin->update(['archiveResponsibility' => 'cluster_administrator', 'archiveCluster' => (string) $clusters['north']->getKey()]);
         $allowed = $this->car(['carLog' => ['carNo' => 'NORTH-CAR']]);
-        $otherCollege = \App\Models\College::create(['collegeName' => 'CET', 'isActive' => true, 'pilotEnabled' => true, 'clusterId' => 'south']);
-        $outside = Department::create(['departmentName' => 'South CET', 'collegeName' => 'CET', 'collegeId' => $otherCollege->getKey(),
-            'unitType' => 'academic_department', 'ownershipVerified' => true, 'isActive' => true]);
+        $outside = Department::create(['departmentName' => 'South CET', 'collegeName' => 'CET', 'collegeId' => $colleges['south']->getKey(),
+            'campusId' => $campuses['south']->getKey(), 'unitType' => 'academic_department', 'ownershipVerified' => true, 'isActive' => true]);
         $private = $this->car(['departmentId' => $outside->getKey(), 'carLog' => ['carNo' => 'PRIVATE-SOUTH-CAR']]);
         $this->actingAs($admin)->get('/admin/compliance-records?monitor=1')->assertOk()->assertSee('NORTH-CAR')->assertDontSee('PRIVATE-SOUTH-CAR');
         $this->get('/admin/compliance-records?monitor=1&export=log')->assertOk()->assertSee('NORTH-CAR')->assertDontSee('PRIVATE-SOUTH-CAR');
         $this->get('/admin/compliance-records?monitor=1&history=1&car='.$private->getKey())->assertNotFound();
-        $admin->update(['archiveCluster' => 'south']);
+        $admin->update(['archiveCluster' => (string) $clusters['south']->getKey()]);
         $this->actingAs($admin)->get('/admin/compliance-records?monitor=1&car='.$allowed->getKey())->assertNotFound();
     }
 
@@ -271,7 +290,7 @@ class CorrectiveActionsMongoTest extends TestCase
         $waiting = $this->car(['carLog' => ['carNo' => 'FORMAL-WAITING'], 'correctiveStatus' => 'awaiting_verification']);
         $waiting->forceFill(['evidenceResponses' => [['method' => 'physical-original', 'at' => now()->toIso8601String(), 'author' => (string) $this->auditee->getKey()]]])->save();
         $this->car(['carLog' => ['carNo' => 'FORMAL-CLOSED'], 'correctiveStatus' => 'closed', 'closedAt' => now(), 'dueDate' => now()->subDays(3)]);
-        $this->car(['dueDate' => now()->subDays(4)]);
+        $this->car(['checkCode' => 'CHK-LEGACY', 'dueDate' => now()->subDays(4)]);
         $request = \Illuminate\Http\Request::create('/', 'GET'); $request->setUserResolver(fn () => $admin);
         $data = app(\App\Services\CarRegister::class)->index($request);
         $this->assertSame(['Open' => 1, 'In Progress' => 1, 'Awaiting Verification' => 1, 'Overdue' => 1, 'Closed' => 1], $data['summary']);

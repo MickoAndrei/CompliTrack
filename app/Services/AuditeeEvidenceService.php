@@ -2,8 +2,8 @@
 
 namespace App\Services;
 
-use App\Models\{ArchiveDocument, Audit, User};
-use App\Support\MongoId;
+use App\Models\{ArchiveDocument, Audit, ComplianceCheck, User};
+use App\Support\{CarTimeline, MongoId};
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use App\Support\EvidenceRequestStatus;
@@ -210,6 +210,63 @@ class AuditeeEvidenceService
             'unavailableCount' => $unavailableCount,
             'version' => (int) $audit->version,
         ];
+    }
+
+    /** Show the addressed auditee's responses reviewed for this shared result. */
+    public function reviewedResultEvidence(User $actor, ComplianceCheck $check): array
+    {
+        $ownerId = (string) $actor->getKey();
+        $auditId = (string) $check->sourceAuditId;
+        $itemId = (string) $check->sourceItemId;
+        if ((string) $check->auditeeId !== $ownerId || (string) $check->departmentId !== (string) $actor->departmentId
+            || $itemId === '' || !preg_match('/^[a-f0-9]{24}$/', $auditId)) {
+            return [];
+        }
+
+        $audit = $this->addressedAudits($actor)->whereKey(MongoId::parse($auditId))
+            ->first(['departmentId', 'items', 'evidenceRequests']);
+        $item = collect($audit?->items ?? [])->firstWhere('id', $itemId);
+        if (!$item) { return []; }
+
+        $fileReviews = collect($item['auditeeEvidenceReviews'] ?? [])->filter(fn ($review) =>
+            (string) ($review['reviewerId'] ?? '') === (string) $check->auditorId);
+        $requests = collect($audit->evidenceRequests ?? [])->filter(fn ($entry) =>
+            (string) ($entry['itemId'] ?? '') === $itemId && (string) ($entry['auditeeId'] ?? '') === $ownerId);
+
+        return $requests->flatMap(function (array $entry) use ($actor, $check, $audit, $fileReviews, $ownerId) {
+            $publication = $entry['published'] ?? [];
+            if (!$check->evaluationSharedAt && filled($check->sourceSubmissionId) && filled($publication['submissionId'] ?? null)
+                && (string) $check->sourceSubmissionId !== (string) $publication['submissionId']) {
+                return [];
+            }
+            $sharedAt = CarTimeline::date($check->evaluationSharedAt ?? ($publication['at'] ?? null));
+            if (!$sharedAt) { return []; }
+
+            $responses = collect($entry['responses'] ?? [])->filter(function (array $response) use ($ownerId, $entry, $fileReviews, $sharedAt) {
+                if ((string) ($response['author'] ?? $ownerId) !== $ownerId) { return false; }
+
+                $review = $response['review'] ?? [];
+                $reviewedAt = ($review['decision'] ?? null) === 'reviewed' && filled($review['author'] ?? null)
+                    ? CarTimeline::date($review['at'] ?? null) : null;
+                if (($response['method'] ?? null) === 'file' && filled($response['archiveId'] ?? null)) {
+                    $fileReview = $fileReviews->first(fn ($candidate) =>
+                        (string) ($candidate['requestId'] ?? '') === (string) ($entry['id'] ?? '')
+                        && (string) ($candidate['attachmentId'] ?? '') === (string) $response['archiveId']);
+                    $fileReviewedAt = CarTimeline::date($fileReview['reviewedAt'] ?? null);
+                    if ($fileReviewedAt && (!$reviewedAt || $fileReviewedAt->lt($reviewedAt))) {
+                        $reviewedAt = $fileReviewedAt;
+                    }
+                }
+
+                return $reviewedAt && $reviewedAt->lte($sharedAt);
+            })->values();
+            $files = collect($this->sharedResponseFiles($actor, $audit, array_replace($entry, ['responses' => $responses->all()])))
+                ->keyBy('id');
+
+            return $responses->map(fn (array $response) => Arr::only($response, ['method', 'reference', 'notes', 'at']) + [
+                'file' => $files->get((string) ($response['archiveId'] ?? '')),
+            ])->all();
+        })->values()->all();
     }
 
     /** Return metadata for the exact submitted files that the addressed auditee may download. */

@@ -16,38 +16,47 @@
         @endforeach
     </div>
     @unless($loadError ?? false)
-    <section class="workflow-card" aria-labelledby="shared-title">
-        <div class="results-section-heading"><h2 id="shared-title">Shared Accepted Audit Results</h2><span class="dashboard-badge">{{ $published->count() }} shared</span></div>
-        @forelse($published as $entry)
-        @php($resultStatus = match($entry['result']) { 'C' => 'compliant', 'N' => 'non_compliant', 'O' => 'observation', default => 'unknown' })
-        <details class="results-shared"><summary><span>{{ $entry['auditCode'] }} · Item {{ $entry['itemNumber'] ?? 'not recorded' }}</span><x-status-badge class="results-status-badge" :status="$resultStatus" :label="match($entry['result']) { 'C' => 'C — Compliant', 'N' => 'N — Non-Conformance', 'O' => 'O — Observation', default => 'Unknown result' }"/><span class="results-details-label">View Details</span></summary>
-            <dl class="workflow-details"><dt>Checklist item</dt><dd>{{ $entry['question'] !== '' ? $entry['question'] : ($entry['questionRecorded'] ? 'Checklist item not shared' : 'Checklist item title not recorded') }}</dd><dt>Criterion</dt><dd>{{ $entry['criterion'] !== '' ? $entry['criterion'] : ($entry['criterionRecorded'] ? 'Criterion not shared' : 'No criterion recorded') }}</dd><dt>Finding description</dt><dd>{{ $entry['finding'] !== '' ? $entry['finding'] : ($entry['findingRecorded'] ? 'Finding description not shared' : 'No finding description provided') }}</dd><dt>Audit remarks</dt><dd>{{ $entry['remarks'] !== '' ? $entry['remarks'] : 'Not recorded' }}</dd><dt>Department</dt><dd>{{ $entry['department'] }}</dd><dt>Result status</dt><dd>Accepted and shared</dd><dt>Corrective action</dt><dd>{{ !empty($entry['carCode']) ? $entry['carCode'].' · '.ucfirst(str_replace('_', ' ', $entry['carStatus'])) : ($entry['result'] === 'N' ? 'No linked CAR is available to this account' : 'No CAR required for this result') }}</dd><dt>Shared on</dt><dd>{{ \App\Support\PortalDate::format($entry['at']) }}</dd>
-                @if(!empty($entry['dpmReferences']))<dt>Assigned DPM</dt><dd>@foreach($entry['dpmReferences'] as $dpm)<span class="results-dpm-chip">{{ $dpm['code'] }} · Rev {{ $dpm['revision'] }}@if(!$loop->last), @endif</span>@endforeach</dd>@endif
-                <dt>Evidence reviews</dt><dd>{{ $entry['evidenceCount'] }} recorded</dd></dl>
-            <a href="/auditee/evidence-requests#request-{{ $entry['requestId'] }}">View permitted evidence request and responses</a>
-        </details>
-        @empty
-        <p class="results-empty">{{ request()->hasAny(['search', 'result', 'actionable', 'archived']) ? 'No shared accepted results match these filters.' : 'No accepted workspace results have been shared with you yet.' }}</p>
-        @endforelse
-    </section>
-    <section class="workflow-card" id="auditee-results-card" aria-labelledby="results-title" aria-busy="false">
+    <section class="workflow-card" id="auditee-results-card" aria-label="Audit results and findings" aria-busy="false">
         @php($rows = $resultRows ?? $checks)
-        <div class="results-section-heading"><h2 id="results-title">Results and Findings</h2><span class="dashboard-badge">{{ $rows->total() }} {{ $rows->total() === 1 ? 'record' : 'records' }}</span></div>
         <form method="GET" action="/auditee/my-findings" class="results-filters ct-filter-toolbar">
+            <input type="hidden" name="perPage" value="{{ $rows->perPage() }}">
+            @foreach(request()->only(['actionable', 'archived']) as $filter => $value)
+                <input type="hidden" name="{{ $filter }}" value="{{ $value }}">
+            @endforeach
             <label class="results-search ct-filter-search"><span class="sr-only">Search audit items</span><i data-lucide="search" aria-hidden="true"></i><input type="search" name="search" maxlength="120" placeholder="Search audit items…" value="{{ request('search') }}"></label>
             <button type="submit" name="result" value="{{ request('result', '') }}" class="sr-only" tabindex="-1">Search results</button>
-            <x-filter-popover label="Filter results" :max-width="216">
+            <x-filter-popover label="Filter results" :max-width="260">
             <ul class="results-filter-list" aria-label="Filter results">
                 @foreach(['' => 'All', 'non_compliant' => 'Nonconformity', 'compliant' => 'Compliant', 'observation' => 'Observation'] as $value => $label)
-                <li><button type="submit" name="result" value="{{ $value }}" @class(['results-filter-pill', 'is-active' => request('result', '') === $value]) aria-pressed="{{ request('result', '') === $value ? 'true' : 'false' }}">{{ $label }}</button></li>
+                <li><button type="submit" name="result" value="{{ $value }}" @class(['results-filter-pill', 'is-active' => (request('result') ?? '') === $value]) aria-pressed="{{ (request('result') ?? '') === $value ? 'true' : 'false' }}">{{ $label }}</button></li>
                 @endforeach
             </ul>
+            <label class="results-sort-field">Sort by
+                <select name="sort">
+                    @foreach(['recent' => 'Recently shared', 'item_asc' => 'Audit item (A–Z)', 'item_desc' => 'Audit item (Z–A)', 'result_asc' => 'Audit result (A–Z)', 'result_desc' => 'Audit result (Z–A)', 'status_asc' => 'Corrective action status (A–Z)', 'status_desc' => 'Corrective action status (Z–A)'] as $value => $label)
+                        <option value="{{ $value }}" @selected((request('sort') ?? 'recent') === $value)>{{ $label }}</option>
+                    @endforeach
+                </select>
+            </label>
+            <button type="submit" name="result" value="{{ request('result') }}" class="results-filter-pill results-sort-field">Apply sort</button>
             </x-filter-popover>
         </form>
         <div x-page-notice data-results-error hidden role="alert">Results could not be updated. <button type="button" data-results-retry class="workflow-secondary">Retry</button></div>
         <span class="sr-only" data-results-status role="status"></span>
         <div class="results-table-wrapper" role="region" aria-label="Authorized audit results and findings" tabindex="0">
-            <table class="data-table results-table"><caption class="sr-only">Shared audit results and historical compliance checks.</caption><thead><tr><th scope="col">Audit Item</th><th scope="col">Audit Result</th><th scope="col">Corrective Action Status</th><th scope="col">Action</th></tr></thead><tbody data-results-rows>
+            <table class="data-table results-table" data-no-sort>
+                <caption class="sr-only">Shared audit results and historical compliance checks.</caption>
+                <thead><tr>
+                    @foreach(['item' => 'Audit Item', 'result' => 'Audit Result', 'status' => 'Corrective Action Status'] as $column => $label)
+                        @php($order = request('sort') === $column.'_asc' ? 'desc' : 'asc')
+                        <th scope="col" aria-sort="{{ match(request('sort')) { $column.'_asc' => 'ascending', $column.'_desc' => 'descending', default => 'none' } }}">
+                            <a class="table-sort-button" data-results-sort="{{ $column }}" href="{{ request()->fullUrlWithQuery(['sort' => $column.'_'.$order, 'page' => 1]) }}" aria-label="Sort by {{ $label }}, {{ $order === 'asc' ? 'ascending' : 'descending' }}">
+                                <span>{{ $label }}</span><span class="table-sort-arrows" aria-hidden="true"><span data-direction="asc"></span><span data-direction="desc"></span></span>
+                            </a>
+                        </th>
+                    @endforeach
+                    <th scope="col">Action</th>
+                </tr></thead><tbody data-results-rows>
             @forelse($rows as $row)
             @if(is_array($row) && ($row['type'] ?? '') === 'workspace')
                 @php($entry = $row['data'])
@@ -72,6 +81,9 @@
                                     <dt>Corrective action</dt><dd>{{ !empty($entry['carCode']) ? $entry['carCode'].' · '.ucfirst(str_replace('_', ' ', $entry['carStatus'])) : ($entry['result'] === 'N' ? 'No linked CAR is available to this account' : 'No CAR required for this result') }}</dd>
                                     <dt>Evidence reviews</dt><dd>{{ $entry['evidenceCount'] }} recorded</dd>
                                     <dt>Uploaded evidence</dt><dd>@forelse($entry['evidenceFiles'] as $file)<span class="results-evidence-file"><strong>{{ $file['filename'] }}</strong> · {{ $file['type'] }} · {{ number_format($file['size'] / 1024, 1) }} KB · {{ \App\Support\PortalDate::format($file['uploadedAt'], true) }} @if($file['previewUrl'])<a href="{{ $file['previewUrl'] }}" target="_blank" rel="noopener">Preview</a>@endif <a href="{{ $file['downloadUrl'] }}">Download</a></span>@empty No accessible uploaded files are linked to this request. @endforelse</dd>
+                                    @if(!empty($entry['carId']) && filled($entry['requestId']))
+                                        <dt>Evidence request</dt><dd><a href="/auditee/evidence-requests?auditId={{ urlencode($entry['auditId']) }}&amp;requestId={{ urlencode($entry['requestId']) }}">View evidence request</a></dd>
+                                    @endif
                                     <dt>Result shared</dt><dd>{{ \App\Support\PortalDate::format($entry['at'], true) }}</dd>
                                 </dl>
                             </section>
@@ -81,7 +93,7 @@
                     <td data-label="Corrective Action Status"><x-status-badge class="results-status-badge results-car-badge" :data-status="$carStatus ?: 'none'" :status="$carStatus ?: 'none'" :label="$carStatus ? ucfirst(str_replace('_', ' ', $carStatus)) : 'None'"/></td>
                     <td data-label="Action">
                         @if($entry['carId'] ?? null)
-                            <a class="results-check-link" data-result-modal-open aria-haspopup="dialog" href="/auditee/finding-details/{{ $entry['carId'] }}">Open CAR {{ $entry['carCode'] }}</a>
+                            <a class="results-check-link" data-result-modal-open aria-haspopup="dialog" href="/auditee/finding-details/{{ $entry['carId'] }}" aria-label="Open CAR {{ $entry['carCode'] }}">{{ $entry['carCode'] }}</a>
                         @elseif(filled($entry['requestId']))
                             <a href="/auditee/evidence-requests?auditId={{ urlencode($entry['auditId']) }}&amp;requestId={{ urlencode($entry['requestId']) }}">View evidence request</a>
                         @endif
@@ -111,7 +123,7 @@
                 @endfor
             </tbody></table>
         </div>
-        <div class="results-pagination" @if($rows->total() === 0) hidden @endif><x-server-pagination :paginator="$rows" /></div>
+        <div class="results-pagination" @if($rows->total() === 0) hidden @endif><x-server-pagination :paginator="$rows" compact label="Audit result pages" /></div>
     </section>
     @endunless
     </div>

@@ -137,7 +137,7 @@ document.addEventListener('alpine:init', () => {
         assignmentsLoading: false, assignmentsError: '', assignmentsAccessDenied: false, assignmentsRetryable: false, assignmentRequest: 0, assignmentAbort: null,
         assignmentLoadedTarget: '',
         assignmentData: { data: [], summary: {}, filters: { units: [], auditors: [] }, meta: {} },
-        assignmentFilters: { search: '', status: '', departmentId: '', auditorId: '' }, selectedAssignment: null,
+        assignmentFilters: { search: '', status: '', departmentId: '', auditorId: '', sort: 'schedule_asc' }, selectedAssignment: null,
         linkedAssignmentId: '', openedLink: false,
         steps: [
             { number: 1, label: 'Audit Details' }, { number: 2, label: 'Criteria & Scope' },
@@ -276,7 +276,7 @@ document.addEventListener('alpine:init', () => {
                 }
                 this.teamOptionsLoading=false; const changesBefore=this.selectionChanges.length; this.cleanSelectionDependencies(true);
                 if(this.selectionChanges.length>changesBefore) this.dirty=true;
-            } catch(error) { if(request===this.teamOptionsRequest && error.code!=='ERR_CANCELED') this.teamOptionsError=errorMessage(error,'Team eligibility could not be checked. Retry before saving.'); }
+            } catch(error) { if(request===this.teamOptionsRequest && error.code!=='ERR_CANCELED') this.teamOptionsError=errorMessage(error,'Team eligibility could not be checked. Select the Audit Team step to try again.'); }
             finally { if(request===this.teamOptionsRequest) this.teamOptionsLoading=false; }
         },
         get secretaryOptions() { return [...new Map([this.data.currentPreparer, ...this.eligibleTeamOptions.filter(person => this.teamIds.includes(person.id))].filter(Boolean).map(person => [person.id, person])).values()]; },
@@ -321,7 +321,7 @@ document.addEventListener('alpine:init', () => {
         },
         cancelAssignmentLoad() { this.assignmentRequest++; this.assignmentAbort?.abort(); this.assignmentsLoading = false; },
         resetAssignmentRegister() {
-            this.assignmentFilters = { search: '', status: '', departmentId: '', auditorId: '' };
+            this.assignmentFilters = { search: '', status: '', departmentId: '', auditorId: '', sort: 'schedule_asc' };
             this.assignmentData = { data: [], summary: {}, filters: { units: [], auditors: [] }, meta: {} };
             this.assignmentsError = ''; this.assignmentsAccessDenied = false; this.assignmentsRetryable = false;
             this.assignmentLoadedTarget = ''; this.selectedAssignment = null;
@@ -339,7 +339,7 @@ document.addEventListener('alpine:init', () => {
             this.$nextTick(() => document.getElementById(`plan-tab-${this.detailTab}`)?.focus());
         },
         clearAssignmentFilters() {
-            this.assignmentFilters = { search: '', status: '', departmentId: '', auditorId: '' }; this.loadAssignments(1);
+            this.assignmentFilters = { search: '', status: '', departmentId: '', auditorId: '', sort: 'schedule_asc' }; this.loadAssignments(1);
         },
         openAssignmentsTab() {
             this.detailTab = 'assignments';
@@ -766,7 +766,12 @@ document.addEventListener('alpine:init', () => {
             });
         },
         goStep(number) {
-            this.error = ''; this.step = Math.min(5, Math.max(1, number)); this.$nextTick(() => this.$refs.stepHeading?.focus());
+            this.error = '';
+            this.step = Math.min(5, Math.max(1, number));
+            if (this.step === 3 && this.teamOptionsError && !this.teamOptionsResult && !this.teamOptionsLoading) {
+                this.refreshTeamOptions();
+            }
+            this.$nextTick(() => this.$refs.stepHeading?.focus());
         },
         closeEditor() {
             if (this.saving || this.uploading) return;

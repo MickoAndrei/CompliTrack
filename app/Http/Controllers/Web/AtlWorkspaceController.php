@@ -38,6 +38,19 @@ class AtlWorkspaceController extends Controller
         return response()->view('admin.corrective-monitor', $data + compact('detail'))->header('Cache-Control', 'no-store, private');
     }
 
+    public function issuePart1(Request $request, string $id, \App\Services\CorrectiveActionWorkflow $workflow)
+    {
+        $data = $request->validate(['version' => 'required|integer|min:1', 'classification' => 'required|in:minor,major',
+            'dueDate' => 'required|date_format:Y-m-d', 'auditeeId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i']);
+        $check = app(\App\Services\CarRegister::class)->scope($request->user())
+            ->where('_id', MongoId::parse($id))->firstOrFail();
+        $issued = $workflow->issuePart1($request->user(), $check, $data, $request);
+        $message = $issued->checkCode.' issued to the auditee.';
+
+        return $request->expectsJson() ? response()->json(['message' => $message, 'carNo' => $issued->checkCode])
+            : redirect('/admin/compliance-records?monitor=1&car='.$issued->getKey().'#car-history')->with('status', $message);
+    }
+
     public function concur(Request $request, string $id, \App\Services\CorrectiveActionWorkflow $workflow)
     {
         $data = $request->validate(['version' => 'required|integer|min:0', 'decision' => 'required|in:concur,return',

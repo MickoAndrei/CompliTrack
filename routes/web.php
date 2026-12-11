@@ -87,6 +87,7 @@ Route::middleware(['auth', \App\Http\Middleware\SystemAccess::class])->group(fun
         Route::view('/organizations', 'super-admin.organizations');
         Route::view('/users', 'admin.users');
         Route::get('/compliance-records', [\App\Http\Controllers\Web\AtlWorkspaceController::class, 'records']);
+        Route::post('/compliance-records/{id}/issue-part-1', [\App\Http\Controllers\Web\AtlWorkspaceController::class, 'issuePart1']);
         Route::post('/compliance-records/{id}/concurrence', [\App\Http\Controllers\Web\AtlWorkspaceController::class, 'concur']);
         Route::post('/compliance-records/{id}/closure', [\App\Http\Controllers\Api\V1\ComplianceCheckController::class, 'recordClosure']);
         Route::view('/documents', 'admin.archives');
@@ -112,6 +113,7 @@ Route::middleware(['auth', \App\Http\Middleware\SystemAccess::class])->group(fun
         Route::get('/evidence-requests', [\App\Http\Controllers\Web\AuditeeController::class, 'requests']);
         Route::post('/evidence-requests/{id}/{requestId}', [\App\Http\Controllers\Web\AuditeeController::class, 'respond']);
         Route::post('/finding-details/{id}/response', [\App\Http\Controllers\Web\AuditeeController::class, 'correctiveResponse']);
+        Route::post('/finding-details/{id}/acknowledge-part-1', [\App\Http\Controllers\Web\AuditeeController::class, 'acknowledgePart1']);
         Route::post('/finding-details/{id}/corrective-action', [\App\Http\Controllers\Web\AuditeeController::class, 'correctivePlan']);
         Route::get('/my-findings', [\App\Http\Controllers\Web\AuditeeController::class, 'results']);
         Route::get('/finding-details/{id}', [\App\Http\Controllers\Web\AuditeeController::class, 'finding']);

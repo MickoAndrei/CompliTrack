@@ -53,15 +53,32 @@
         <x-pagination-controls compact total-expression="meta.total || 0" label="Corrective action pages" />
     </section>
     <dialog class="car-dialog" x-ref="details" aria-labelledby="car-details-title" @close="closeDetails()" @cancel="if (saving) $event.preventDefault()">
-        <header class="car-dialog-header"><div><h2 id="car-details-title">Corrective Action Details</h2><p x-text="detail ? `${detail.checkCode} · ${detail.departmentName}` : 'Loading audit item…'"></p></div><button type="button" class="car-close" aria-label="Close corrective action details" :disabled="saving" @click="$refs.details.close()">×</button></header>
+        <header class="car-dialog-header">
+            <div>
+                <h2 id="car-details-title">Corrective Action Details</h2>
+                <p x-show="detail"><strong x-text="detail?.checkCode"></strong><span aria-hidden="true">·</span><span x-text="detail?.departmentName"></span></p>
+            </div>
+            <button type="button" class="car-close" aria-label="Close corrective action details" :disabled="saving" @click="$refs.details.close()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+            </button>
+        </header>
         <div class="car-dialog-body">
             <p role="status" x-show="detailLoading">Loading corrective action details…</p>
             <p x-page-notice role="alert" x-show="detailError" x-text="detailError"></p>
             <template x-if="detail && !detailLoading"><div>
-                <p x-text="detail.nextAction"></p><div class="car-detail-title"><h3 x-text="detail.auditItem"></h3><x-status-badge status="" class="car-status" ::data-status="detail.displayStatus" x-text="detail.statusLabel" /></div>
-                <div class="car-detail-grid"><section><h3>Finding Details</h3><dl><dt>Original finding</dt><dd x-text="detail.finding"></dd><dt>Applicable standard</dt><dd x-text="detail.referenceStandard || 'Not recorded'"></dd><dt>Auditor remarks</dt><dd x-text="detail.auditorRemarks || 'Not recorded'"></dd><dt>Assigned auditor</dt><dd x-text="detail.auditorName"></dd></dl></section><section><h3>Responsible Auditee</h3><dl><dt>Assigned person</dt><dd x-text="detail.auditeeName"></dd><dt>Department</dt><dd x-text="detail.departmentName"></dd><dt>Finding recorded</dt><dd x-text="date(detail.createdAt)"></dd><dt>Due date</dt><dd x-text="date(detail.dueDate)"></dd></dl></section></div>
+                <div class="car-detail-overview">
+                    <div class="car-detail-title">
+                        <h3 x-text="detail.auditItem"></h3>
+                        <x-status-badge status="" class="car-status" ::data-status="detail.displayStatus" x-text="detail.statusLabel" />
+                    </div>
+                    <div class="car-detail-overview-footer">
+                        <p x-show="detail.nextAction" x-text="detail.nextAction"></p>
+                        <button type="button" class="car-secondary" @click="$refs.carEvidence.focus()">View evidence<span x-text="detail.evidence.length ? ' (' + detail.evidence.length + ')' : ''"></span></button>
+                    </div>
+                </div>
+                <div class="car-detail-grid"><section class="car-detail-card car-card-finding"><h3>Finding Details</h3><dl><dt>Original finding</dt><dd x-text="detail.finding"></dd><dt>Applicable standard</dt><dd x-text="detail.referenceStandard || 'Not recorded'"></dd><dt>Auditor remarks</dt><dd x-text="detail.auditorRemarks || 'Not recorded'"></dd><dt>Assigned auditor</dt><dd x-text="detail.auditorName"></dd></dl></section><section class="car-detail-card car-card-auditee"><h3>Responsible Auditee</h3><dl><dt>Assigned person</dt><dd x-text="detail.auditeeName"></dd><dt>Department</dt><dd x-text="detail.departmentName"></dd><dt>Finding recorded</dt><dd x-text="date(detail.createdAt)"></dd><dt>Due date</dt><dd x-text="date(detail.dueDate)"></dd></dl></section></div>
                 <template x-if="detail.carPart1">
-                    <section class="car-detail-section">
+                    <section class="car-detail-section car-detail-card car-card-audit">
                         <h3>CAR Part 1 — Audit Details</h3>
                         <dl>
                             <dt>Audit date</dt><dd x-text="date(detail.carPart1.auditDate)"></dd>
@@ -71,7 +88,7 @@
                     </section>
                 </template>
                 <template x-if="detail.part2 && (detail.planReview || !['open', 'in_progress'].includes(detail.correctiveStatus))">
-                    <section class="car-detail-section">
+                    <section class="car-detail-section car-detail-card car-card-plan">
                         <h3>CAR Part 2 — Auditee Action Plan</h3>
                         <dl>
                             <dt>Root Cause Analysis (RCA)</dt><dd x-text="detail.part2.rootCause || 'Not recorded'"></dd>
@@ -93,19 +110,38 @@
                         </template>
                     </section>
                 </template>
-                <section class="car-detail-section"><h3>Permitted Evidence</h3><p class="car-summary-note">Evidence submissions require auditor review. Submission alone does not close a corrective action.</p>
+                <section class="car-detail-section car-detail-card car-evidence-section" x-ref="carEvidence" tabindex="-1" aria-labelledby="car-evidence-heading"><h3 id="car-evidence-heading">Attached evidence and responses</h3><p class="car-summary-note">Evidence submissions require auditor review. Submission alone does not close a corrective action.</p>
                     <template x-for="(response, index) in detail.responses" :key="index"><article class="car-response"><strong x-text="label(response.method)"></strong><small x-show="response.immediateCorrection">Immediate correction evidence</small><p x-text="response.reference"></p><p x-text="response.notes"></p><p x-show="response.availability" x-text="`Reported availability: ${label(response.availability)}. Physical inspection must be verified separately.`"></p><small x-text="`${date(response.at)} · ${response.actor || 'Actor not recorded'}`"></small></article></template>
-                    <ul class="car-files"><template x-for="file in detail.evidence" :key="file.id"><li><div><span x-text="file.name"></span><small x-show="detail.immediateCorrectionArchiveIds?.includes(file.id)">Immediate correction evidence</small></div><a x-show="file.canDownload" :href="`/api/v1/documents/${file.id}/download`" :data-file-name="file.name" data-evidence-preview class="car-secondary">Preview evidence</a><small x-show="!file.canDownload">File preview is not permitted</small></li></template></ul>
+                    <ul class="car-files" x-show="detail.evidence.length">
+                        <template x-for="file in detail.evidence" :key="file.id">
+                            <li>
+                                <div class="car-file-summary">
+                                    <svg class="car-file-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/></svg>
+                                    <div>
+                                        <strong x-text="file.name"></strong>
+                                        <small x-show="detail.immediateCorrectionArchiveIds?.includes(file.id)">Immediate correction evidence</small>
+                                    </div>
+                                </div>
+                                <a x-show="file.canDownload" :href="`/api/v1/documents/${file.id}/download`" :data-file-name="file.name" data-evidence-preview class="car-secondary">Preview evidence</a>
+                                <small x-show="!file.canDownload">File preview is not permitted</small>
+                            </li>
+                        </template>
+                    </ul>
                     <p x-show="!detail.responses.length && !detail.evidence.length">No permitted corrective evidence is recorded.</p>
                 </section>
-                <section class="car-detail-section"><h3>CAR Status Timeline</h3><p class="car-summary-note">Recorded events include available timestamps and actors. Pending stages are expectations, not completed events.</p><ol class="car-timeline"><template x-for="(event, index) in detail.timeline" :key="index"><li :data-state="event.returned ? 'returned' : event.state"><span class="car-timeline-dot" aria-hidden="true"></span><div><strong x-text="event.label"></strong><span class="car-stage" x-text="event.returned ? 'Returned for revision' : ({current:'Current',completed:'Completed',upcoming:'Pending'}[event.state] || event.state)"></span><p x-text="event.kind === 'upcoming' ? 'Not yet recorded' : `${date(event.at)} · ${event.actor || 'Actor not recorded'}${event.role ? ` (${event.role})` : ''}`"></p><p x-show="event.remarks" x-text="event.remarks"></p></div></li></template></ol></section>
-                <section class="car-detail-section"><h3>Effectiveness Verification</h3><p class="car-summary-note">Record whether the implemented actions corrected the problem and addressed its root cause. A pass goes to the ATL for concurrence. A fail returns the CAR to the auditee.</p>
+                <section class="car-detail-section car-detail-card car-card-timeline"><h3>CAR Status Timeline</h3><p class="car-summary-note">Recorded events include available timestamps and actors. Pending stages are expectations, not completed events.</p><ol class="car-timeline"><template x-for="(event, index) in detail.timeline" :key="index"><li :data-state="event.returned ? 'returned' : event.state"><span class="car-timeline-dot" aria-hidden="true"></span><div><strong x-text="event.label"></strong><span class="car-stage" x-text="event.returned ? 'Returned for revision' : ({current:'Current',completed:'Completed',upcoming:'Pending'}[event.state] || event.state)"></span><p x-text="event.kind === 'upcoming' ? 'Not yet recorded' : `${date(event.at)} · ${event.actor || 'Actor not recorded'}${event.role ? ` (${event.role})` : ''}`"></p><p x-show="event.remarks" x-text="event.remarks"></p></div></li></template></ol></section>
+                <section class="car-detail-section car-detail-card car-card-verification"><h3>Effectiveness Verification</h3><p class="car-summary-note">Record whether the implemented actions corrected the problem and addressed its root cause. A pass goes to the ATL for concurrence. A fail returns the CAR to the auditee.</p>
                     <template x-for="(attempt, index) in (detail.verificationHistory || [])" :key="attempt.id || index">
-                        <article class="car-response">
-                            <strong x-text="attempt.result === 'pass' ? 'Pass — effective' : 'Fail — further action required'"></strong>
-                            <p x-text="attempt.remarks"></p>
-                            <p x-show="attempt.additionalAction" x-text="attempt.additionalAction"></p>
-                            <small x-text="`${label(attempt.method)} · ${date(attempt.verifiedAt)}`"></small>
+                        <article class="car-verification-entry">
+                            <div class="car-verification-entry-header">
+                                <strong class="car-verification-result" :data-result="attempt.result" x-text="attempt.result === 'pass' ? 'Pass — effective' : 'Fail — further action required'"></strong>
+                                <small class="car-verification-meta">
+                                    <span x-text="label(attempt.method)"></span>
+                                    <time :datetime="attempt.verifiedAt" x-text="date(attempt.verifiedAt)"></time>
+                                </small>
+                            </div>
+                            <p x-show="attempt.remarks" x-text="attempt.remarks"></p>
+                            <p x-show="attempt.additionalAction"><strong>Further action</strong> <span x-text="attempt.additionalAction"></span></p>
                         </article>
                     </template>
                     <form @submit.prevent="submitTransition()" x-show="detail.canVerify || detail.allowedTransitions.length">
@@ -117,7 +153,7 @@
                     <p x-show="!detail.canVerify && !detail.allowedTransitions.length && !detail.officialClosure" x-text="detail.transitionExplanation || detail.nextAction"></p>
                 </section>
                 <template x-if="detail.officialClosure">
-                    <section class="car-detail-section">
+                    <section class="car-detail-section car-detail-card car-card-closure">
                         <h3>Official Closure</h3>
                         <dl>
                             <dt>Actual closed-out date</dt><dd x-text="date(detail.officialClosure.closedDate)"></dd>

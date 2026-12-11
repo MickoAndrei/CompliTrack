@@ -16,6 +16,8 @@ use Illuminate\Validation\ValidationException;
 /** V64 CAR Part 2, independent verification and ATL concurrence lifecycle. */
 class CorrectiveActionWorkflow
 {
+    public const PART1_GATE_VERSION = 3;
+
     private const ACTIVE = ['open', 'in_progress', 'returned_for_revision'];
 
     public function __construct(private readonly RoleScopeService $scopes, private readonly AuditLogService $logs) {}
@@ -26,11 +28,90 @@ class CorrectiveActionWorkflow
             && ($check->planReview !== null || !collect($check->correctionHistory ?? [])->contains('action', 'submit'));
     }
 
+    public static function awaitsAcknowledgment(ComplianceCheck $check): bool
+    {
+        return (int) $check->workflowVersion >= self::PART1_GATE_VERSION
+            && $check->correctiveStatus === 'open' && filled($check->issuedAt) && empty($check->acknowledgedAt);
+    }
+
+    public function canIssuePart1(User $actor, ComplianceCheck $check): bool
+    {
+        return $this->isAtlInScope($actor, $check) && $check->result === 'non_compliant'
+            && (int) $check->workflowVersion >= self::PART1_GATE_VERSION
+            && $check->correctiveStatus === 'proposed' && empty($check->issuedAt);
+    }
+
+    public function issuePart1(User $actor, ComplianceCheck $check, array $data, Request $request): ComplianceCheck
+    {
+        abort_unless($this->isAtlInScope($actor, $check), 403);
+        abort_unless($this->canIssuePart1($actor, $check), 409, 'This CAR is not awaiting Part 1 approval.');
+        $part1 = $check->carPart1 ?? [];
+        $log = $check->carLog ?? [];
+        abort_unless(filled($log['issue'] ?? null) && filled($part1['criterion'] ?? null) && filled($part1['evidence'] ?? null),
+            422, 'The auditor must record the finding, criterion and objective evidence before issuance.');
+        $ownerId = $check->auditeeId ?: ($data['auditeeId'] ?? null);
+        $owner = $ownerId ? User::find(MongoId::parse((string) $ownerId)) : null;
+        abort_unless($owner && $owner->isActive && (int) $owner->roleId === 3 && (string) $owner->departmentId === (string) $check->departmentId,
+            422, 'Assign an active auditee in the audited department before issuing Part 1.');
+        $timezone = config('system.timezone', 'Asia/Manila');
+        $due = Carbon::createFromFormat('!Y-m-d', $data['dueDate'], $timezone);
+        if ($due->lt(now($timezone)->startOfDay())) {
+            throw ValidationException::withMessages(['dueDate' => 'The response due date must be today or later.']);
+        }
+
+        DB::connection('mongodb')->transaction(function () use ($actor, $check, $data, $owner, $request, $due, $part1, $log) {
+            abort_unless((int) $check->recordVersion === (int) $data['version'], 409, 'The CAR changed. Reload before issuing Part 1.');
+            $now = now()->utc();
+            $code = app(CounterService::class)->next('CAR', yearly: true);
+            $updated = ComplianceCheck::where('_id', $check->getKey())->where('correctiveStatus', 'proposed')
+                ->whereNull('issuedAt')->where('recordVersion', (int) $data['version'])->update([
+                    'checkCode' => $code, 'correctiveStatus' => 'open', 'dueDate' => $due->utc(),
+                    'auditeeId' => $owner->getKey(),
+                    'issuedAt' => $now, 'issuedByUserId' => $actor->getKey(), 'recordVersion' => (int) $data['version'] + 1,
+                    'referenceStandard' => $part1['criterion'],
+                    'carPart1' => array_replace($part1, ['finalClassification' => $data['classification'], 'auditeeName' => $owner->fullName]),
+                    'carLog' => array_replace($log, ['carNo' => $code, 'dateSubmitted' => $now->toIso8601String(), 'assignedTo' => $owner->fullName]),
+                    'statusHistory' => array_merge($check->statusHistory ?? [], [[
+                        'status' => 'open', 'previousStatus' => 'proposed', 'changedByUserId' => $actor->getKey(),
+                        'remarks' => 'Part 1 approved and issued. Awaiting auditee acknowledgment.', 'timestamp' => $now,
+                    ]]),
+                ]);
+            abort_unless($updated === 1, 409, 'The CAR changed. Reload before issuing Part 1.');
+            app(NotificationDispatchService::class)->persist($owner->getKey(), 'car:'.$check->getKey().':part1-issued',
+                'corrective_action_created', 'Corrective action issued', 'Acknowledge Part 1 of '.$code.' before starting your action plan.',
+                $actor->getKey(), $check->getKey(), '/auditee/my-findings?detail='.$check->getKey().'#corrective');
+            $this->logs->record($request, 'Issued CAR Part 1', 'compliance_check', $check->getKey());
+        });
+
+        return $check->fresh();
+    }
+
+    public function acknowledgePart1(User $actor, ComplianceCheck $check, int $version, Request $request): void
+    {
+        abort_unless($actor->isActive && (int) $actor->roleId === 3 && (string) $actor->getKey() === (string) $check->auditeeId
+            && (string) $actor->departmentId === (string) $check->departmentId, 403);
+        abort_unless(self::awaitsAcknowledgment($check), 409, 'This CAR is not awaiting acknowledgment.');
+        $now = now()->utc();
+        DB::connection('mongodb')->transaction(function () use ($actor, $check, $version, $request, $now) {
+            $updated = ComplianceCheck::where('_id', $check->getKey())->where('correctiveStatus', 'open')
+                ->whereNull('acknowledgedAt')->where('recordVersion', $version)->update([
+                    'correctiveStatus' => 'in_progress', 'acknowledgedAt' => $now, 'acknowledgedByUserId' => $actor->getKey(),
+                    'recordVersion' => $version + 1, 'statusHistory' => array_merge($check->statusHistory ?? [], [[
+                        'status' => 'in_progress', 'previousStatus' => 'open', 'changedByUserId' => $actor->getKey(),
+                        'remarks' => 'Auditee acknowledged CAR Part 1.', 'timestamp' => $now,
+                    ]]),
+                ]);
+            abort_unless($updated === 1, 409, 'The CAR changed. Reload before acknowledging Part 1.');
+            $this->logs->record($request, 'Acknowledged CAR Part 1', 'compliance_check', $check->getKey());
+        });
+    }
+
     public static function acceptsEvidence(ComplianceCheck $check, bool $immediateCorrection = false): bool
     {
         if ($check->result !== 'non_compliant' || !in_array($check->correctiveStatus, self::ACTIVE, true)) {
             return false;
         }
+        if (self::awaitsAcknowledgment($check)) { return false; }
         if (!self::requiresPlanReview($check)) { return true; }
 
         return filled($check->issuedAt) && ($immediateCorrection || ($check->planReview['decision'] ?? null) === 'approved');
@@ -52,7 +133,8 @@ class CorrectiveActionWorkflow
             && (string) $check->auditeeId === (string) $actor->getKey()
             && (string) $check->departmentId === (string) $actor->departmentId, 403);
         abort_unless((int) ($check->workflowVersion ?? 1) < 2 || filled($check->issuedAt ?? null), 403,
-            'This draft CAR has not been externally authorized and issued.');
+            'This CAR has not been approved and issued.');
+        abort_if(self::awaitsAcknowledgment($check), 409, 'Acknowledge CAR Part 1 before saving Part 2.');
         abort_unless($check->result === 'non_compliant' && in_array($check->correctiveStatus, self::ACTIVE, true), 409,
             'This corrective action is not accepting a Part 2 update.');
         $recordVersion = (int) ($check->recordVersion ?? 0);

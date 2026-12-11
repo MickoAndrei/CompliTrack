@@ -169,7 +169,6 @@ class AuditController extends Controller
             return response()->view('admin.audit-review', compact('audit', 'progress', 'linkedCars', 'attachments', 'people', 'revisionBaseline', 'currentSubmission', 'reviewItems', 'preparedCars', 'auditees'))->header('Cache-Control', 'no-store');
         }
         $readiness = AuditChecklist::readiness($audit->items ?? [], $audit->evidenceRequests ?? [], (string) $audit->auditorId);
-        $preparation = AuditChecklist::preparation($audit->items ?? [], AuditChecklist::pinnedRevisionIds($audit));
         $peopleIds = [(string) $audit->auditorId, (string) $audit->reviewerId];
         foreach ($audit->history ?? [] as $event) { $peopleIds[] = $event['actor'] ?? ''; }
         foreach ($audit->items ?? [] as $item) {
@@ -196,30 +195,10 @@ class AuditController extends Controller
             ->map(fn ($document) => ['revisionId' => $identity->revisionId($document),
                 'title' => $document->title ?: $document->originalName ?: 'Untitled permitted record',
                 'reference' => $document->documentReference, 'revisionNumber' => $document->versionNumber])->values();
-        $referenceRevisions = $audit->referenceRevisions ?: ($audit->planAuthorizationSnapshot['referenceRevisions'] ?? []);
-        // A DPM can be assigned at plan level or pinned directly to a checklist item.
-        // Show both sources so item-level assignments are not reported as unassigned.
-        $referenceRevisionIds = collect($referenceRevisions)->map(fn ($revision) =>
-            data_get($revision, 'revisionId', data_get($revision, 'id', is_string($revision) ? $revision : ''))
-        );
-        $itemRevisionIds = collect($audit->items ?? [])->flatMap(fn ($item) => $item['referenceRevisionIds'] ?? []);
-        // Older published audits recorded selected revisions only in planArchiveIds.
-        $planRevisionIds = collect($audit->planArchiveIds ?? [])->reject(fn ($id) => (string) $id === (string) ($audit->planId ?? ''));
-        $revisionIds = $referenceRevisionIds->concat($itemRevisionIds)->concat($planRevisionIds)->filter(fn ($revisionId) =>
-            preg_match('/^[a-f0-9]{24}$/i', (string) $revisionId)
-        )->map(fn ($revisionId) => MongoId::parse((string) $revisionId))->unique()->values()->all();
-        $assignedDpmReferences = $revisionIds === [] ? collect() : ArchiveDocument::whereIn('_id', $revisionIds)
-            ->whereRaw(['referenceKind' => ['$regex' => '^dpm$', '$options' => 'i']])
-            ->get(['_id', 'title', 'documentReference', 'versionNumber'])
-            ->map(fn ($document) => [
-                'id' => (string) $document->getKey(),
-                'title' => (string) ($document->title ?: 'Assigned DPM'),
-                'code' => (string) ($document->documentReference ?: 'Code not recorded'),
-                'revision' => $document->versionNumber ? 'R'.$document->versionNumber : 'Revision not recorded',
-            ])->values();
+        $assignedDpmReferences = app(\App\Services\AuditPlanReference::class)->assignedDpms([$audit])->get((string) $audit->getKey());
         $auditedUnitName = $audit->departmentName ?: Department::find($audit->departmentId)?->departmentName;
 
-        return response()->view('auditor.audit-workspace', compact('audit', 'auditees', 'auditedUnitName', 'progress', 'readiness', 'preparation', 'people', 'attachments', 'evidenceDocuments', 'assignedDpmReferences'))->header('Cache-Control', 'no-store');
+        return response()->view('auditor.audit-workspace', compact('audit', 'auditees', 'auditedUnitName', 'progress', 'readiness', 'people', 'attachments', 'evidenceDocuments', 'assignedDpmReferences'))->header('Cache-Control', 'no-store');
     }
 
     public function itemEvidence(Request $request, string $id, string $itemId, \App\Services\AuditeeEvidenceService $evidence)
@@ -310,7 +289,7 @@ class AuditController extends Controller
             if ($action === 'remove') {
                 abort_if(isset($items[$index]['sharedEvaluation']), 403, 'A checklist item with a shared evaluation must be retained.');
             }
-            abort_unless($audit->status === 'draft', 403, 'Prepared questions are retained.');
+            abort_unless($action === 'add' || $audit->status === 'draft', 403, 'Prepared questions are retained.');
             if ($action === 'add') {
                 $data = $request->validate(['question' => 'required|string|max:2000', 'criteria' => 'nullable|string|max:1000', 'reference' => 'nullable|string|max:1000',
                     'expectedEvidence' => 'nullable|string|max:3000', 'referenceRevisionIds' => 'nullable|array|max:30',
@@ -335,7 +314,9 @@ class AuditController extends Controller
                 $target = $direction === 'down' ? $index + 1 : $index - 1;
                 if (isset($items[$target])) { [$items[$target], $items[$index]] = [$items[$index], $items[$target]]; }
             }
-            $changes['preparationStatus'] = 'preparing';
+            if ($audit->status === 'draft') {
+                $changes['preparationStatus'] = 'preparing';
+            }
         } elseif ($action === 'ready') {
             abort_unless($audit->status === 'draft', 422);
             AuditChecklist::validatePreparation($items, AuditChecklist::pinnedRevisionIds($audit));
@@ -356,13 +337,14 @@ class AuditController extends Controller
             if (isset($sharing['shareEvaluation'])) {
                 $recipient = $service->recipient($audit, $items[$index], $sharing['evaluationAuditeeId']);
             }
-            if ($data['result'] === 'N' && $request->has('carPart1')) {
+            if ($data['result'] === 'N' && ($recipient || $request->has('carPart1'))) {
                 $part1 = $request->validate([
-                    'carPart1' => 'required|array:auditDate,scope,criterion,evidence',
+                    'carPart1' => 'required|array:auditDate,scope,criterion,evidence,proposedClassification',
                     'carPart1.auditDate' => 'required|date_format:Y-m-d',
                     'carPart1.scope' => 'required|string|max:5000',
                     'carPart1.criterion' => 'required|string|max:2000',
                     'carPart1.evidence' => 'required|string|max:5000',
+                    'carPart1.proposedClassification' => 'required_with:shareEvaluation|nullable|in:minor,major',
                 ])['carPart1'];
                 $data['carPart1'] = $part1 + [
                     'auditorName' => (string) $request->user()->fullName,
@@ -372,6 +354,14 @@ class AuditController extends Controller
             $items[$index] = array_replace($items[$index], $data, ['evaluatedBy' => (string) $request->user()->getKey(), 'evaluatedAt' => now()->utc()->toIso8601String()]);
             if ($data['result'] !== 'N') {
                 unset($items[$index]['carPart1']);
+            }
+            if (($previous['result'] ?? null) === 'N' || $data['result'] === 'N') {
+                $sourceKey = hash('sha256', (string) $audit->getKey().'|'.$items[$index]['id']);
+                $car = \App\Models\ComplianceCheck::where('sourceResultItemKey', $sourceKey)
+                    ->where('workflowVersion', '>=', \App\Services\CorrectiveActionWorkflow::PART1_GATE_VERSION)->first();
+                abort_if($car && $data['result'] !== 'N' && !in_array($car->correctiveStatus,
+                    ['closure_recommended', 'atl_endorsed', 'pending_official_closure', 'officially_closed'], true), 409,
+                    'The CAR must reach passing verification before the evaluation outcome can change.');
             }
             if ($recipient) {
                 $item = $items[$index];
@@ -440,7 +430,16 @@ class AuditController extends Controller
                 $cars->accept($audit, $acceptedSubmission, $request->user());
             }
             if ($shareChanged) {
-                $car = $openCar ? $cars->openFromEvaluation($audit, $items, $evaluation, $recipient, $request->user()) : null;
+                $car = $openCar ? $cars->draftFromEvaluation($audit, $items, $evaluation, $recipient, $request->user()) : null;
+                if ($car?->correctiveStatus === 'proposed') {
+                    if ($audit->reviewerId) {
+                        app(NotificationDispatchService::class)->persist($audit->reviewerId,
+                            'car:'.$car->getKey().':part1:'.$car->recordVersion, 'car_part1_pending', 'CAR Part 1 awaiting approval',
+                            $audit->auditCode.' has a nonconformity ready for Part 1 review.', $request->user()->getKey(),
+                            $car->getKey(), '/admin/compliance-records?monitor=1&car='.$car->getKey().'#car-history');
+                    }
+                    return;
+                }
                 app(NotificationDispatchService::class)->persist(
                     $recipient->getKey(), 'audit:'.$audit->getKey().':evaluation:'.$evaluation['id'].':'.$evaluation['sharedEvaluation']['version'],
                     'audit_evaluation_shared',
@@ -472,7 +471,7 @@ class AuditController extends Controller
         }
         $message = match (true) {
             $review => 'Audit review recorded.',
-            $recipient !== null && $evaluation['result'] === 'N' => 'Evaluation saved in My Audit Results and linked to a corrective action.',
+            $recipient !== null && $evaluation['result'] === 'N' => 'Nonconformity saved. New CARs await ATL approval before release.',
             $recipient !== null => 'Evaluation saved in My Audit Results.',
             default => 'Audit saved.',
         };
@@ -513,8 +512,8 @@ class AuditController extends Controller
         $car = $workflow->prepareCar($request->user(), $audit, $data, $request);
 
         return $request->expectsJson()
-            ? response()->json(['message' => 'Open CAR created or linked to the accepted finding.', 'id' => (string) $car->getKey(), 'status' => $car->correctiveStatus])
-            : back()->with('status', 'Open CAR created or linked to the accepted finding.');
+            ? response()->json(['message' => 'CAR created or linked to the accepted finding.', 'id' => (string) $car->getKey(), 'status' => $car->correctiveStatus])
+            : back()->with('status', 'CAR created or linked to the accepted finding.');
     }
 
     public function draftReport(Request $request, string $id)

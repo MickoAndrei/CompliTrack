@@ -1,4 +1,4 @@
-@if($preparing)
+@if($editable)
 <dialog id="workspace-question-dialog" class="aw-dialog aw-request-dialog aw-create-dialog" aria-labelledby="aw-question-title" @cancel.prevent="closeModal($event)">
     <header class="aw-request-header">
         <div><h3 id="aw-question-title" x-text="editing < 0 ? 'Add Checklist Item' : 'Edit Checklist Item'">Add Checklist Item</h3></div>
@@ -40,7 +40,7 @@
 @endif
 <dialog id="workspace-evidence-dialog" class="aw-dialog aw-evidence-dialog" aria-labelledby="aw-evidence-title" @cancel.prevent="closeModal($event)">
     <header class="aw-request-header">
-        <div class="aw-evidence-heading"><h3 id="aw-evidence-title">Auditee Evidence</h3><p class="aw-eyebrow">Checklist item <span x-text="evidenceItem?.number || evidenceTarget + 1"></span></p><p class="aw-muted" x-text="evidenceItem?.title || ''"></p></div>
+        <div class="aw-evidence-heading"><h3 id="aw-evidence-title">Auditee Evidence</h3><p class="aw-eyebrow">Checklist item <span x-text="evidenceItem?.number || evidenceTarget + 1"></span></p><p class="aw-evidence-question" x-text="evidenceItem?.title || ''"></p></div>
         <button type="button" class="aw-request-close" aria-label="Close auditee evidence viewer" @click="closeModal($event)"><i data-lucide="x" aria-hidden="true"></i></button>
     </header>
     <div class="aw-evidence-body">

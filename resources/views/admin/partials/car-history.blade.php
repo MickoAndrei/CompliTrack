@@ -1,5 +1,5 @@
 @php($activeTab = request()->query('carTab') === 'verification' ? 'verification' : 'issue')
-<section id="car-history" class="car-detail" data-car-reference="{{ $detail['formal'] ? $detail['carNo'] : $detail['checkCode'] }}">
+<section id="car-history" class="car-detail" data-car-reference="{{ $detail['displayStatus'] === 'proposed' ? 'Part 1' : ($detail['formal'] ? $detail['carNo'] : $detail['checkCode']) }}">
     <aside class="car-overview" aria-label="CAR overview">
         <h3>CAR Overview</h3>
         <div class="car-overview-badges"><span class="car-badge {{ $detail['displayStatus'] }}">{{ $detail['statusLabel'] }}</span>@if($detail['overdue'])<span class="car-badge overdue">Overdue</span>@endif</div>
@@ -11,19 +11,60 @@
         </dl>
     </aside>
     <div class="car-detail-main">
-        <p class="car-detail-eyebrow">Official CAR Log Fields · FM-USTP-009-2</p>
         <div class="car-detail-tabs" role="tablist" aria-label="CAR detail sections">
             @foreach(['issue'=>'Issue & Assignment','verification'=>'Verification','history'=>'Evidence & History'] as $key=>$label)
             <button type="button" id="car-tab-{{ $key }}" role="tab" data-car-tab="{{ $key }}" aria-selected="{{ $key === $activeTab ? 'true' : 'false' }}" aria-controls="car-panel-{{ $key }}" tabindex="{{ $key === $activeTab ? '0' : '-1' }}">{{ $label }}</button>
             @endforeach
         </div>
         <section id="car-panel-issue" role="tabpanel" aria-labelledby="car-tab-issue" data-car-panel="issue" @if($activeTab !== 'issue') hidden @endif>
-            <h3>Issue and Responsibility</h3><p class="car-muted">All 14 FM-USTP-009-2 columns are represented across overview and verification.</p>
-            <dl class="car-assignment-fields">
-                @foreach(['Name of Person Submitting CAR', 'Issue', 'Assigned To', 'Target Closed-Out Date'] as $label)
-                <div data-car-field="{{ $label }}"><dt>{{ $label }}</dt><dd>{{ $detail['official'][$label] }}</dd></div>
+            <h3>Issue and Responsibility</h3>
+            <dl class="car-assignment-fields car-issue-fields">
+                @foreach(['Issue', 'Name of Person Submitting CAR', 'Assigned To', 'Target Closed-Out Date'] as $label)
+                <div @class(['car-field-wide' => $label === 'Issue']) data-car-field="{{ $label }}"><dt>{{ $label }}</dt><dd>{{ $detail['official'][$label] }}</dd></div>
                 @endforeach
             </dl>
+            @if($detail['carPart1'] || $detail['canIssuePart1'])
+                <h3>CAR Part 1</h3>
+                <dl class="car-assignment-fields">
+                    @foreach(['criterion' => 'Unmet requirement', 'evidence' => 'Objective evidence', 'proposedClassification' => 'Proposed classification', 'finalClassification' => 'Final classification'] as $key => $label)
+                        @php($value = $detail['carPart1'][$key] ?? null)
+                        @if(filled($value))
+                            <div><dt>{{ $label }}</dt><dd>{{ in_array($value, ['minor', 'major'], true) && str_ends_with($key, 'Classification') ? ucfirst($value).' NC' : $value }}</dd></div>
+                        @endif
+                    @endforeach
+                </dl>
+            @endif
+            @if($detail['canIssuePart1'])
+                <form method="POST" action="/admin/compliance-records/{{ $detail['_id'] }}/issue-part-1" class="car-concurrence-form car-issue-form" aria-labelledby="car-issue-heading">
+                    @csrf
+                    <input type="hidden" name="version" value="{{ $detail['recordVersion'] }}">
+                    <h4 id="car-issue-heading">Part 1 approval</h4>
+                    @if($detail['part1Auditees'] !== null)
+                        <label class="car-issue-auditee">Responsible auditee
+                            <select name="auditeeId" required @error('auditeeId') aria-invalid="true" aria-describedby="car-issue-auditee-error" @enderror>
+                                <option value="">Select an active auditee</option>
+                                @foreach($detail['part1Auditees'] as $auditee)
+                                    <option value="{{ $auditee->getKey() }}" @selected(old('auditeeId') === (string) $auditee->getKey())>{{ $auditee->fullName }}</option>
+                                @endforeach
+                            </select>
+                            @error('auditeeId')<span class="car-issue-error" id="car-issue-auditee-error" role="alert">{{ $message }}</span>@enderror
+                        </label>
+                    @endif
+                    <label>Final classification
+                        <select name="classification" required @error('classification') aria-invalid="true" aria-describedby="car-issue-classification-error" @enderror>
+                            <option value="">Select a classification</option>
+                            <option value="minor" @selected(old('classification', $detail['carPart1']['proposedClassification'] ?? '') === 'minor')>Minor NC</option>
+                            <option value="major" @selected(old('classification', $detail['carPart1']['proposedClassification'] ?? '') === 'major')>Major NC</option>
+                        </select>
+                        @error('classification')<span class="car-issue-error" id="car-issue-classification-error" role="alert">{{ $message }}</span>@enderror
+                    </label>
+                    <label>Response due date
+                        <input type="date" name="dueDate" required value="{{ old('dueDate') }}" @error('dueDate') aria-invalid="true" aria-describedby="car-issue-due-error" @enderror>
+                        @error('dueDate')<span class="car-issue-error" id="car-issue-due-error" role="alert">{{ $message }}</span>@enderror
+                    </label>
+                    <div><button type="submit">Issue CAR</button></div>
+                </form>
+            @endif
             @if($detail['submittedPlan'] ?? null)
                 <h3>Submitted CAR Part 2</h3>
                 <dl class="car-assignment-fields">
@@ -42,10 +83,10 @@
             @forelse($detail['verificationHistory'] ?? [] as $attempt)<article class="car-event"><strong>{{ ucfirst($attempt['result'] ?? 'Result') }}</strong><p>{{ $attempt['remarks'] ?? '' }}</p>@if(!empty($attempt['additionalAction']))<p>Further action: {{ $attempt['additionalAction'] }}</p>@endif<time>{{ \App\Services\AtlWorkspace::date($attempt['verifiedAt'] ?? null) }}</time></article>@empty<p>No versioned independent verification attempt is recorded.</p>@endforelse
             @if($detail['canConcur'] ?? false)<form method="POST" action="/admin/compliance-records/{{ $detail['_id'] }}/concurrence" class="car-concurrence-form">@csrf<input type="hidden" name="version" value="{{ $detail['recordVersion'] }}"><label>ATL review remarks<textarea name="remarks" required minlength="10" maxlength="5000" rows="4"></textarea></label><div><button type="submit" name="decision" value="return">Return for clarification</button><button type="submit" name="decision" value="concur">Record ATL concurrence</button></div></form>@endif
             @if($detail['canRecordClosure'] ?? false)
-                <form method="POST" action="/admin/compliance-records/{{ $detail['_id'] }}/closure" class="car-concurrence-form">
+                <form method="POST" action="/admin/compliance-records/{{ $detail['_id'] }}/closure" class="car-concurrence-form car-closure-form" aria-labelledby="car-closure-heading">
                     @csrf
                     <input type="hidden" name="version" value="{{ $detail['recordVersion'] }}">
-                    <h4>Official Closure</h4>
+                    <h4 id="car-closure-heading">Official Closure</h4>
                     @include('components.car-closure-fields')
                     <div><button type="submit">Record official closure</button></div>
                 </form>

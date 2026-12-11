@@ -33,7 +33,8 @@ class AuditPlanAssignments
             // content revision, or publication version.
             $planId = (string) $plan->getKey();
         }
-        $request->validate([
+        $filters = $request->validate([
+            'sort' => 'nullable|in:schedule_asc,schedule_desc',
             'search' => 'nullable|string|max:160', 'status' => 'nullable|in:draft,ready,in_progress,submitted,returned,accepted,completed,cancelled,revoked',
             'departmentId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i', 'auditorId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i',
             'page' => 'nullable|integer|min:1', 'perPage' => 'nullable|integer|in:5,10,20,50,100',
@@ -77,7 +78,8 @@ class AuditPlanAssignments
                 if ($matchingPeople) { $query->orWhereIn('auditorId', app(OrganizationScope::class)->values($matchingPeople)); }
             });
         }
-        $page = $query->orderBy('schedule')->orderBy('_id')->paginate($request->integer('perPage', 10) ?: 10);
+        $scheduleDirection = ($filters['sort'] ?? null) === 'schedule_desc' ? 'desc' : 'asc';
+        $page = $query->orderBy('schedule', $scheduleDirection)->orderBy('_id')->paginate($request->integer('perPage', 10) ?: 10);
         $actorIds = $page->getCollection()->flatMap(fn ($audit) => array_column($audit->history ?? [], 'actor'))->all();
         $actorNames = User::whereIn('_id', app(QmsArchiveAccess::class)->ids($actorIds))->get(['fullName'])
             ->mapWithKeys(fn ($user) => [(string) $user->getKey() => $user->fullName]);

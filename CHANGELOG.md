@@ -9,6 +9,10 @@ All notable changes to CompliTrack are documented here.
 - Set the password reset minimum to eight characters in the web and Flutter forms and in the server validation.
 - Compacted the Auditor Corrective Actions list. Search and filters sit at the top with the summary note directly underneath. Shorter rows and compact pagination make room for more records.
 
+- Refined the web audit plan, schedule, review queue, and role dashboards with denser tables, clearer actions, and responsive filters and pagination.
+- Added an approval step for new corrective action reports (CARs). The auditor drafts Part 1, the Audit Team Leader classifies and issues it, and the assigned auditee acknowledges receipt before submitting a corrective action response.
+- Updated audit workspaces, evidence requests, CAR history, and results details. Auditors can see the DPM revisions pinned to each assignment and attach immediate-correction evidence before plan approval.
+
 - Updated the Flutter Super Admin dashboard with a fixed title, compact metrics, a database overview, and current service health. Added a pill navigation bar with a More menu and shared CompliTrack branding with an unread notification badge.
 - Reworked mobile User Management and Organizational Registry into searchable, sortable tables with filters and pagination. Expanded user details and replaced Add Department with organization registration.
 - Compacted Document Storage, Roles & Permissions, and Notifications. Linked storage Help directly to Help & Standards and aligned the mobile broadcast form and review step with the web announcement workflow.
@@ -16,6 +20,7 @@ All notable changes to CompliTrack are documented here.
 ### Fixed
 
 - Kept legacy account activation links working, added a branded recovery page for unavailable invitations, and allowed administrators to resend activation links while setup is pending.
+- Fixed how the Auditee dashboard and My Audit Results select, count, sort, and display scoped findings and linked CARs. Audit evidence notifications now open the relevant corrective action record when one exists.
 - Fixed notification loading and kept broadcast forms scrollable without an animated scrollbar. Kept growth chart labels inside their card.
 
 ## [Unreleased] - 2026-12-05

@@ -56,8 +56,9 @@ class AuditReviewQueue
         $audits = new LengthAwarePaginator($filtered->forPage($request->integer('page', 1), $perPage), $filtered->count(), $perPage,
             $request->integer('page', 1), ['path' => $request->url(), 'query' => $request->query()]);
         $carReviews = app(CarRegister::class)->recentSubmittedPlans($request->user());
+        $assignedDpms = app(AuditPlanReference::class)->assignedDpms($audits->getCollection());
 
-        return compact('audits', 'counts', 'status', 'people', 'departments', 'plans', 'consolidation', 'carReviews');
+        return compact('audits', 'counts', 'status', 'people', 'departments', 'plans', 'consolidation', 'carReviews', 'assignedDpms');
     }
 
     public static function consolidateRows(\Illuminate\Support\Collection $rows): \Illuminate\Support\Collection

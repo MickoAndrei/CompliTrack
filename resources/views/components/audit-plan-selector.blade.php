@@ -1,7 +1,7 @@
-@props(['label', 'options', 'value', 'onChange', 'multiple' => false, 'required' => false, 'clearable' => false, 'field' => '', 'placeholder' => 'Search available options…'])
+@props(['label', 'options', 'value', 'onChange', 'multiple' => false, 'required' => false, 'clearable' => false, 'field' => '', 'hint' => '', 'placeholder' => 'Search available options…'])
 <div class="plan-selector" data-plan-selector="{{ $field }}"
     x-data="auditPlanSelector({multiple: @js($multiple), required: @js($required), clearable: @js($clearable), label: @js($label)})"
-    x-id="['plan-selector-field', 'plan-selector-list']"
+    x-id="['plan-selector-field', 'plan-selector-list', 'plan-selector-hint']"
     x-effect="sync({{ $options }}, {{ $value }})"
     @plan-selection-change.stop="{{ $onChange }}"
     @click.outside="dismiss()"
@@ -14,6 +14,7 @@
         <input type="search" x-ref="input" :id="$id('plan-selector-field')" x-model="query"
             placeholder="{{ $placeholder }}" autocomplete="off" role="combobox" aria-autocomplete="list" aria-haspopup="listbox"
             data-plan-field="{{ $field }}" :aria-required="required" :required="required && !ids.length"
+            @if($hint) :aria-describedby="$id('plan-selector-hint')" @endif
             :aria-expanded="open" :aria-controls="$id('plan-selector-list')"
             :aria-activedescendant="open && matches[index] ? optionId(matches[index].id) : null"
             @focus="reveal()" @click="if (!open) reveal()" @input="term = query; index = -1; open = true"
@@ -25,6 +26,9 @@
                 :aria-label="'Clear ' + label">×</button>
         @endif
     </div>
+    @if($hint)
+        <p class="plan-note plan-selector-hint" :id="$id('plan-selector-hint')">{{ $hint }}</p>
+    @endif
     <div class="plan-selector-chips" x-show="multiple && ids.length" aria-label="Selected options">
         <template x-for="id in ids" :key="id">
             <span class="plan-selector-chip"><span x-text="selectedName(id)"></span>

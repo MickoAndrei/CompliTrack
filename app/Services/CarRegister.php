@@ -73,11 +73,12 @@ class CarRegister extends CorrectiveActionPresenter
             if (!filled($log[$key] ?? null) && filled($recorded)) { $log[$key] = $recorded; }
         }
         $value = static fn ($key) => filled($log[$key] ?? null) ? (string) $log[$key] : 'Not recorded';
-        $carNo = filled($log['carNo'] ?? null)
+        $pending = $check->correctiveStatus === 'proposed';
+        $carNo = !$pending && filled($log['carNo'] ?? null)
             ? (string) $log['carNo']
-            : (filled($check->checkCode) && str_starts_with(strtoupper((string) $check->checkCode), 'CAR') ? (string) $check->checkCode : null);
+            : (!$pending && filled($check->checkCode) && str_starts_with(strtoupper((string) $check->checkCode), 'CAR') ? (string) $check->checkCode : null);
         $formal = filled($carNo);
-        $displayCarNo = $carNo ?? $value('carNo');
+        $displayCarNo = $pending ? 'Pending issuance' : ($carNo ?? $value('carNo'));
         $date = static fn ($v) => CarTimeline::date($v)?->timezone(config('system.timezone', 'Asia/Manila'))->format('M j, Y') ?? 'Not recorded';
         $row['formal'] = $formal;
         $row['carNo'] = $displayCarNo;
@@ -112,7 +113,7 @@ class CarRegister extends CorrectiveActionPresenter
             && ($search === '' || mb_stripos(implode(' ', array_merge(array_values($r['official']), [$r['checkCode'], $r['auditItem'], $r['finding'], $r['departmentName'], $r['auditeeName']])), $search) !== false)
             && (!$request->filled('kind') || $r['formal'] === ($request->query('kind') === 'formal')));
         $formal = $rows->where('formal', true);
-        $summary = ['Open' => $formal->whereIn('displayStatus', ['open', 'in_progress', 'returned_for_revision'])->count(), 'In Progress' => $formal->where('displayStatus', 'in_progress')->count(),
+        $summary = ['Open' => $formal->where('displayStatus', 'open')->count(), 'In Progress' => $formal->where('displayStatus', 'in_progress')->count(),
             'Awaiting Verification' => $formal->where('displayStatus', 'awaiting_verification')->count(), 'Overdue' => $formal->where('overdue', true)->count(),
             'Closed' => $formal->whereIn('correctiveStatus', ['officially_closed', 'closed'])->count()];
         $legacyCount = $rows->where('formal', false)->count();

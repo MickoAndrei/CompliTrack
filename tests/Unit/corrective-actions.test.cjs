@@ -3,10 +3,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-function fixture() {
+function fixture(search = '') {
     let factory; const calls = [];
-    const context = { Intl, Date, document: { addEventListener: (_, callback) => callback() },
-        window: { Alpine: { data: (_, callback) => { factory = callback; } }, axios: {
+    const context = { Intl, Date, URLSearchParams, document: { addEventListener: (_, callback) => callback() },
+        window: { location: { search }, Alpine: { data: (_, callback) => { factory = callback; } }, axios: {
             get: async (url, options) => { calls.push({ url, ...options }); return { data: { data: [], summary: {}, departments: [], meta: { total: 0, lastPage: 1, currentPage: 1 } } }; },
             patch: async (url, data) => { calls.push({ url, data }); },
         } } };
@@ -16,6 +16,15 @@ function fixture() {
     app.$refs = { details: { open: false, showModal() { this.open = true; } } };
     return { app, calls, axios: context.window.axios };
 }
+
+test('an evidence notification opens the selected CAR in the corrective actions register', () => {
+    const id = '1234567890abcdef12345678';
+    const f = fixture('?car=' + id);
+    f.app.init();
+    assert.equal(f.calls[1].url, '/api/v1/compliance-checks/' + id);
+    assert.equal(f.calls[1].params.correctiveActions, 1);
+    assert.equal(f.app.$refs.details.open, true);
+});
 
 test('CAR filtering sends the server all filters and discards stale results', async () => {
     const f = fixture(), pending = [];

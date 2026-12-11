@@ -148,7 +148,7 @@ class AuditWorkflowMongoTest extends TestCase
         $this->actingAs($admin)->get('/audits?view=reviews')->assertOk()->assertSee($local->checkCode)->assertDontSee($foreign->checkCode);
         $this->get($register)->assertOk()->assertSee($local->checkCode)->assertSee($open->checkCode)->assertDontSee($foreign->checkCode);
         $this->get($register.'&status=closure_review')->assertOk()->assertSee($local->checkCode)
-            ->assertSee('Review for closure')->assertSee(e($closureDetail).'#car-history', false)->assertDontSee($open->checkCode)->assertDontSee($foreign->checkCode);
+            ->assertSee('View details')->assertSee(e($closureDetail).'#car-history', false)->assertDontSee($open->checkCode)->assertDontSee($foreign->checkCode);
         $this->get($register.'&export=log')->assertOk()->assertSee($local->checkCode)->assertDontSee($foreign->checkCode);
         $this->get($register.'&car='.$foreign->getKey().'&history=1')->assertNotFound();
         $this->get($closureDetail.'&history=1')->assertOk()->assertSee('data-car-tab="verification" aria-selected="true"', false)
@@ -209,12 +209,12 @@ class AuditWorkflowMongoTest extends TestCase
         ], 'evidenceRequests' => [[
             'id' => $requestId, 'itemId' => $itemId, 'auditeeId' => (string) $owner->getKey(), 'status' => 'reviewed',
             'description' => 'Provide the approval register.',
-            'responses' => [['method' => 'interview-process', 'notes' => 'Reviewed together with the auditor.',
+            'responses' => [['method' => 'interview-process', 'reference' => 'Approval register interview', 'notes' => 'Reviewed together with the auditor.',
                 'review' => ['decision' => 'reviewed', 'feedback' => 'Register reviewed.',
                     'author' => (string) $auditor->getKey(), 'at' => now()->toIso8601String()]]],
         ]]]);
         $part1 = ['auditDate' => '2026-11-06', 'scope' => 'Approval controls for the department register',
-            'criterion' => 'DPM-04 section 3.2', 'evidence' => 'Entries 11 and 12 had no approving signature.'];
+            'criterion' => 'DPM-04 section 3.2', 'evidence' => 'Entries 11 and 12 had no approving signature.', 'proposedClassification' => 'minor'];
         $evaluation = ['item' => 0, 'result' => 'N', 'remarks' => 'Approvals missing from the register.',
             'finding' => 'Two approvals were not recorded.', 'shareEvaluation' => '1', 'evaluationAuditeeId' => (string) $owner->getKey(),
             'carPart1' => $part1];
@@ -231,15 +231,17 @@ class AuditWorkflowMongoTest extends TestCase
         $this->assertSame(0, \App\Models\ComplianceCheck::count());
         $this->saveAction($audit, 'evaluate', $evaluation)->assertRedirect()->assertSessionHasNoErrors();
         $car = \App\Models\ComplianceCheck::where('sourceItemId', $itemId)->firstOrFail();
-        $this->assertSame('open', $car->correctiveStatus);
+        $this->assertSame('proposed', $car->correctiveStatus);
+        $this->assertNull($car->issuedAt);
+        $this->assertNull($car->dueDate);
+        $this->assertArrayNotHasKey('carNo', $car->carLog);
         $this->assertSame('ready', $audit->fresh()->status);
         $this->assertSame((string) $owner->getKey(), (string) $car->auditeeId);
         $this->assertSame($part1 + ['auditorName' => $auditor->fullName, 'auditeeName' => $owner->fullName], $car->carPart1);
         $this->assertSame($part1['criterion'], $car->referenceStandard);
         $this->saveAction($audit, 'evaluate', $evaluation)->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame(1, \App\Models\ComplianceCheck::count());
-        $notification = \App\Models\Notification::where('type', 'audit_evaluation_shared')->sole();
-        $this->assertSame((string) $owner->getKey(), (string) $notification->recipientUserId);
+        $this->assertSame(0, \App\Models\Notification::where('type', 'audit_evaluation_shared')->count());
         $this->getJson('/api/v1/compliance-checks?correctiveActions=1')->assertOk()->assertJsonFragment(['checkCode' => $car->checkCode]);
         $this->getJson('/api/v1/compliance-checks/'.$car->getKey().'?correctiveActions=1')->assertOk()
             ->assertJsonPath('data.carPart1.evidence', $part1['evidence']);
@@ -249,16 +251,51 @@ class AuditWorkflowMongoTest extends TestCase
         $this->assertArrayNotHasKey('carPart1', $audit->fresh()->items[1]);
 
         $detail = '/auditee/finding-details/'.$car->getKey();
+        $monitor = '/admin/compliance-records';
+        $issue = $monitor.'/'.$car->getKey().'/issue-part-1';
+        $issueData = ['version' => $car->fresh()->recordVersion, 'classification' => 'major',
+            'dueDate' => now(config('system.timezone', 'Asia/Manila'))->addWeek()->toDateString()];
+        $this->postJson($issue, $issueData)->assertForbidden();
+        $this->actingAs($owner)->get('/auditee/my-findings')->assertOk()->assertDontSee('Two approvals were not recorded.')
+            ->assertSee('Consider indexing the register.');
+        $this->get($detail, ['X-Requested-With' => 'XMLHttpRequest'])->assertNotFound();
+        $this->postJson($issue, $issueData)->assertForbidden();
+        $this->actingAs($admin)->get($monitor.'?monitor=1&car='.$car->getKey().'&history=1')->assertOk()
+            ->assertSee($part1['evidence'])->assertSee('Pending ATL Approval')->assertSee('Issue CAR');
+        $this->postJson($issue, array_replace($issueData, ['dueDate' => now()->subDays(2)->toDateString()]))->assertUnprocessable()
+            ->assertJsonValidationErrors('dueDate');
+        $this->postJson($issue, array_replace($issueData, ['version' => $issueData['version'] + 1]))->assertConflict();
+        $this->postJson($issue, $issueData)->assertOk();
+        $this->postJson($issue, $issueData)->assertConflict();
+        $car->refresh();
+        $this->assertSame('open', $car->correctiveStatus);
+        $this->assertSame('major', $car->carPart1['finalClassification']);
+        $this->assertSame($car->checkCode, $car->carLog['carNo']);
+        $this->assertSame((string) $admin->getKey(), (string) $car->issuedByUserId);
+        $this->assertSame($issueData['dueDate'], $car->dueDate->copy()->timezone(config('system.timezone', 'Asia/Manila'))->toDateString());
+        $this->actingAs($other)->postJson($detail.'/acknowledge-part-1', ['version' => $car->recordVersion])->assertNotFound();
+        $this->actingAs($owner)->get($detail, ['X-Requested-With' => 'XMLHttpRequest'])->assertOk()
+            ->assertSee('Acknowledge Part 1')->assertSee('Major NC')->assertDontSee('name="rootCause"', false);
+        $this->postJson($detail.'/corrective-action', ['version' => $car->recordVersion, 'action' => 'draft'])->assertConflict();
+        $this->postJson($detail.'/acknowledge-part-1', ['version' => $car->recordVersion - 1])->assertConflict();
+        $this->postJson($detail.'/acknowledge-part-1', ['version' => $car->recordVersion])->assertOk();
+        $this->postJson($detail.'/acknowledge-part-1', ['version' => $car->recordVersion])->assertConflict();
+        $car->refresh();
+        $this->assertSame('in_progress', $car->correctiveStatus);
+        $this->assertNotNull($car->acknowledgedAt);
+        $this->assertSame((string) $owner->getKey(), (string) $car->acknowledgedByUserId);
+        $acknowledgedVersion = $car->recordVersion;
         $this->actingAs($other)->get('/auditee/my-findings')->assertOk()->assertDontSee($car->checkCode)->assertDontSee('Consider indexing the register.');
         $this->get($detail, ['X-Requested-With' => 'XMLHttpRequest'])->assertNotFound();
         $this->actingAs($owner)->get('/auditee/my-findings')->assertOk()->assertSee('Two approvals were not recorded.')
             ->assertSee('Consider indexing the register.')->assertSee($car->checkCode)
             ->assertViewHas('summary', fn ($summary) => $summary === ['total' => 2, 'nonconformities' => 1, 'openCars' => 1]);
-        $this->get('/api/v1/notifications/'.$notification->getKey().'/open')->assertRedirect($detail);
         $this->get($detail, ['X-Requested-With' => 'XMLHttpRequest'])->assertOk()->assertSee('Two approvals were not recorded.')
             ->assertSee('Nov 6, 2026')->assertSee($part1['scope'])->assertSee($part1['criterion'])->assertSee($part1['evidence'])
             ->assertSee('Root Cause Analysis (RCA)')->assertSee('Correction / Containment Action')->assertSee('Corrective Action Plan')
-            ->assertSee('Submit plan for approval')->assertDontSee('Attach implementation evidence');
+            ->assertSee('Submit plan for approval')->assertDontSee('Attach implementation evidence')
+            ->assertSee('Reviewed checklist evidence')->assertSee('Approval register interview')->assertSee('Reviewed together with the auditor.')
+            ->assertDontSee('Register reviewed.')->assertDontSee('Confirmed availability')->assertDontSee('No accessible files are linked to this result.');
         $plan = ['action' => 'submit_plan', 'rootCause' => 'Ownership was unclear.', 'correction' => 'Recorded the missing approvals.',
             'correctiveAction' => 'Assign an approval owner.',
             'targetDate' => now()->addDays(7)->toDateString()];
@@ -267,19 +304,19 @@ class AuditWorkflowMongoTest extends TestCase
         $evidence = ['submissionKey' => (string) \Illuminate\Support\Str::uuid(), 'method' => 'physical-original',
             'availability' => 'available', 'notes' => 'The revised register with both signatures is available.'];
         $this->postJson($detail.'/response', $evidence)->assertForbidden();
-        $this->postJson($planUrl, ['action' => 'submit', 'version' => 1, 'implementation' => 'Updated the approval register.'])->assertConflict();
+        $this->postJson($planUrl, ['action' => 'submit', 'version' => $acknowledgedVersion, 'implementation' => 'Updated the approval register.'])->assertConflict();
         $this->from('/auditee/my-findings?result=non_compliant')->post($planUrl, [
-            'action' => 'draft', 'version' => 1, 'rootCause' => $plan['rootCause'],
+            'action' => 'draft', 'version' => $acknowledgedVersion, 'rootCause' => $plan['rootCause'],
         ])->assertRedirect('/auditee/my-findings?result=non_compliant&detail='.$car->getKey().'#corrective');
         $this->assertSame('in_progress', $car->fresh()->correctiveStatus);
         $this->assertSame($plan['rootCause'], $car->fresh()->part2['rootCause']);
         $this->assertSame(0, \App\Models\Notification::where('type', 'corrective_evidence_submitted')->count());
         $auditReviews = '/audits?view=reviews';
         $carMonitor = '/admin/compliance-records?monitor=1&car='.$car->getKey();
-        $this->actingAs($admin)->get($auditReviews)->assertOk()->assertSee('Submitted CAR Plans')->assertDontSee($car->checkCode);
-        $this->actingAs($owner)->postJson($planUrl, array_replace($plan, ['version' => 2, 'correction' => '', 'correctiveAction' => '']))
+        $this->actingAs($admin)->get($auditReviews)->assertOk()->assertDontSee('Submitted CAR Plans')->assertDontSee('No active CAR plans')->assertDontSee($car->checkCode);
+        $this->actingAs($owner)->postJson($planUrl, array_replace($plan, ['version' => $acknowledgedVersion + 1, 'correction' => '', 'correctiveAction' => '']))
             ->assertUnprocessable()->assertJsonValidationErrors(['correction', 'correctiveAction']);
-        $this->postJson($planUrl, $plan + ['version' => 2])->assertOk();
+        $this->postJson($planUrl, $plan + ['version' => $acknowledgedVersion + 1])->assertOk();
         $this->actingAs($admin)->get($auditReviews)->assertOk()->assertSee($car->checkCode)->assertSee('Awaiting plan approval')
             ->assertSee(e($carMonitor).'#car-history', false);
         $this->get($carMonitor.'&history=1')->assertOk()->assertSee('Submitted CAR Part 2')->assertSee($plan['rootCause'])
@@ -293,21 +330,21 @@ class AuditWorkflowMongoTest extends TestCase
             ->assertSee($plan['correction'])->assertSee($plan['correctiveAction'])->assertSee('Awaiting action plan approval')
             ->assertDontSee('name="rootCause"', false);
         $this->postJson($detail.'/response', $evidence)->assertForbidden();
-        $this->postJson($reviewPlan, ['version' => 3, 'decision' => 'approve'])->assertForbidden();
+        $this->postJson($reviewPlan, ['version' => $acknowledgedVersion + 2, 'decision' => 'approve'])->assertForbidden();
 
         $verify = '/api/v1/compliance-checks/'.$car->getKey().'/verification';
         $this->actingAs($auditor)->getJson('/api/v1/compliance-checks/'.$car->getKey().'?correctiveActions=1')->assertOk()
             ->assertJsonPath('data.part2.rootCause', $plan['rootCause'])->assertJsonPath('data.part2.correction', $plan['correction'])
             ->assertJsonPath('data.part2.correctiveAction', $plan['correctiveAction'])->assertJsonPath('data.canReviewPlan', true);
-        $this->postJson($reviewPlan, ['version' => 3, 'decision' => 'return', 'remarks' => 'Specify the new approval control.'])->assertOk();
+        $this->postJson($reviewPlan, ['version' => $acknowledgedVersion + 2, 'decision' => 'return', 'remarks' => 'Specify the new approval control.'])->assertOk();
         $this->actingAs($owner)->get($detail, ['X-Requested-With' => 'XMLHttpRequest'])->assertOk()->assertSee('Specify the new approval control.');
-        $this->postJson($planUrl, array_replace($plan, ['version' => 4, 'correctiveAction' => 'Assign an owner and require a signature on each entry.']))->assertOk();
-        $this->actingAs($auditor)->postJson($reviewPlan, ['version' => 5, 'decision' => 'approve'])->assertOk();
+        $this->postJson($planUrl, array_replace($plan, ['version' => $acknowledgedVersion + 3, 'correctiveAction' => 'Assign an owner and require a signature on each entry.']))->assertOk();
+        $this->actingAs($auditor)->postJson($reviewPlan, ['version' => $acknowledgedVersion + 4, 'decision' => 'approve'])->assertOk();
         $this->assertSame('approved', $car->fresh()->planReview['decision']);
         $completion = ['action' => 'submit', 'implementation' => 'Revised the approval register.'];
         $this->actingAs($owner)->get($detail, ['X-Requested-With' => 'XMLHttpRequest'])->assertOk()
             ->assertSee('Attach implementation evidence')->assertSee('Request verification');
-        $this->postJson($planUrl, $completion + ['version' => 6])->assertUnprocessable()->assertJsonValidationErrors('evidence');
+        $this->postJson($planUrl, $completion + ['version' => $acknowledgedVersion + 5])->assertUnprocessable()->assertJsonValidationErrors('evidence');
         $proof = $this->post('/api/v1/documents/upload', [
             'purpose' => 'qms', 'unitId' => (string) $audit->departmentId, 'checkId' => (string) $car->getKey(),
             'recordType' => 'file', 'title' => 'Revised approvals register', 'visibility' => 'owner',
@@ -315,17 +352,17 @@ class AuditWorkflowMongoTest extends TestCase
             'file' => \Illuminate\Http\UploadedFile::fake()->createWithContent('register.pdf', "%PDF-1.4\nApproval register"),
         ], ['Accept' => 'application/json'])->assertCreated()->json('data._id');
         $this->assertSame([$proof], array_map('strval', $car->fresh()->linkedArchiveIds));
-        $this->postJson($planUrl, $completion + ['version' => 6, 'rootCause' => 'Attempted change to approved plan.'])->assertOk();
+        $this->postJson($planUrl, $completion + ['version' => $acknowledgedVersion + 5, 'rootCause' => 'Attempted change to approved plan.'])->assertOk();
         $this->assertSame($plan['rootCause'], $car->fresh()->part2['rootCause']);
         $this->assertSame('awaiting_verification', $car->fresh()->correctiveStatus);
         $this->actingAs($admin)->get($auditReviews)->assertOk()->assertSee($car->checkCode)->assertSee('Awaiting Verification');
-        $this->actingAs($auditor)->postJson($verify, ['version' => 7, 'result' => 'fail', 'method' => 'documentary',
+        $this->actingAs($auditor)->postJson($verify, ['version' => $acknowledgedVersion + 6, 'result' => 'fail', 'method' => 'documentary',
             'remarks' => 'The evidence does not cover both approvals.', 'additionalAction' => 'Provide both signed approvals.'])->assertOk();
         $this->assertSame('returned_for_revision', $car->fresh()->correctiveStatus);
         $this->actingAs($owner)->get($detail, ['X-Requested-With' => 'XMLHttpRequest'])->assertOk()->assertSee('Provide both signed approvals.');
         $this->postJson($detail.'/response', $evidence)->assertOk();
-        $this->postJson($planUrl, $completion + ['version' => 8])->assertOk();
-        $this->actingAs($auditor)->postJson($verify, ['version' => 9, 'result' => 'pass', 'method' => 'documentary',
+        $this->postJson($planUrl, $completion + ['version' => $acknowledgedVersion + 7])->assertOk();
+        $this->actingAs($auditor)->postJson($verify, ['version' => $acknowledgedVersion + 8, 'result' => 'pass', 'method' => 'documentary',
             'remarks' => 'Both signed approvals were verified.'])->assertOk();
         $this->assertSame('closure_recommended', $car->fresh()->correctiveStatus);
 
@@ -343,7 +380,7 @@ class AuditWorkflowMongoTest extends TestCase
         $this->assertSame('closure_recommended', $car->fresh()->correctiveStatus);
 
         $closedDate = now(config('system.timezone', 'Asia/Manila'));
-        $closure = ['version' => 10, 'closedDate' => $closedDate->toDateString(),
+        $closure = ['version' => $acknowledgedVersion + 9, 'closedDate' => $closedDate->toDateString(),
             'approvalReference' => 'Signed close-out record IQA-42', 'remarks' => 'The effectiveness review and ATL concurrence were recorded.'];
         $monitor = '/admin/compliance-records';
         $closeUrl = $monitor.'/'.$car->getKey().'/closure';
@@ -352,13 +389,13 @@ class AuditWorkflowMongoTest extends TestCase
         $otherAtl = User::create(['fullName' => 'Other scoped ATL', 'roleId' => 1, 'isActive' => true,
             'departmentId' => $audit->departmentId, 'administrativeScopes' => $admin->administrativeScopes]);
         $concurrence = [
-            'version' => 10, 'decision' => 'concur', 'remarks' => 'The work addressed the root cause and the evidence supports closure.',
+            'version' => $acknowledgedVersion + 9, 'decision' => 'concur', 'remarks' => 'The work addressed the root cause and the evidence supports closure.',
         ];
         $this->actingAs($otherAtl)->postJson($monitor.'/'.$car->getKey().'/concurrence', $concurrence)->assertForbidden();
         $this->actingAs($admin)->post($monitor.'/'.$car->getKey().'/concurrence', $concurrence)
             ->assertRedirect($verificationUrl.'#car-history');
         $this->assertNull($car->fresh()->closedAt);
-        $closure['version'] = 11;
+        $closure['version'] = $acknowledgedVersion + 10;
         $historyUrl = $verificationUrl.'&history=1';
         $this->actingAs($otherAtl)->get($historyUrl)->assertOk()->assertDontSee('Record official closure');
         $this->postJson($closeUrl, $closure)->assertForbidden();
@@ -373,7 +410,7 @@ class AuditWorkflowMongoTest extends TestCase
         $this->postJson($closeUrl, $closure)->assertForbidden();
         $this->postJson('/auditor/corrective-actions/'.$car->getKey().'/closure', $closure)->assertNotFound();
         $this->actingAs($admin)->get($historyUrl)->assertOk()->assertSee('Record official closure')->assertSee('Both signed approvals were verified.');
-        $this->postJson($closeUrl, array_replace($closure, ['version' => 10]))->assertConflict();
+        $this->postJson($closeUrl, array_replace($closure, ['version' => $acknowledgedVersion + 9]))->assertConflict();
         $this->postJson($closeUrl, array_replace($closure, ['closedDate' => $closedDate->copy()->subDay()->toDateString()]))
             ->assertUnprocessable()->assertJsonValidationErrors('closedDate');
         $this->postJson($closeUrl, $closure)->assertOk()->assertJsonPath('data.correctiveStatus', 'officially_closed')
@@ -399,19 +436,27 @@ class AuditWorkflowMongoTest extends TestCase
         $check = \App\Models\ComplianceCheck::create(['checkCode' => 'IMMEDIATE-TEST', 'auditorId' => $auditor->getKey(),
             'auditeeId' => $owner->getKey(), 'departmentId' => $audit->departmentId, 'referenceStandard' => 'ISO9001-9.2',
             'result' => 'non_compliant', 'correctiveStatus' => 'open']);
-        $check->forceFill(['workflowVersion' => 2, 'issuedAt' => now()->utc(), 'recordVersion' => 1])->save();
+        $check->forceFill(['sourceAuditId' => $audit->getKey(), 'workflowVersion' => 2, 'issuedAt' => now()->utc(), 'recordVersion' => 1])->save();
         $upload = [
             'purpose' => 'qms', 'unitId' => (string) $audit->departmentId, 'checkId' => (string) $check->getKey(),
-            'recordType' => 'file', 'title' => 'Immediate correction record', 'visibility' => 'owner',
-            'copyAuthorized' => '1', 'description' => 'Signed the missing register entry during the audit.',
+            'recordType' => 'file', 'visibility' => 'owner',
+            'copyAuthorized' => '1',
             'file' => \Illuminate\Http\UploadedFile::fake()->createWithContent('correction.pdf', "%PDF-1.4\nImmediate correction"),
         ];
-        $this->actingAs($owner)->post('/api/v1/documents/upload', $upload, ['Accept' => 'application/json'])->assertForbidden();
-        $this->post('/api/v1/documents/upload', array_replace($upload, ['immediateCorrection' => true, 'description' => '']), ['Accept' => 'application/json'])
-            ->assertUnprocessable()->assertJsonValidationErrors('description');
+        $this->actingAs($owner)->post('/api/v1/documents/upload', $upload + ['title' => 'Implementation evidence'], ['Accept' => 'application/json'])->assertForbidden();
+        $this->post('/api/v1/documents/upload', array_replace($upload, ['immediateCorrection' => true, 'copyAuthorized' => '0']), ['Accept' => 'application/json'])
+            ->assertUnprocessable()->assertJsonValidationErrors('copyAuthorized');
         $file = $this->post('/api/v1/documents/upload', $upload + ['immediateCorrection' => '1'], ['Accept' => 'application/json'])
-            ->assertCreated()->json('data._id');
+            ->assertCreated()->assertJsonPath('data.title', 'correction.pdf')->json('data._id');
         $this->assertSame([$file], array_map('strval', $check->fresh()->immediateCorrectionArchiveIds));
+        $this->get('/auditee/finding-details/'.$check->getKey(), ['X-Requested-With' => 'XMLHttpRequest'])->assertOk()
+            ->assertSee('data-immediate-correction-upload', false)->assertSee('Attached evidence (1)')
+            ->assertSee('Download correction.pdf')->assertDontSee('Document an immediate correction');
+        $notice = \App\Models\Notification::where('relatedCheckId', new ObjectId((string) $check->getKey()))->where('type', 'evidence_uploaded')->sole();
+        $this->actingAs($auditor)->get('/api/v1/notifications/'.$notice->getKey().'/open')
+            ->assertRedirect('/auditor/corrective-actions?car='.$check->getKey());
+        $this->getJson('/api/v1/compliance-checks/'.$check->getKey().'?correctiveActions=1')->assertOk()
+            ->assertJsonFragment(['id' => $file, 'name' => 'correction.pdf', 'canDownload' => true]);
         $this->assertSame('open', $check->fresh()->correctiveStatus);
         $this->assertNull($check->fresh()->planReview);
     }
@@ -451,7 +496,7 @@ class AuditWorkflowMongoTest extends TestCase
         $none = $this->get('/audits?search=does-not-exist', $ajax)->assertOk()->assertSee('No matching audits')->assertDontSee('No Assigned Audits Yet');
         $this->get('/audits?departmentId='.(string) new ObjectId(), $ajax)->assertOk()->assertViewHas('audits', fn ($rows) => $rows->total() === 0);
         foreach (['status=invalid', 'search[]=invalid', 'departmentId=invalid', 'page=-1'] as $query) { $this->getJson('/audits?'.$query)->assertUnprocessable(); }
-        Audit::where('auditorId', $auditor->getKey())->update(['status' => 'revoked']);
+        Audit::where('auditorId', new ObjectId((string) $auditor->getKey()))->update(['status' => 'revoked']);
         $empty = $this->get('/audits')->assertOk()->assertSee('No Assigned Audits Yet')
             ->assertViewHas('summary', ['total' => 0, 'inProgress' => 0, 'awaitingReview' => 0, 'completed' => 0]);
         if (getenv('WRITE_MY_AUDITS_UI_FIXTURES') === '1') {
@@ -478,20 +523,24 @@ class AuditWorkflowMongoTest extends TestCase
         $draft = $this->get('/audits/'.$audit->getKey())->assertOk()->assertHeader('Cache-Control', 'no-store, private')
             ->assertSee('<span>Auditee <strong>Information Technology</strong></span>', false)
             ->assertSee('Audit Checklist')->assertSee('Auditee Interviews')->assertSee('Review &amp; Submit', false)
-            ->assertSee('workspace-question-dialog')->assertSee('Mark checklist ready')->assertSee('name="result"', false)
-            ->assertSee('Preparation readiness is advisory')
+            ->assertSee('workspace-question-dialog')->assertDontSee('Mark checklist ready')->assertSee('name="result"', false)
             ->assertSee('Workspace Auditee')->assertSee('Internal factual interview note')->assertSee('Please make the original available')
             ->assertViewHas('readiness', fn ($value) => !$value['eligible'] && $value['decisions'] === 2);
         $this->saveAction($audit, 'ready')->assertSessionHasNoErrors();
         $this->saveAction($audit, 'evidence', ['item' => 0, 'method' => 'physical-original', 'notes' => 'Original reviewed', 'signature' => 'verified'])->assertSessionHasNoErrors();
         $this->saveAction($audit, 'evaluate', ['item' => 0, 'result' => 'N', 'remarks' => 'Required record missing', 'finding' => 'Missing required record'])->assertSessionHasNoErrors();
         $ready = $this->get('/audits/'.$audit->getKey())->assertOk()->assertSee('Save Evaluation')->assertSee('Original reviewed')->assertSee('Auditor')
-            ->assertDontSee('workspace-question-dialog')->assertDontSee('Edit question')
+            ->assertSee('workspace-question-dialog')->assertSee('Add Checklist Item')->assertDontSee('Mark checklist ready')->assertDontSee('Edit question')
             ->assertViewHas('readiness', fn ($value) => !$value['eligible'] && array_keys($value['incomplete']) === [1]);
+        $this->saveAction($audit, 'add', ['question' => 'Are follow-up records complete?'])->assertSessionHasNoErrors();
+        $this->assertSame('ready', $audit->fresh()->status);
+        $this->assertSame('Are follow-up records complete?', $audit->fresh()->items[2]['question']);
         $this->saveAction($audit, 'submit')->assertSessionHasErrors();
         $audit->refresh()->update(['status' => 'submitted']);
+        $this->saveAction($audit, 'add', ['question' => 'Attempted after submission'])->assertForbidden();
         $locked = $this->get('/audits/'.$audit->getKey())->assertOk()->assertSee('Results locked')->assertDontSee('Save Evaluation')
-            ->assertDontSee('workspace-evidence-dialog')->assertDontSee('workspace-interview-dialog');
+            ->assertSee('id="workspace-evidence-dialog"', false)->assertDontSee('id="workspace-interview-dialog"', false)
+            ->assertDontSee('markEvidenceReviewed(file)', false)->assertDontSee('@elseThis workspace is read-only.', false);
         if (getenv('WRITE_WORKSPACE_UI_FIXTURES') === '1') {
             $dir = storage_path('framework/testing/workspace-ui');
             \Illuminate\Support\Facades\File::ensureDirectoryExists($dir);
@@ -580,7 +629,7 @@ class AuditWorkflowMongoTest extends TestCase
         $this->get('/audits/'.$audit->getKey())->assertOk()->assertSee('Edited');
         $this->saveAction($audit, 'ready')->assertRedirect()->assertSessionHasNoErrors();
         $this->saveAction($audit, 'submit')->assertRedirect()->assertSessionHasErrors();
-        $this->saveAction($audit, 'add', ['question' => 'Too late'])->assertForbidden();
+        $this->saveAction($audit, 'edit', ['item' => 0, 'question' => 'Attempted rewrite of a prepared question'])->assertForbidden();
         foreach (['C', 'N', 'O'] as $index => $result) {
             $this->saveAction($audit, 'evidence', ['item' => $index, 'method' => 'digital', 'notes' => 'Record reviewed', 'reference' => 'Permitted reference'])->assertRedirect()->assertSessionHasNoErrors();
             $this->saveAction($audit, 'evaluate', ['item' => $index, 'result' => $result, 'remarks' => 'Factual remarks', 'finding' => $result === 'N' ? 'Required record absent' : null])->assertRedirect()->assertSessionHasNoErrors();
@@ -607,13 +656,13 @@ class AuditWorkflowMongoTest extends TestCase
         $this->saveAction($audit, 'evaluate', ['item' => 0, 'result' => 'C', 'remarks' => 'Clarified review'])->assertRedirect()->assertSessionHasNoErrors();
         $this->saveAction($audit, 'submit')->assertRedirect()->assertSessionHasNoErrors();
         $this->actingAs($admin);
-        $this->get('/audits/'.$audit->getKey().'?review=1')->assertOk()->assertSee('Accepting these results opens a CAR');
+        $this->get('/audits/'.$audit->getKey().'?review=1')->assertOk()->assertSee('Accepting these results prepares a CAR draft');
         $this->saveAction($audit, 'accept', ['reviewNotes' => 'Accepted'])->assertRedirect()->assertSessionHasNoErrors();
         $nonconformityItem = collect($audit->fresh()->items)->firstWhere('result', 'N');
         $this->assertNotNull($nonconformityItem);
         $car = \App\Models\ComplianceCheck::where('sourceAuditId', $audit->getKey())->where('sourceItemId', $nonconformityItem['id'])->firstOrFail();
-        $this->assertSame('open', $car->correctiveStatus);
-        $this->get('/admin/compliance-records?monitor=1')->assertOk()->assertSee($car->checkCode);
+        $this->assertSame('proposed', $car->correctiveStatus);
+        $this->get('/admin/compliance-records?monitor=1')->assertOk()->assertSee('Pending ATL Approval');
         $this->assertNull($car->auditeeId, 'An accepted but unpublished CAR is not visible in an auditee account.');
         $this->assertNull($car->dueDate);
         $this->assertSame('N', $car->sourceItemSnapshot['result']);
@@ -854,7 +903,8 @@ class AuditWorkflowMongoTest extends TestCase
         $this->assertSame('verified', $audit->fresh()->items[0]['evidence'][0]['signature']);
         $this->saveAction($audit, 'ready')->assertRedirect()->assertSessionHasNoErrors();
         $this->saveAction($audit, 'evaluate', ['item' => 0, 'result' => 'N', 'remarks' => 'Private internal auditor remarks',
-            'finding' => 'Private internal finding'])->assertRedirect()->assertSessionHasNoErrors();
+            'finding' => 'Private internal finding', 'carPart1' => ['auditDate' => '2026-11-06', 'scope' => 'Approval register',
+                'criterion' => 'Auditee-safe criterion', 'evidence' => 'Entries 11 and 12 lacked signatures.']])->assertRedirect()->assertSessionHasNoErrors();
         $this->saveAction($audit, 'submit')->assertRedirect()->assertSessionHasNoErrors();
         $this->actingAs($admin);
         $this->saveAction($audit, 'accept', ['reviewNotes' => 'Accepted'])->assertRedirect()->assertSessionHasNoErrors();
@@ -871,6 +921,11 @@ class AuditWorkflowMongoTest extends TestCase
             'publicQuestion' => 'Auditee-safe checklist wording', 'publicCriterion' => 'Auditee-safe criterion',
             'publicFinding' => 'Authorized finding description'])->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame($itemsBeforeSharing, $audit->fresh()->items);
+        $this->actingAs($person)->get('/auditee/my-findings')->assertOk()->assertDontSee('Permitted accepted result');
+        $this->actingAs($admin)->postJson('/admin/compliance-records/'.$car->getKey().'/issue-part-1', [
+            'version' => $car->fresh()->recordVersion, 'classification' => 'minor',
+            'dueDate' => now(config('system.timezone', 'Asia/Manila'))->addWeek()->toDateString(),
+        ])->assertOk();
         $this->actingAs($person)->get('/auditee/my-findings')->assertOk()->assertSee('Permitted accepted result')
             ->assertSee('Auditee-safe checklist wording')->assertSee('Auditee-safe criterion')
             ->assertSee('Authorized finding description')->assertSee('SYN-HISTORICAL-WORKFLOW')->assertSee('N — Non-Conformance')
@@ -981,7 +1036,7 @@ class AuditWorkflowMongoTest extends TestCase
 
     public function test_auditor_header_shows_all_assigned_dpm_revisions_from_the_archive_records(): void
     {
-        [, $auditor, $audit] = $this->fixture();
+        [$admin, $auditor, $audit] = $this->fixture();
         $this->actingAs($auditor)->get('/audits/'.$audit->getKey())->assertOk()->assertSee('DPM not assigned');
         $departmentId = $audit->departmentId;
         $first = \App\Models\ArchiveDocument::create(['fileCode' => 'DPM-TEST-1', 'departmentId' => $departmentId,
@@ -995,9 +1050,14 @@ class AuditWorkflowMongoTest extends TestCase
         ]])->save();
 
         $this->actingAs($auditor)->get('/audits/'.$audit->getKey())->assertOk()
-            ->assertSee('DPM-SEC-001')->assertSee('Security DPM')->assertSee('Rev 2')
-            ->assertSee('DPM-PRV-004')->assertSee('Privacy DPM')->assertSee('Rev 1')
+            ->assertSee('DPM-SEC-001')->assertSee('Security DPM')->assertSee('Rev R2')
+            ->assertSee('DPM-PRV-004')->assertSee('Privacy DPM')->assertSee('Rev R1')
             ->assertDontSee('DPM not assigned');
+
+        $audit->forceFill(['status' => 'submitted'])->save();
+        $this->actingAs($admin)->get('/audits?view=reviews')->assertOk()
+            ->assertSee('DPM-SEC-001')->assertSee('Security DPM · R2')
+            ->assertSee('DPM-PRV-004')->assertSee('Privacy DPM · R1');
     }
 
     public function test_corrective_references_and_encrypted_uploads_do_not_close_cars(): void
@@ -1068,6 +1128,17 @@ class AuditWorkflowMongoTest extends TestCase
         $this->postJson('/auditee/finding-details/'.$open->getKey().'/response', ['submissionKey' => (string) \Illuminate\Support\Str::uuid(),
             'method' => 'digital-reference', 'notes' => 'Unauthorized attempt'])->assertNotFound();
         $this->actingAs($person)->from('/auditee/my-findings')->get('/auditee/my-findings?search[]=bad')->assertRedirect('/auditee/my-findings')->assertSessionHasErrors('search');
+
+        foreach (range(1, 3) as $number) {
+            \App\Models\ComplianceCheck::create($base + ['checkCode' => 'RESULT-EXTRA-'.$number, 'result' => 'compliant']);
+        }
+        $this->get('/auditee/my-findings')->assertOk()
+            ->assertViewHas('resultRows', fn ($rows) => $rows->perPage() === 5 && $rows->count() === 5 && $rows->total() === 6)
+            ->assertSee('6 records')
+            ->assertSee('Page 1 of 2');
+        $this->get('/auditee/my-findings?page=2')->assertOk()
+            ->assertViewHas('resultRows', fn ($rows) => $rows->count() === 1 && $rows->currentPage() === 2)
+            ->assertSee('Page 2 of 2');
     }
 
     public function test_during_audit_authorized_file_uses_existing_private_storage(): void

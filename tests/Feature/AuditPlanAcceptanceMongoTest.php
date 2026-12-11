@@ -921,7 +921,7 @@ class AuditPlanAcceptanceMongoTest extends TestCase
         $this->submitSyntheticPlan();
         $id = (string) $this->planDocument->getKey();
         $this->actingAs($this->atl)->get('/audits?_tab=0123456789abcdef0123456789abcdef')->assertRedirect('/audit-plans?_tab=0123456789abcdef0123456789abcdef');
-        $this->get('/audit-plans')->assertOk()->assertSee('Audit Schedule')->assertSee('Historical assignments without a plan')
+        $this->get('/audit-plans')->assertOk()->assertSee('Audit Schedule')->assertDontSee('Historical assignments without a plan')
             ->assertDontSee('New Audit Assignment')->assertDontSee('>Audit Assignments<', false);
         $this->getJson('/api/v1/audit-plans/'.$id.'/assignments')->assertOk()
             ->assertJsonCount(0, 'data')->assertJsonPath('summary.total', 0)->assertJsonPath('meta.total', 0);
