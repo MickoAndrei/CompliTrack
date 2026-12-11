@@ -8,6 +8,9 @@ class SystemHealthStatus {
     'Node.js Service',
     'MongoDB Cluster',
     'FCM Push Service',
+    ...dashboardServiceNames,
+  ];
+  static const dashboardServiceNames = [
     'Laravel web application',
     'MongoDB',
     'Node.js realtime service',
@@ -16,14 +19,27 @@ class SystemHealthStatus {
     'Mobile API',
   ];
   final Map<String, String> components;
+  final String overall;
   final DateTime? checkedAt;
+  final DatabaseHealthDetails? database;
   final String? error;
 
   const SystemHealthStatus({
     required this.components,
+    this.overall = 'Unknown',
     this.checkedAt,
+    this.database,
     this.error,
   });
+
+  bool isFreshAt(DateTime now) {
+    final checked = checkedAt;
+    return checked != null &&
+        !now.isBefore(checked.subtract(const Duration(seconds: 30))) &&
+        !now.isAfter(checked.add(const Duration(minutes: 2)));
+  }
+
+  String overallAt(DateTime now) => isFreshAt(now) ? overall : 'Unknown';
 
   factory SystemHealthStatus.fromJson(Map<String, dynamic> json) {
     final rows = json['components'];
@@ -56,7 +72,49 @@ class SystemHealthStatus {
     for (final name in serviceNames) {
       components.putIfAbsent(name, () => 'Unknown');
     }
-    return SystemHealthStatus(components: components, checkedAt: checkedAt);
+    final overall = json['overall'];
+    final database = json['database'];
+    return SystemHealthStatus(
+      components: components,
+      checkedAt: checkedAt,
+      database:
+          database is Map ? DatabaseHealthDetails.fromJson(database) : null,
+      overall: const ['Operational', 'Degraded', 'Unavailable', 'Not monitored']
+              .contains(overall)
+          ? overall as String
+          : 'Unknown',
+    );
+  }
+}
+
+class DatabaseHealthDetails {
+  const DatabaseHealthDetails({
+    this.allocatedBytes,
+    this.capacityBytes,
+    this.availableBytes,
+    this.lastSuccessfulBackup,
+    this.lastSuccessfulRestorationTest,
+  });
+
+  final int? allocatedBytes;
+  final int? capacityBytes;
+  final int? availableBytes;
+  final DateTime? lastSuccessfulBackup;
+  final DateTime? lastSuccessfulRestorationTest;
+
+  factory DatabaseHealthDetails.fromJson(Map<dynamic, dynamic> json) {
+    int? bytes(Object? value) => value is int && value >= 0 ? value : null;
+    DateTime? date(Object? value) =>
+        value is String ? DateTime.tryParse(value) : null;
+
+    return DatabaseHealthDetails(
+      allocatedBytes: bytes(json['allocatedBytes']),
+      capacityBytes: bytes(json['capacityBytes']),
+      availableBytes: bytes(json['availableBytes']),
+      lastSuccessfulBackup: date(json['lastSuccessfulBackup']),
+      lastSuccessfulRestorationTest:
+          date(json['lastSuccessfulRestorationTest']),
+    );
   }
 }
 

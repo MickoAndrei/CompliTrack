@@ -28,6 +28,7 @@ import '../screens/common/profile_screen.dart';
 import '../screens/super_admin/settings_readonly_screen.dart';
 import '../screens/super_admin/documents_restricted_screen.dart';
 import '../screens/super_admin/super_admin_dashboard_screen.dart';
+import '../screens/super_admin/super_admin_reference_screens.dart';
 import '../screens/super_admin/system_logs_screen.dart';
 import '../screens/super_admin/user_management_screen.dart';
 import 'admin_shell.dart';
@@ -97,12 +98,12 @@ class AppRouter {
           builder: (context, state) => const ProfileScreen(),
         ),
         GoRoute(
-          path: '/super-admin/settings',
-          builder: (context, state) => const SettingsReadonlyScreen(),
+          path: '/super-admin/dashboard',
+          redirect: (context, state) => SuperAdminSection.dashboard.path,
         ),
         GoRoute(
-          path: '/super-admin/notifications',
-          builder: (context, state) => const AdminNotificationsScreen(),
+          path: '/super-admin/organizations',
+          redirect: (context, state) => SuperAdminSection.organizations.path,
         ),
         GoRoute(
           path: '/admin/notifications',
@@ -115,48 +116,30 @@ class AppRouter {
             return SuperAdminShell(navigationShell: navigationShell);
           },
           branches: [
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/super-admin',
-                  builder: (context, state) =>
-                      const SuperAdminDashboardScreen(),
-                ),
-              ],
-            ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/super-admin/users',
-                  builder: (context, state) => const UserManagementScreen(),
-                ),
-              ],
-            ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/super-admin/departments',
-                  builder: (context, state) =>
-                      const DepartmentManagementScreen(),
-                ),
-              ],
-            ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/super-admin/logs',
-                  builder: (context, state) => const SystemLogsScreen(),
-                ),
-              ],
-            ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/super-admin/documents',
-                  builder: (context, state) => const DocumentsRestrictedScreen(),
-                ),
-              ],
-            ),
+            for (final section in SuperAdminSection.values)
+              StatefulShellBranch(
+                routes: [
+                  GoRoute(
+                    path: section.path,
+                    builder: (context, state) => switch (section) {
+                      SuperAdminSection.dashboard =>
+                        const SuperAdminDashboardScreen(),
+                      SuperAdminSection.users => const UserManagementScreen(),
+                      SuperAdminSection.organizations =>
+                        const DepartmentManagementScreen(),
+                      SuperAdminSection.documents =>
+                        const DocumentsRestrictedScreen(),
+                      SuperAdminSection.roles => const SuperAdminRolesScreen(),
+                      SuperAdminSection.notifications =>
+                        const AdminNotificationsScreen(),
+                      SuperAdminSection.logs => const SystemLogsScreen(),
+                      SuperAdminSection.settings =>
+                        const SettingsReadonlyScreen(),
+                      SuperAdminSection.help => const SuperAdminHelpScreen(),
+                    },
+                  ),
+                ],
+              ),
           ],
         ),
 

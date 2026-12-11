@@ -16,14 +16,15 @@ class _Auth extends AuthRepository {
   _Auth(this.role);
   final int role;
   @override
-  Future<({String? token, int? roleId, UserModel? user})> getSavedSession() async =>
-      (token: 'test', roleId: role, user: null);
+  Future<({String? token, int? roleId, UserModel? user})>
+      getSavedSession() async => (token: 'test', roleId: role, user: null);
   @override
   Future<Uint8List?> fetchAvatar() async => null;
 }
 
 void main() {
-  setUp(() => dotenv.loadFromString(envString: 'COMPLITRACK_API_URL=http://localhost'));
+  setUp(() =>
+      dotenv.loadFromString(envString: 'COMPLITRACK_API_URL=http://localhost'));
 
   Future<void> mount(WidgetTester tester, Widget screen, int role) async {
     await tester.pumpWidget(ChangeNotifierProvider(
@@ -38,20 +39,34 @@ void main() {
     addTearDown(dio.close);
     dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
       expect(request.method, 'GET');
-      handler.resolve(Response(requestOptions: request, statusCode: 200,
-        data: {'data': rows}));
+      handler.resolve(Response(
+          requestOptions: request, statusCode: 200, data: {'data': rows}));
     }));
     return dio;
   }
 
-  testWidgets('ATL users are searchable with no account write actions', (tester) async {
-    final dio = directoryDio([{
-      '_id': 'user1', 'userCode': 'AUD-1', 'fullName': 'Alex Auditor',
-      'email': 'alex@example.com', 'roleId': 2, 'isActive': true,
-    }]);
-    await mount(tester, AdminUserManagementScreen(repository: UserRepository(dio: dio)), 1);
+  testWidgets('ATL users are searchable with no account write actions',
+      (tester) async {
+    final dio = directoryDio([
+      {
+        '_id': 'user1',
+        'userCode': 'AUD-1',
+        'fullName': 'Alex Auditor',
+        'email': 'alex@example.com',
+        'roleId': 2,
+        'isActive': true,
+      }
+    ]);
+    await mount(tester,
+        AdminUserManagementScreen(repository: UserRepository(dio: dio)), 1);
     expect(find.text('Alex Auditor'), findsOneWidget);
-    for (final label in ['Create User', 'Edit', 'Deactivate', 'Reset', 'Save User']) {
+    for (final label in [
+      'Create User',
+      'Edit',
+      'Deactivate',
+      'Reset',
+      'Save User'
+    ]) {
       expect(find.text(label), findsNothing);
     }
     await tester.enterText(find.byType(TextField), 'missing');
@@ -64,14 +79,31 @@ void main() {
   });
 
   for (final role in [1, 0]) {
-    testWidgets('office write controls are ${role == 0 ? 'available to super admin' : 'hidden from ATL'}', (tester) async {
-      final dio = directoryDio([{
-        '_id': 'dept1', 'departmentCode': 'CET-IT', 'departmentName': 'Information Technology',
-        'collegeName': 'CET', 'campusName': 'Claveria',
-      }]);
-      await mount(tester, DepartmentManagementScreen(repository: DepartmentRepository(dio: dio)), role);
+    testWidgets(
+        'office write controls are ${role == 0 ? 'available to super admin' : 'hidden from ATL'}',
+        (tester) async {
+      final dio = directoryDio([
+        {
+          '_id': 'dept1',
+          'departmentCode': 'CET-IT',
+          'departmentName': 'Information Technology',
+          'collegeName': 'CET',
+          'campusName': 'Claveria',
+        }
+      ]);
+      await mount(
+          tester,
+          DepartmentManagementScreen(
+              repository: DepartmentRepository(dio: dio)),
+          role);
       expect(find.text('Information Technology'), findsOneWidget);
-      for (final label in ['Add Dept', 'Edit', 'Delete']) {
+      expect(
+        find.text('Register organization'),
+        role == 0 ? findsOneWidget : findsNothing,
+      );
+      await tester.tap(find.byTooltip('Actions for Information Technology'));
+      await tester.pumpAndSettle();
+      for (final label in ['Edit', 'Delete']) {
         expect(find.text(label), role == 0 ? findsOneWidget : findsNothing);
       }
       if (role == 0) {
@@ -82,4 +114,146 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  testWidgets(
+      'registry registers a satellite campus office using its parent ID',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final dio = Dio();
+    addTearDown(dio.close);
+    Object? submitted;
+    const campusId = '123456789012345678901234';
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+      final Object data;
+      if (request.method == 'POST') {
+        expect(request.path, '/api/v1/organizations');
+        submitted = request.data;
+        data = {'data': {}};
+      } else if (request.path.endsWith('/organizations')) {
+        data = {
+          'campuses': [
+            {
+              '_id': campusId,
+              'campusName': 'Balubal',
+              'campusType': 'satellite',
+              'isActive': true,
+            },
+          ],
+          'colleges': [],
+        };
+      } else {
+        data = {'data': []};
+      }
+      handler.resolve(Response(requestOptions: request, data: data));
+    }));
+    await mount(
+      tester,
+      DepartmentManagementScreen(repository: DepartmentRepository(dio: dio)),
+      0,
+    );
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Register organization'));
+    expect(find.text('Add Department'), findsNothing);
+    await tester.enterText(find.byType(TextFormField).at(0), 'Services Office');
+    await tester.enterText(find.byType(TextFormField).at(1), 'SERV');
+    await tap(find.text('College / administrative office'));
+    await tap(find.widgetWithText(MenuItemButton, 'Satellite Campus'));
+    await tap(find.text('Select an option'));
+    await tap(find.widgetWithText(MenuItemButton, 'Balubal'));
+    await tap(find.text('Department'));
+    await tap(find.widgetWithText(MenuItemButton, 'Office'));
+    await tap(find.widgetWithText(FilledButton, 'Register organization'));
+    expect(submitted, {
+      'level': 'unit',
+      'name': 'Services Office',
+      'code': 'SERV',
+      'parentLevel': 'campus',
+      'parentId': campusId,
+      'kind': 'office',
+    });
+    expect(find.text('Organizational Registry'), findsOneWidget);
+    expect(find.text('Organization registered.'), findsOneWidget);
+  });
+
+  testWidgets('Organization Registry pages preserve search, campus and sort',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final dio = Dio();
+    addTearDown(dio.close);
+    final requests = <Map<String, dynamic>>[];
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+      if (request.path.endsWith('/organizations')) {
+        handler.resolve(Response(requestOptions: request, data: {
+          'campuses': [
+            {'campusName': 'Claveria'}
+          ],
+        }));
+        return;
+      }
+      final query = request.queryParameters;
+      requests.add(query);
+      final page = query['page'] as int;
+      handler.resolve(Response(requestOptions: request, data: {
+        'data': [
+          {
+            '_id': 'org$page',
+            'departmentName': 'Engineering $page',
+            'departmentCode': 'ORG-$page',
+            'campusName': 'Claveria',
+          },
+        ],
+        'meta': {'currentPage': page, 'lastPage': 2, 'total': 22},
+      }));
+    }));
+
+    await mount(
+        tester,
+        DepartmentManagementScreen(repository: DepartmentRepository(dio: dio)),
+        0);
+    expect(find.text('Organizational Registry'), findsOneWidget);
+    expect(find.text('22 records · Page 1 of 2'), findsOneWidget);
+    Future<void> tap(Finder finder) async {
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Next'));
+    expect(find.text('Engineering 2'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Engineering');
+    await tester.pumpAndSettle();
+    expect(requests.last['page'], 1);
+    await tap(find.text('Next'));
+    await tap(find.text('Filters & sort'));
+    await tap(find.text('All campuses'));
+    await tap(find.widgetWithText(MenuItemButton, 'Claveria'));
+    await tap(find.text('All statuses'));
+    await tap(find.widgetWithText(MenuItemButton, 'Active'));
+    await tap(find.text('Name: A to Z'));
+    await tap(find.widgetWithText(MenuItemButton, 'Code: Z to A'));
+    await tap(find.text('Apply'));
+    expect(requests.last['page'], 1);
+    await tap(find.text('Next'));
+    expect(requests.last, {
+      'page': 2,
+      'perPage': 20,
+      'campusName': 'Claveria',
+      'search': 'Engineering',
+      'status': 'active',
+      'sortBy': 'departmentCode',
+      'sortDirection': 'desc',
+    });
+    expect(find.text('22 records · Page 2 of 2'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

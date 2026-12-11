@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
-import '../../../core/constants/app_colors.dart';
+import '../../core/constants/app_colors.dart';
 import '../providers/auth_provider.dart';
 import '../screens/admin/admin_notifications_screen.dart';
 import 'ustp_app_bar.dart';
@@ -35,12 +35,14 @@ class AdminPageHeader extends StatelessWidget {
               Row(
                 children: [
                   const Expanded(
-                    child: UstpLogo(
-                      fontSize: 16,
-                      subtitle: 'CLAVERIA CAMPUS / MOBILE',
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: UstpLogo(fontSize: 16),
                     ),
                   ),
                   UstpNotificationButton(
+                    key: ValueKey(auth.currentUser?.id),
                     onPressed: () =>
                         AdminNotificationsScreen.showOverlay(context),
                   ),

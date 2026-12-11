@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
+import 'ustp_logo.dart';
 
 class AuthBrandHeader extends StatelessWidget {
   const AuthBrandHeader({super.key});
@@ -27,52 +28,7 @@ class AuthBrandHeader extends StatelessWidget {
             Positioned(
               left: 20,
               bottom: 20,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Image.asset(
-                    'assets/images/ustp-logo-mark.png',
-                    width: 22,
-                    height: 27,
-                    fit: BoxFit.contain,
-                    filterQuality: FilterQuality.high,
-                  ),
-                  const SizedBox(width: 10),
-                  const Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text.rich(
-                        TextSpan(children: [
-                          TextSpan(
-                              text: 'Compli',
-                              style: TextStyle(color: AppColors.ustpWhite)),
-                          TextSpan(
-                              text: 'Track',
-                              style: TextStyle(color: AppColors.ustpGold)),
-                        ]),
-                        style: TextStyle(
-                          fontFamily: 'Poppins',
-                          fontSize: 18,
-                          height: 1.15,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      SizedBox(height: 2),
-                      Text(
-                        'CLAVERIA CAMPUS',
-                        style: TextStyle(
-                          fontFamily: 'Inter',
-                          fontSize: 9,
-                          height: 1.2,
-                          letterSpacing: .3,
-                          color: Color(0xFFB8C6DC),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+              child: const UstpLogo(fontSize: 18),
             ),
           ],
         ),

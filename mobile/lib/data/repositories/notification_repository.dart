@@ -1,9 +1,13 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/api_response.dart';
 import '../models/notification_model.dart';
 
 class NotificationRepository {
+  static final _changes = ValueNotifier<int>(0);
+  static Listenable get changes => _changes;
+
   final Dio _dio;
 
   NotificationRepository({Dio? dio}) : _dio = dio ?? ApiClient().dio;
@@ -15,27 +19,46 @@ class NotificationRepository {
         .toList();
   }
 
+  Future<int> getUnreadCount() async {
+    final response = await _dio.get(
+      '/api/v1/notifications',
+      queryParameters: {'unread': 1, 'countOnly': 1},
+    );
+    final body = response.data;
+    final meta = body is Map ? body['meta'] : null;
+    final count = meta is Map ? meta['total'] : null;
+    if (count is int && count >= 0) return count;
+    throw const FormatException('Invalid unread notification count.');
+  }
+
   Future<bool> markAsRead(String id) async {
     final response = await _dio.patch('/api/v1/notifications/$id/read');
-    return response.statusCode == 200;
+    final updated = response.statusCode == 200;
+    if (updated) _changes.value++;
+    return updated;
   }
 
   Future<bool> markAllAsRead() async {
     final response = await _dio.patch('/api/v1/notifications/read-all');
-    return response.statusCode == 200;
+    final updated = response.statusCode == 200;
+    if (updated) _changes.value++;
+    return updated;
   }
 
-  Future<({int recipientCount, String departmentName})> broadcast({
-    required String departmentId,
-    required String message,
-  }) async {
-    final response = await _dio.post(
-      '/api/v1/notifications/broadcast',
-      data: {
-        'departmentId': departmentId,
-        'message': message,
-      },
-    );
+  Future<Map<String, dynamic>> getBroadcastOptions() async {
+    final response = await _dio.get('/api/v1/notifications/broadcast-options');
+    final data = ApiResponse.object(response.data);
+    if (data['departments'] is! List || data['users'] is! List) {
+      throw const FormatException('Invalid broadcast options response.');
+    }
+    return data;
+  }
+
+  Future<({int recipientCount, String departmentName})> broadcast(
+    Map<String, dynamic> announcement,
+  ) async {
+    final response =
+        await _dio.post('/api/v1/notifications/broadcast', data: announcement);
     final data = ApiResponse.object(response.data);
     final count = data['recipientCount'];
     final department = data['departmentName'];

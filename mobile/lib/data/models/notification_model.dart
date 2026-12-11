@@ -2,7 +2,7 @@ import 'model_json.dart';
 
 class NotificationModel {
   final String id;
-  final String recipientUserId;
+  final String? recipientUserId;
   final String? senderUserId;
   final String type;
   final String title;
@@ -15,7 +15,7 @@ class NotificationModel {
 
   const NotificationModel({
     required this.id,
-    required this.recipientUserId,
+    this.recipientUserId,
     this.senderUserId,
     required this.type,
     required this.title,
@@ -30,11 +30,11 @@ class NotificationModel {
   factory NotificationModel.fromJson(Map<String, dynamic> json) {
     return NotificationModel(
       id: ModelJson.requiredString(json, '_id', alias: 'id'),
-      recipientUserId: ModelJson.requiredString(json, 'recipientUserId'),
+      recipientUserId: ModelJson.optionalString(json, 'recipientUserId'),
       senderUserId: ModelJson.optionalString(json, 'senderUserId'),
       type: ModelJson.requiredString(json, 'type'),
       title: ModelJson.requiredString(json, 'title'),
-      message: ModelJson.requiredString(json, 'message'),
+      message: ModelJson.optionalString(json, 'message') ?? '',
       relatedCheckId: ModelJson.optionalString(json, 'relatedCheckId'),
       relatedUserCode: ModelJson.optionalString(json, 'relatedUserCode'),
       destination: ModelJson.optionalString(json, 'destination'),

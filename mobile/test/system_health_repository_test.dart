@@ -18,7 +18,15 @@ void main() {
             {'name': 'MongoDB Cluster', 'status': 'Unavailable'},
             {'name': 'FCM Push Service', 'status': 'Not Configured'},
           ],
+          'overall': 'Degraded',
           'checkedAt': '2026-11-18T08:00:00Z',
+          'database': {
+            'allocatedBytes': 1048576,
+            'capacityBytes': null,
+            'availableBytes': null,
+            'lastSuccessfulBackup': '2026-11-17T08:00:00Z',
+            'lastSuccessfulRestorationTest': null,
+          },
         },
       }));
     }));
@@ -29,6 +37,14 @@ void main() {
     expect(status.components['MongoDB Cluster'], 'Unavailable');
     expect(status.components['FCM Push Service'], 'Not Configured');
     expect(status.checkedAt, DateTime.utc(2026, 11, 18, 8));
+    expect(status.database?.allocatedBytes, 1048576);
+    expect(status.database?.capacityBytes, isNull);
+    expect(status.database?.availableBytes, isNull);
+    expect(
+        status.database?.lastSuccessfulBackup, DateTime.utc(2026, 11, 17, 8));
+    expect(status.database?.lastSuccessfulRestorationTest, isNull);
+    expect(status.overallAt(DateTime.utc(2026, 11, 18, 8, 1)), 'Degraded');
+    expect(status.overallAt(DateTime.utc(2026, 11, 18, 8, 3)), 'Unknown');
     expect(status.error, isNull);
     realtime = 'Unavailable';
     expect((await repository.check()).components['Node.js Service'],

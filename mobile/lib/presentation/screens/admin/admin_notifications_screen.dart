@@ -1,46 +1,34 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_icons.dart';
 import '../../../data/models/notification_model.dart';
 import '../../../data/repositories/notification_repository.dart';
+import '../../providers/auth_provider.dart';
 import 'broadcast_notification_dialog.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/ustp_app_bar.dart';
 
 class AdminNotificationsScreen extends StatefulWidget {
-  const AdminNotificationsScreen({super.key});
+  const AdminNotificationsScreen({super.key, this.repository});
+
+  final NotificationRepository? repository;
 
   static Future<void> showOverlay(BuildContext context) {
-    return showGeneralDialog<void>(
+    final router = GoRouter.of(context);
+    final role =
+        context.read<AuthProvider>().roleId == 0 ? 'super-admin' : 'admin';
+    return showDialog<void>(
       context: context,
-      barrierDismissible: true,
-      barrierLabel: 'Dismiss notifications',
-      barrierColor: Colors.transparent,
-      transitionDuration: const Duration(milliseconds: 160),
-      pageBuilder: (context, animation, secondaryAnimation) => Stack(
-        fit: StackFit.expand,
-        children: [
-          Positioned.fill(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 3.5, sigmaY: 3.5),
-              child: ColoredBox(color: Colors.black.withValues(alpha: 0.24)),
-            ),
-          ),
-          Center(
-            child: Dialog(
-              insetPadding:
-                  const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-              backgroundColor: Colors.transparent,
-              child: const AdminNotificationsOverlay(),
-            ),
-          ),
-        ],
+      builder: (context) => AdminNotificationsOverlay(
+        onOpen: (item) {
+          Navigator.of(context).pop();
+          router.push(
+              '/$role/${item.relatedCheckId != null ? 'documents' : 'notifications'}');
+        },
       ),
-      transitionBuilder: (context, animation, secondaryAnimation, child) =>
-          FadeTransition(opacity: animation, child: child),
     );
   }
 
@@ -50,7 +38,7 @@ class AdminNotificationsScreen extends StatefulWidget {
 }
 
 class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
-  final NotificationRepository _repository = NotificationRepository();
+  late final _repository = widget.repository ?? NotificationRepository();
   bool _isLoading = true;
   bool _isMarkingRead = false;
   String? _error;
@@ -119,7 +107,9 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
       await _repository.markAsRead(item.id);
       if (mounted) {
         setState(() {
-          _notifications = _notifications.map((n) => n.id == item.id ? _asRead(n) : n).toList();
+          _notifications = _notifications
+              .map((n) => n.id == item.id ? _asRead(n) : n)
+              .toList();
         });
       }
     }
@@ -151,121 +141,123 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
         showNotificationBadge: false,
         onNotificationTap: () async {},
       ),
-      body: _isLoading
-          ? const Center(
-              child: CircularProgressIndicator(color: AppColors.ustpNavy))
-          : _error != null && _notifications.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Text(_error!, textAlign: TextAlign.center),
-                      const SizedBox(height: 12),
-                      FilledButton(
-                        onPressed: _loadNotifications,
-                        child: const Text('Retry'),
-                      ),
-                    ]),
-                  ),
-                )
-              : _notifications.isEmpty
-                  ? const EmptyState(
-                      title: 'No notifications',
-                      subtitle: 'You are all caught up!',
-                      icon: AppIcons.notifications,
-                    )
-                  : RefreshIndicator(
-                      color: AppColors.ustpNavy,
-                      onRefresh: _loadNotifications,
-                      child: ListView(
-                        padding: const EdgeInsets.all(16),
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text(
-                                'Notifications',
-                                style: TextStyle(
-                                  fontFamily: 'Poppins',
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColors.ustpNavy,
-                                ),
-                              ),
-                              TextButton(
-                                onPressed:
-                                    _isMarkingRead ? null : _markAllAsRead,
-                                child: Text(
-                                  _isMarkingRead
-                                      ? 'Marking...'
-                                      : 'Mark all as read',
-                                  style: TextStyle(
-                                    fontFamily: 'Inter',
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppColors.info,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          if (_error != null)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: Text(
-                                _error!,
-                                style: const TextStyle(
-                                  color: AppColors.error,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                          ..._notifications.map(
-                              (item) => _buildNotificationCard(item, context)),
-                        ],
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: const Text(
+                      'Notifications',
+                      style: TextStyle(
+                        fontFamily: 'Poppins',
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ustpNavy,
                       ),
                     ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () async {
-          await BroadcastNotificationDialog.show(context);
-          if (mounted) _loadNotifications();
-        },
-        backgroundColor: AppColors.ustpNavy,
-        foregroundColor: AppColors.ustpWhite,
-        icon: const Icon(Icons.campaign_outlined),
-        label: const Text('Broadcast'),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _isMarkingRead ||
+                          !_notifications.any((item) => !item.isRead)
+                      ? null
+                      : _markAllAsRead,
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.ustpNavy,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    textStyle: const TextStyle(fontSize: 12),
+                  ),
+                  child: Text(_isMarkingRead ? 'Marking…' : 'Mark all as read'),
+                ),
+                IconButton(
+                  tooltip: 'Broadcast',
+                  color: AppColors.ustpNavy,
+                  icon: const Icon(Icons.campaign_outlined),
+                  onPressed: () async {
+                    await BroadcastNotificationDialog.show(context);
+                    if (mounted) _loadNotifications();
+                  },
+                ),
+              ],
+            ),
+          ),
+          Expanded(child: _buildInbox()),
+        ],
       ),
     );
   }
 
-  Widget _buildNotificationCard(NotificationModel item, BuildContext context) {
+  Widget _buildInbox() {
+    return _isLoading
+        ? const Center(
+            child: CircularProgressIndicator(color: AppColors.ustpNavy))
+        : _error != null && _notifications.isEmpty
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Text(_error!, textAlign: TextAlign.center),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: _loadNotifications,
+                      child: const Text('Retry'),
+                    ),
+                  ]),
+                ),
+              )
+            : _notifications.isEmpty
+                ? const EmptyState(
+                    title: 'No notifications',
+                    subtitle: 'You are all caught up!',
+                    icon: AppIcons.notifications,
+                  )
+                : RefreshIndicator(
+                    color: AppColors.ustpNavy,
+                    onRefresh: _loadNotifications,
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                      children: [
+                        if (_error != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text(
+                              _error!,
+                              style: const TextStyle(
+                                color: AppColors.error,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        ..._notifications.map(_buildNotificationCard),
+                      ],
+                    ),
+                  );
+  }
+
+  Widget _buildNotificationCard(NotificationModel item) {
     final timeText = _getTimeText(item.createdAt);
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: item.isRead ? AppColors.ustpWhite : const Color(0xFFFEF9C3),
-        borderRadius: BorderRadius.circular(16),
+        color: item.isRead ? AppColors.ustpWhite : const Color(0xFFFFF8E5),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: item.isRead
               ? AppColors.ustpMuted.withValues(alpha: 0.15)
               : AppColors.ustpGold.withValues(alpha: 0.5),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.all(6),
             decoration: BoxDecoration(
               color: item.isRead
                   ? AppColors.ustpLight
@@ -274,41 +266,41 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
             ),
             child: Icon(
               AppIcons.notifications,
-              size: 20,
+              size: 16,
               color: item.isRead ? AppColors.ustpMuted : AppColors.ustpDark,
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 2,
               children: [
                 Text(
                   item.title,
                   style: const TextStyle(
                     fontFamily: 'Poppins',
-                    fontSize: 14,
+                    fontSize: 13,
                     fontWeight: FontWeight.bold,
                     color: AppColors.ustpDark,
-                    height: 1.3,
+                    height: 1.2,
                   ),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  item.message,
-                  style: const TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 12,
-                    color: AppColors.ustpDark,
-                    height: 1.35,
+                if (item.message.trim().isNotEmpty)
+                  Text(
+                    item.message,
+                    style: const TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 12,
+                      color: AppColors.ustpDark,
+                      height: 1.2,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 6),
                 Text(
                   '$timeText${item.relatedUserCode == null ? '' : ' - ${item.relatedUserCode}'}',
                   style: const TextStyle(
                     fontFamily: 'Inter',
-                    fontSize: 12,
+                    fontSize: 11,
                     color: AppColors.ustpMuted,
                   ),
                 ),
@@ -318,8 +310,8 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
           if (!item.isRead) ...[
             const SizedBox(width: 8),
             Container(
-              width: 10,
-              height: 10,
+              width: 7,
+              height: 7,
               decoration: const BoxDecoration(
                 color: AppColors.ustpGold,
                 shape: BoxShape.circle,
@@ -344,7 +336,14 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
 }
 
 class AdminNotificationsOverlay extends StatefulWidget {
-  const AdminNotificationsOverlay({super.key});
+  const AdminNotificationsOverlay({
+    super.key,
+    required this.onOpen,
+    this.repository,
+  });
+
+  final ValueChanged<NotificationModel> onOpen;
+  final NotificationRepository? repository;
 
   @override
   State<AdminNotificationsOverlay> createState() =>
@@ -352,9 +351,10 @@ class AdminNotificationsOverlay extends StatefulWidget {
 }
 
 class _AdminNotificationsOverlayState extends State<AdminNotificationsOverlay> {
-  final NotificationRepository _repository = NotificationRepository();
-  bool _isLoading = true;
+  late final _repository = widget.repository ?? NotificationRepository();
+  bool _isLoading = false;
   bool _isMarkingRead = false;
+  bool _isOpening = false;
   String? _error;
   List<NotificationModel> _notifications = [];
   Timer? _refreshTimer;
@@ -375,6 +375,7 @@ class _AdminNotificationsOverlayState extends State<AdminNotificationsOverlay> {
   }
 
   Future<void> _loadNotifications() async {
+    if (_isLoading || _isMarkingRead || _isOpening) return;
     setState(() {
       _isLoading = true;
       _error = null;
@@ -389,15 +390,14 @@ class _AdminNotificationsOverlayState extends State<AdminNotificationsOverlay> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _error =
-            'Could not load notifications. Check your connection and retry.';
+        _error = 'Could not load notifications.';
         _isLoading = false;
       });
     }
   }
 
   Future<void> _markAllAsRead() async {
-    if (_isMarkingRead || !_notifications.any((item) => !item.isRead)) return;
+    if (_isLoading || _isMarkingRead || _isOpening) return;
     setState(() => _isMarkingRead = true);
     try {
       final success = await _repository.markAllAsRead();
@@ -406,6 +406,7 @@ class _AdminNotificationsOverlayState extends State<AdminNotificationsOverlay> {
       setState(() {
         _notifications = _notifications.map(_asRead).toList();
         _isMarkingRead = false;
+        _error = null;
       });
     } catch (_) {
       if (!mounted) return;
@@ -416,39 +417,32 @@ class _AdminNotificationsOverlayState extends State<AdminNotificationsOverlay> {
     }
   }
 
-  Future<void> _markOneAsRead(NotificationModel item) async {
-    if (item.isRead) return;
+  Future<void> _openNotification(NotificationModel item) async {
+    if (_isLoading || _isMarkingRead || _isOpening) return;
+    setState(() => _isOpening = true);
     try {
-      final success = await _repository.markAsRead(item.id);
-      if (!mounted) return;
-      if (!success) throw StateError('Mark as read failed');
-      setState(() {
-        _notifications = _notifications
-            .map((notification) => notification.id == item.id
-                ? _asRead(notification)
-                : notification)
-            .toList();
-        _error = null;
-      });
+      if (!item.isRead && !await _repository.markAsRead(item.id)) {
+        throw StateError('Mark as read failed');
+      }
     } catch (_) {
       if (!mounted) return;
-      setState(() => _error = 'Could not update this notification. Try again.');
-    }
-  }
-
-  Future<void> _openNotification(NotificationModel item) async {
-    if (!item.isRead) {
-      await _markOneAsRead(item);
+      setState(() {
+        _error = 'Could not update this notification. Try again.';
+        _isOpening = false;
+      });
+      return;
     }
     if (!mounted) return;
-    if (Navigator.of(context).canPop()) {
-      Navigator.of(context).pop();
-    }
-    if (item.relatedCheckId != null) {
-      context.push('/admin/documents');
-    } else {
-      context.push('/admin/notifications');
-    }
+    final read = item.isRead ? item : _asRead(item);
+    setState(() {
+      _isOpening = false;
+      _error = null;
+      _notifications = _notifications
+          .map((notification) =>
+              notification.id == read.id ? read : notification)
+          .toList();
+    });
+    widget.onOpen(read);
   }
 
   NotificationModel _asRead(NotificationModel item) => NotificationModel(
@@ -467,192 +461,166 @@ class _AdminNotificationsOverlayState extends State<AdminNotificationsOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    final maxHeight = MediaQuery.sizeOf(context).height * 0.72;
-    return Container(
-      constraints: BoxConstraints(maxHeight: maxHeight),
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-      decoration: BoxDecoration(
-        color: AppColors.ustpWhite,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.18),
-            blurRadius: 22,
-            offset: const Offset(0, 8),
-          ),
-        ],
+    final busy = _isLoading || _isMarkingRead || _isOpening;
+    final hasUnread = _notifications.any((item) => !item.isRead);
+
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+      constraints: BoxConstraints(
+        maxWidth: 420,
+        maxHeight: MediaQuery.sizeOf(context).height * .72,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Notifications',
-                  style: TextStyle(
-                    fontFamily: 'Poppins',
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.ustpNavy,
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: 'Close notifications',
-                onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Icons.close_rounded, size: 18),
-                style: IconButton.styleFrom(
-                  backgroundColor: AppColors.ustpLight,
-                  foregroundColor: AppColors.ustpMuted,
-                  minimumSize: const Size(30, 30),
-                  padding: EdgeInsets.zero,
-                  visualDensity: VisualDensity.compact,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-              ),
-            ],
-          ),
-          TextButton(
-            onPressed: _isMarkingRead ? null : _markAllAsRead,
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.ustpNavy,
-              padding: EdgeInsets.zero,
-              minimumSize: const Size(0, 24),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            child: _isMarkingRead
-                ? const SizedBox(
-                    width: 13,
-                    height: 13,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Text(
-                    'Mark all as read',
+      backgroundColor: AppColors.ustpWhite,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Notifications',
                     style: TextStyle(
-                        fontSize: 9, decoration: TextDecoration.underline),
+                      fontFamily: 'Poppins',
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.ustpNavy,
+                    ),
                   ),
-          ),
-          Divider(
-              height: 10, color: AppColors.ustpMuted.withValues(alpha: 0.2)),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(_error!,
-                  style: const TextStyle(fontSize: 9, color: AppColors.error)),
+                ),
+                IconButton(
+                  tooltip: 'Close notifications',
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
             ),
-          if (_isLoading)
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(
-                  child: CircularProgressIndicator(color: AppColors.ustpNavy)),
-            )
-          else if (_notifications.isEmpty)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 28),
-              alignment: Alignment.center,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    _error == null
-                        ? 'All caught up.'
-                        : 'Notifications unavailable.',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                        fontSize: 11, color: AppColors.ustpMuted),
-                  ),
-                  if (_error != null)
-                    TextButton(
-                        onPressed: _loadNotifications,
-                        child: const Text('Retry')),
-                ],
-              ),
-            )
-          else
+            const Divider(height: 1),
             Flexible(
-              child: ListView.separated(
+              child: ListView(
+                padding: const EdgeInsets.only(top: 8),
                 shrinkWrap: true,
-                itemCount: _notifications.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 6),
-                itemBuilder: (context, index) {
-                  final item = _notifications[index];
-                  final unread = !item.isRead;
-                  return Material(
-                    color:
-                        unread ? const Color(0xFFFFF8E5) : AppColors.ustpWhite,
-                    borderRadius: BorderRadius.circular(8),
-                    child: InkWell(
-                      onTap: () => _openNotification(item),
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 8),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: const Color(0xFFE4EAF1)),
+                children: [
+                  if (_notifications.isEmpty && _isLoading)
+                    const Padding(
+                      padding: EdgeInsets.all(20),
+                      child: Center(
+                        child: CircularProgressIndicator(
+                          color: AppColors.ustpNavy,
+                          semanticsLabel: 'Loading notifications',
                         ),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 28,
-                              height: 28,
-                              decoration: BoxDecoration(
-                                color: unread
-                                    ? AppColors.ustpGold.withValues(alpha: 0.18)
-                                    : AppColors.ustpLight,
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                Icons.notifications_active_outlined,
-                                size: 15,
-                                color: unread
-                                    ? AppColors.ustpGold
-                                    : AppColors.ustpMuted,
-                              ),
+                      ),
+                    )
+                  else if (_error != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Column(
+                        children: [
+                          Text(
+                            _error!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: AppColors.ustpDark,
+                              fontSize: 13,
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(item.title,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                          fontFamily: 'Inter',
-                                          fontSize: 9,
-                                          fontWeight: FontWeight.w600,
-                                          color: AppColors.ustpDark)),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '${_timeAgo(item.createdAt)}${item.relatedUserCode == null ? '' : ' - ${item.relatedUserCode}'}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                        fontFamily: 'Inter',
-                                        fontSize: 7,
-                                        color: AppColors.ustpMuted),
-                                  ),
-                                ],
-                              ),
+                          ),
+                          if (_notifications.isEmpty)
+                            TextButton(
+                              onPressed: _loadNotifications,
+                              child: const Text('Retry'),
                             ),
-                            if (unread) ...[
-                              const SizedBox(width: 6),
-                              const Icon(Icons.circle,
-                                  size: 6, color: AppColors.ustpGold),
-                            ],
-                          ],
+                        ],
+                      ),
+                    )
+                  else if (_notifications.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 20),
+                      child: Text(
+                        'You’re all caught up.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: AppColors.ustpMuted),
+                      ),
+                    ),
+                  if (hasUnread)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: busy ? null : _markAllAsRead,
+                        child: Text(
+                          _isMarkingRead
+                              ? 'Marking as read…'
+                              : 'Mark all as read',
                         ),
                       ),
                     ),
-                  );
-                },
+                  for (final item in _notifications)
+                    _notificationTile(item, enabled: !busy),
+                ],
               ),
             ),
-        ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _notificationTile(NotificationModel item, {required bool enabled}) {
+    final unread = !item.isRead;
+    final details = [
+      _timeAgo(item.createdAt),
+      if (item.relatedUserCode != null) item.relatedUserCode!,
+    ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Material(
+        borderRadius: BorderRadius.circular(10),
+        color: unread ? const Color(0xFFFFF8E5) : AppColors.ustpLight,
+        child: ListTile(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+          onTap: enabled ? () => _openNotification(item) : null,
+          leading: Icon(
+            unread
+                ? Icons.notifications_active_outlined
+                : Icons.notifications_none,
+            size: 20,
+            color: AppColors.ustpNavy,
+            semanticLabel: unread ? 'Unread' : null,
+          ),
+          title: Text(
+            item.title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: AppColors.ustpDark,
+              fontSize: 13,
+              fontWeight: unread ? FontWeight.w700 : FontWeight.w500,
+            ),
+          ),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (item.message.trim().isNotEmpty)
+                Text(
+                  item.message,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style:
+                      const TextStyle(color: AppColors.ustpDark, fontSize: 12),
+                ),
+              Text(
+                details,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style:
+                    const TextStyle(color: AppColors.ustpMuted, fontSize: 11),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

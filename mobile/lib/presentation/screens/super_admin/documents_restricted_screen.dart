@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../data/repositories/system_health_repository.dart';
+import '../../navigation/super_admin_shell.dart';
 import '../../widgets/ustp_app_bar.dart';
 import '../admin/admin_notifications_screen.dart';
 
@@ -19,8 +20,7 @@ class DocumentsRestrictedScreen extends StatefulWidget {
       _DocumentsRestrictedScreenState();
 }
 
-class _DocumentsRestrictedScreenState
-    extends State<DocumentsRestrictedScreen> {
+class _DocumentsRestrictedScreenState extends State<DocumentsRestrictedScreen> {
   late final SystemHealthRepository _healthRepository;
 
   bool _isRefreshing = false;
@@ -75,7 +75,7 @@ class _DocumentsRestrictedScreenState
 
   String _formatTimestamp(DateTime? dateTime) {
     if (dateTime == null) return 'Not recorded';
-    return DateFormat('MMM j, y HH:mm:ss').format(dateTime);
+    return DateFormat('MMM d, y HH:mm:ss').format(dateTime);
   }
 
   void _showStorageStatusModal() {
@@ -341,6 +341,10 @@ class _DocumentsRestrictedScreenState
   }
 
   void _showServiceHealthModal() {
+    final services = [
+      for (final name in SystemHealthStatus.dashboardServiceNames)
+        if (_components[name] case final String status) (name, status),
+    ];
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -376,7 +380,7 @@ class _DocumentsRestrictedScreenState
               ],
             ),
             const Divider(height: 24),
-            if (_components.isEmpty)
+            if (services.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 16),
                 child: Center(
@@ -384,14 +388,14 @@ class _DocumentsRestrictedScreenState
                 ),
               )
             else
-              for (final entry in _components.entries)
+              for (final (name, status) in services)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        entry.key,
+                        name,
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w500,
@@ -402,17 +406,17 @@ class _DocumentsRestrictedScreenState
                         padding: const EdgeInsets.symmetric(
                             horizontal: 10, vertical: 4),
                         decoration: BoxDecoration(
-                          color: entry.value == 'Operational'
+                          color: status == 'Operational'
                               ? const Color(0xFFECFDF5)
                               : const Color(0xFFFEF2F2),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
-                          entry.value,
+                          status,
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: entry.value == 'Operational'
+                            color: status == 'Operational'
                                 ? AppColors.success
                                 : AppColors.error,
                           ),
@@ -421,78 +425,8 @@ class _DocumentsRestrictedScreenState
                     ],
                   ),
                 ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-                onPressed: () {
-                  Navigator.pop(context);
-                  context.go('/super-admin');
-                },
-                child: const Text('Go to Technical Dashboard'),
-              ),
-            ),
           ],
         ),
-      ),
-    );
-  }
-
-  void _showHelpModal() {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Icons.help_outline_rounded, color: AppColors.ustpNavy),
-            SizedBox(width: 8),
-            Text('Technical Administration'),
-          ],
-        ),
-        content: const SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Super Admin Access Boundaries',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-              ),
-              SizedBox(height: 6),
-              Text(
-                'Super Admins oversee technical system operations, storage health, backup/restore drills, and user accounts.',
-                style: TextStyle(fontSize: 13, color: Color(0xFF475569)),
-              ),
-              SizedBox(height: 12),
-              Text(
-                'Institutional Document Security',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-              ),
-              SizedBox(height: 6),
-              Text(
-                'To preserve audit independence and compliance confidentiality, Super Admins are restricted from viewing, uploading, editing, or sharing institutional QMS document contents.',
-                style: TextStyle(fontSize: 13, color: Color(0xFF475569)),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.ustpNavy,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Got it'),
-          ),
-        ],
       ),
     );
   }
@@ -502,149 +436,151 @@ class _DocumentsRestrictedScreenState
     return Scaffold(
       backgroundColor: const Color(0xFFF8F9FA),
       appBar: UstpAppBar(
-        title: 'Document Storage',
         onProfileTap: () => context.go('/common/profile'),
         onNotificationTap: () => AdminNotificationsScreen.showOverlay(context),
       ),
-      body: RefreshIndicator(
-        color: AppColors.ustpNavy,
-        onRefresh: _loadStorageHealth,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-          children: [
-            // Heading & Subtitle
-            const Text(
-              'Document Storage',
-              style: TextStyle(
-                fontFamily: 'Poppins',
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
-                color: AppColors.ustpDark,
-              ),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Technical administration · no default access to QMS document contents.',
-              style: TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 13,
-                color: Color(0xFF64748B),
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // Storage Notice Box
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: const Color(0xFFEEF5FF),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFDBEAFE)),
-              ),
-              child: const Row(
-                children: [
-                  Icon(
-                    Icons.info_outline_rounded,
-                    color: Color(0xFF1D4ED8),
-                    size: 20,
-                  ),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Super Admin access is limited to technical metadata and storage operations.',
-                      style: TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 13,
-                        color: Color(0xFF1E3A8A),
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 18),
-
-            if (_isRefreshing)
-              const Padding(
-                padding: EdgeInsets.only(bottom: 12),
-                child: LinearProgressIndicator(
-                  minHeight: 2,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            child: Semantics(
+              header: true,
+              child: const Text(
+                'Document Storage',
+                style: TextStyle(
+                  fontFamily: 'Poppins',
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
                   color: AppColors.ustpNavy,
-                  backgroundColor: Colors.transparent,
                 ),
               ),
-
-            // Grid of 3 Storage Metric Cards
-            _StorageCard(
-              icon: Icons.dns_rounded,
-              iconColor: const Color(0xFF2878FF),
-              iconBg: const Color(0xFFEEF5FF),
-              title: 'Storage service',
-              value: _storageStatus,
-              subtext: 'Last check ${_formatTimestamp(_lastCheckedAt)}',
             ),
-            const SizedBox(height: 12),
+          ),
+          Expanded(child: _buildScrollableContent()),
+        ],
+      ),
+    );
+  }
 
-            _StorageCard(
-              icon: Icons.shield_rounded,
-              iconColor: AppColors.success,
-              iconBg: const Color(0xFFECFDF5),
-              title: 'Integrity checks',
-              value: _integrityStatus ?? 'Not run',
-              subtext: _integrityCheckedAt != null
-                  ? 'Last check ${_formatTimestamp(_integrityCheckedAt)}'
-                  : 'Run integrity verification on demand',
+  Widget _buildScrollableContent() {
+    return RefreshIndicator(
+      color: AppColors.ustpNavy,
+      onRefresh: _loadStorageHealth,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        children: [
+          // Storage Notice Box
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEEF5FF),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFDBEAFE)),
             ),
-            const SizedBox(height: 12),
-
-            _StorageCard(
-              icon: Icons.history_rounded,
-              iconColor: const Color(0xFF8B3DFF),
-              iconBg: const Color(0xFFF5F0FF),
-              title: 'Backup / restore drill',
-              value: 'Status verified',
-              subtext:
-                  'Latest successful backup\nNot recorded\n\nLatest successful restore drill\nNot recorded',
-            ),
-            const SizedBox(height: 20),
-
-            // Storage Diagnostics Section
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.03),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
+            child: const Row(
+              children: [
+                Icon(
+                  Icons.info_outline_rounded,
+                  color: Color(0xFF1D4ED8),
+                  size: 16,
+                ),
+                SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    'Super Admin access: technical metadata and storage operations only.',
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 12,
+                      color: Color(0xFF1E3A8A),
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
-                ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+
+          if (_isRefreshing)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: LinearProgressIndicator(
+                minHeight: 2,
+                color: AppColors.ustpNavy,
+                backgroundColor: Colors.transparent,
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFFBEB),
-                          borderRadius: BorderRadius.circular(9),
-                        ),
-                        child: const Icon(
-                          Icons.analytics_rounded,
-                          size: 20,
-                          color: Color(0xFFD97706),
-                        ),
+            ),
+
+          _StorageCard(
+            icon: Icons.dns_rounded,
+            iconColor: const Color(0xFF2878FF),
+            iconBg: const Color(0xFFEEF5FF),
+            title: 'Storage service',
+            value: _storageStatus,
+            subtext: 'Last check ${_formatTimestamp(_lastCheckedAt)}',
+          ),
+          const SizedBox(height: 8),
+
+          _StorageCard(
+            icon: Icons.shield_rounded,
+            iconColor: AppColors.success,
+            iconBg: const Color(0xFFECFDF5),
+            title: 'Integrity checks',
+            value: _integrityStatus ?? 'Not run',
+            subtext: _integrityCheckedAt != null
+                ? 'Last check ${_formatTimestamp(_integrityCheckedAt)}'
+                : 'Run integrity verification on demand',
+          ),
+          const SizedBox(height: 8),
+
+          _StorageCard(
+            icon: Icons.history_rounded,
+            iconColor: const Color(0xFF8B3DFF),
+            iconBg: const Color(0xFFF5F0FF),
+            title: 'Backup / restore drill',
+            value: 'Not recorded',
+            subtext: 'Successful backup and restore drill',
+          ),
+          const SizedBox(height: 12),
+
+          // Storage Diagnostics Section
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.03),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFFBEB),
+                        borderRadius: BorderRadius.circular(9),
                       ),
-                      const SizedBox(width: 10),
-                      const Text(
+                      child: const Icon(
+                        Icons.analytics_rounded,
+                        size: 20,
+                        color: Color(0xFFD97706),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Text(
                         'Storage diagnostics',
                         style: TextStyle(
                           fontFamily: 'Poppins',
@@ -653,95 +589,94 @@ class _DocumentsRestrictedScreenState
                           color: AppColors.ustpDark,
                         ),
                       ),
-                    ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                _diagnosticRow(
+                  _DiagnosticButton(
+                    icon: Icons.info_outline_rounded,
+                    label: 'Storage status',
+                    onTap: _showStorageStatusModal,
                   ),
-                  const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      _DiagnosticChip(
-                        icon: Icons.info_outline_rounded,
-                        label: 'Storage status',
-                        onTap: _showStorageStatusModal,
-                      ),
-                      _DiagnosticChip(
-                        icon: Icons.fact_check_outlined,
-                        label: 'Integrity metadata',
-                        onTap: _showIntegrityModal,
-                      ),
-                      _DiagnosticChip(
-                        icon: Icons.health_and_safety_outlined,
-                        label: 'Service health',
-                        onTap: _showServiceHealthModal,
-                      ),
-                      _DiagnosticChip(
-                        icon: Icons.help_outline_rounded,
-                        label: 'Help',
-                        onTap: _showHelpModal,
-                      ),
-                    ],
+                  _DiagnosticButton(
+                    icon: Icons.fact_check_outlined,
+                    label: 'Integrity metadata',
+                    onTap: _showIntegrityModal,
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(height: 6),
+                _diagnosticRow(
+                  _DiagnosticButton(
+                    icon: Icons.health_and_safety_outlined,
+                    label: 'Service health',
+                    onTap: _showServiceHealthModal,
+                  ),
+                  _DiagnosticButton(
+                    icon: Icons.help_outline_rounded,
+                    label: 'Help',
+                    onTap: () => context.go(SuperAdminSection.help.path),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 16),
+          ),
+          const SizedBox(height: 16),
 
-            // Restricted document content card
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFFECACA)),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFEF2F2),
-                      borderRadius: BorderRadius.circular(9),
-                    ),
-                    child: const Icon(
-                      Icons.lock_outline_rounded,
-                      size: 20,
-                      color: AppColors.error,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Restricted document content',
-                          style: TextStyle(
-                            fontFamily: 'Poppins',
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.ustpDark,
-                          ),
-                        ),
-                        SizedBox(height: 4),
-                        Text(
-                          'Super Admins cannot browse, edit, share, or upload institutional audit documents.',
-                          style: TextStyle(
-                            fontFamily: 'Inter',
-                            fontSize: 13,
-                            color: Color(0xFF64748B),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+          // Restricted document content card
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFFECACA)),
             ),
-          ],
-        ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF2F2),
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: const Icon(
+                    Icons.lock_outline_rounded,
+                    size: 20,
+                    color: AppColors.error,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Restricted document content',
+                        style: TextStyle(
+                          fontFamily: 'Poppins',
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.ustpDark,
+                        ),
+                      ),
+                      SizedBox(height: 4),
+                      Text(
+                        'Super Admins cannot browse, edit, share, or upload institutional audit documents.',
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 13,
+                          color: Color(0xFF64748B),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -767,63 +702,54 @@ class _StorageCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: iconBg,
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: Icon(icon, size: 20, color: iconColor),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                title,
-                style: const TextStyle(
-                  fontFamily: 'Poppins',
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.ustpDark,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            value,
-            style: const TextStyle(
-              fontFamily: 'Poppins',
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              color: AppColors.ustpNavy,
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              color: iconBg,
+              borderRadius: BorderRadius.circular(8),
             ),
+            child: Icon(icon, size: 16, color: iconColor),
           ),
-          const SizedBox(height: 4),
-          Text(
-            subtext,
-            style: const TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 12,
-              color: Color(0xFF64748B),
-              height: 1.4,
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 3,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 3,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(title,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.ustpDark,
+                        )),
+                    Text(value,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.ustpNavy,
+                        )),
+                  ],
+                ),
+                Text(subtext,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.ustpMuted,
+                    )),
+              ],
             ),
           ),
         ],
@@ -832,12 +758,20 @@ class _StorageCard extends StatelessWidget {
   }
 }
 
-class _DiagnosticChip extends StatelessWidget {
+Widget _diagnosticRow(Widget first, Widget second) => IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [Expanded(child: first), Expanded(child: second)],
+      ),
+    );
+
+class _DiagnosticButton extends StatelessWidget {
   final IconData icon;
   final String label;
   final VoidCallback onTap;
 
-  const _DiagnosticChip({
+  const _DiagnosticButton({
     required this.icon,
     required this.label,
     required this.onTap,
@@ -845,20 +779,25 @@ class _DiagnosticChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ActionChip(
-      avatar: Icon(icon, size: 16, color: AppColors.ustpNavy),
-      label: Text(
-        label,
-        style: const TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w500,
-          color: AppColors.ustpDark,
-        ),
-      ),
-      backgroundColor: const Color(0xFFF1F5F9),
-      side: const BorderSide(color: Color(0xFFCBD5E1)),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+    return OutlinedButton(
       onPressed: onTap,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppColors.ustpNavy,
+        backgroundColor: const Color(0xFFF1F5F9),
+        side: const BorderSide(color: Color(0xFFCBD5E1)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        minimumSize: const Size(0, 44),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+      ),
+      child: Row(
+        spacing: 7,
+        children: [
+          Icon(icon, size: 16),
+          Expanded(child: Text(label)),
+        ],
+      ),
     );
   }
 }

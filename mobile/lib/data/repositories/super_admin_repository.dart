@@ -4,10 +4,19 @@ import '../../core/network/api_response.dart';
 import '../models/super_admin_dashboard_model.dart';
 
 class TechnicalDashboardMetrics {
-  final int totalUsers;
-  final int activeUsers;
+  final int? totalUsers;
+  final int? activeUsers;
   final int totalDepts;
   final List<UserGrowthData> userGrowth;
+
+  int? get inactiveAccounts {
+    final total = totalUsers;
+    final active = activeUsers;
+    if (total == null || active == null || active < 0 || active > total) {
+      return null;
+    }
+    return total - active;
+  }
 
   const TechnicalDashboardMetrics({
     required this.totalUsers,
@@ -30,17 +39,15 @@ class SuperAdminRepository {
       throw const FormatException('Invalid technical dashboard response.');
     }
     final rawTotal = stats['totalUsers'];
-    final totalUsers = rawTotal is num
-        ? rawTotal.toInt()
-        : int.tryParse('$rawTotal') ?? 0;
+    final totalUsers =
+        rawTotal is num ? rawTotal.toInt() : int.tryParse('$rawTotal');
     final rawActive = stats['activeUsers'];
-    final activeUsers = rawActive is num
-        ? rawActive.toInt()
-        : int.tryParse('$rawActive') ?? totalUsers;
+    final activeUsers =
+        rawActive is num ? rawActive.toInt() : int.tryParse('$rawActive');
     final rawDepts = stats['cetDepartments'] ?? stats['totalDepts'];
     final totalDepts = rawDepts is num
         ? rawDepts.toInt()
-        : int.tryParse('$rawDepts') ?? activeUsers;
+        : int.tryParse('$rawDepts') ?? activeUsers ?? totalUsers ?? 0;
 
     final growthList = growth is List ? growth : const [];
     final userGrowth = growthList.map((row) {

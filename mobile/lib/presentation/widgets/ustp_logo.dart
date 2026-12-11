@@ -1,7 +1,39 @@
 import 'package:flutter/material.dart';
+
 import '../../core/constants/app_colors.dart';
 
+class CompliTrackEmblem extends StatelessWidget {
+  const CompliTrackEmblem({super.key, required this.size});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+        dimension: size,
+        child: ClipOval(
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              // Leave a small margin between the web emblem and the circle.
+              Positioned(
+                left: -size * .048,
+                top: -size * .285,
+                width: size * 3.03,
+                child: Image.asset(
+                  'assets/images/complitrack-brand.png',
+                  filterQuality: FilterQuality.high,
+                  excludeFromSemantics: true,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+}
+
 class UstpLogo extends StatelessWidget {
+  static const brandSubtitle = 'USTP QUALITY ASSURANCE';
+
   final bool showEmblem;
   final bool isLightMode;
   final double fontSize;
@@ -12,7 +44,7 @@ class UstpLogo extends StatelessWidget {
     this.showEmblem = true,
     this.isLightMode = false,
     this.fontSize = 20,
-    this.subtitle = 'CLAVERIA CAMPUS / MOBILE',
+    this.subtitle = brandSubtitle,
   });
 
   @override
@@ -25,14 +57,7 @@ class UstpLogo extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         if (showEmblem) ...[
-          SizedBox(
-            width: fontSize * 1.5,
-            height: fontSize * 1.5,
-            child: Image.asset(
-              'assets/images/ustp-logo-mark.png',
-              fit: BoxFit.contain,
-            ),
-          ),
+          CompliTrackEmblem(size: fontSize * 1.75),
           SizedBox(width: fontSize * 0.45),
         ],
 

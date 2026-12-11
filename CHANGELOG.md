@@ -8,6 +8,14 @@ All notable changes to CompliTrack are documented here.
 
 - Compacted the Auditor Corrective Actions list. Search and filters sit at the top with the summary note directly underneath. Shorter rows and compact pagination make room for more records.
 
+- Updated the Flutter Super Admin dashboard with a fixed title, compact metrics, a database overview, and current service health. Added a pill navigation bar with a More menu and shared CompliTrack branding with an unread notification badge.
+- Reworked mobile User Management and Organizational Registry into searchable, sortable tables with filters and pagination. Expanded user details and replaced Add Department with organization registration.
+- Compacted Document Storage, Roles & Permissions, and Notifications. Linked storage Help directly to Help & Standards and aligned the mobile broadcast form and review step with the web announcement workflow.
+
+### Fixed
+
+- Fixed notification loading and kept broadcast forms scrollable without an animated scrollbar. Kept growth chart labels inside their card.
+
 ## [Unreleased] - 2026-12-05
 
 ### Added

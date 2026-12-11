@@ -1,7 +1,9 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+
 import '../../core/constants/app_colors.dart';
 import '../../data/repositories/notification_repository.dart';
 import '../providers/auth_provider.dart';
@@ -24,7 +26,7 @@ class UstpAppBar extends StatefulWidget implements PreferredSizeWidget {
   });
 
   @override
-  Size get preferredSize => const Size.fromHeight(64);
+  Size get preferredSize => Size.fromHeight(title == 'CompliTrack' ? 64 : 82);
 
   @override
   State<UstpAppBar> createState() => _UstpAppBarState();
@@ -41,14 +43,34 @@ class _UstpAppBarState extends State<UstpAppBar> {
       child: SafeArea(
         child: Row(
           children: [
-            UstpLogo(
-              fontSize: 16,
-              subtitle: widget.title != 'CompliTrack'
-                  ? widget.title
-                  : 'CLAVERIA CAMPUS / MOBILE',
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: UstpLogo(fontSize: 16),
+                  ),
+                  if (widget.title != 'CompliTrack') ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      widget.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.ustpWhite,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
-            const Spacer(),
+            const SizedBox(width: 8),
             UstpNotificationButton(
+              key: ValueKey(auth.currentUser?.id),
               showBadge: widget.showNotificationBadge,
               onPressed: () async {
                 if (widget.onNotificationTap != null) {
@@ -93,26 +115,36 @@ class UstpNotificationButton extends StatefulWidget {
     super.key,
     required this.onPressed,
     this.showBadge = true,
+    this.repository,
   });
 
   final FutureOr<void> Function() onPressed;
   final bool showBadge;
+  final NotificationRepository? repository;
 
   @override
   State<UstpNotificationButton> createState() => _UstpNotificationButtonState();
 }
 
-class _UstpNotificationButtonState extends State<UstpNotificationButton> {
-  final NotificationRepository _repository = NotificationRepository();
+class _UstpNotificationButtonState extends State<UstpNotificationButton>
+    with WidgetsBindingObserver {
+  late final NotificationRepository _repository =
+      widget.repository ?? NotificationRepository();
   Timer? _refreshTimer;
-  bool _hasUnread = false;
+  int _unreadCount = 0;
+  bool _loading = false;
+  bool _refreshQueued = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    NotificationRepository.changes.addListener(_refreshUnread);
     _refreshUnread();
-    _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      _refreshUnread();
+    _refreshTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        _refreshUnread();
+      }
     });
   }
 
@@ -123,54 +155,82 @@ class _UstpNotificationButtonState extends State<UstpNotificationButton> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshUnread();
+  }
+
+  @override
   void dispose() {
     _refreshTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    NotificationRepository.changes.removeListener(_refreshUnread);
     super.dispose();
   }
 
   Future<void> _refreshUnread() async {
+    if (!widget.showBadge) return;
+    if (_loading) {
+      _refreshQueued = true;
+      return;
+    }
+    _loading = true;
     try {
-      final notifications = await _repository.getNotifications();
-      if (!mounted) return;
-      setState(() => _hasUnread = notifications.any((item) => !item.isRead));
+      final count = await _repository.getUnreadCount();
+      if (mounted && count != _unreadCount) {
+        setState(() => _unreadCount = count);
+      }
     } catch (_) {
-      if (mounted) setState(() => _hasUnread = false);
+      // Keep the last count until the server can confirm an updated one.
+    } finally {
+      _loading = false;
+      if (mounted && _refreshQueued) {
+        _refreshQueued = false;
+        unawaited(_refreshUnread());
+      }
     }
   }
 
   @override
-  Widget build(BuildContext context) => Material(
-        color: AppColors.ustpWhite.withValues(alpha: 0.12),
-        shape: const CircleBorder(),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: () async {
-            await widget.onPressed();
-            await _refreshUnread();
-          },
-          child: SizedBox(
-            width: 34,
-            height: 34,
-            child: Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.center,
-              children: [
-                const Icon(Icons.notifications_none_rounded,
-                    color: AppColors.ustpWhite, size: 19),
-                if (widget.showBadge && _hasUnread)
-                  Positioned(
-                    right: 5,
-                    top: 5,
-                    child: Container(
-                      width: 7,
-                      height: 7,
-                      decoration: const BoxDecoration(
-                        color: AppColors.error,
-                        shape: BoxShape.circle,
+  Widget build(BuildContext context) => Tooltip(
+        message: widget.showBadge && _unreadCount > 0
+            ? 'Notifications, $_unreadCount unread'
+            : 'Notifications',
+        child: Material(
+          color: AppColors.ustpWhite.withValues(alpha: 0.12),
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: () async {
+              await widget.onPressed();
+              if (mounted) await _refreshUnread();
+            },
+            child: SizedBox(
+              width: 34,
+              height: 34,
+              child: Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.center,
+                children: [
+                  const Icon(
+                    Icons.notifications_none_rounded,
+                    color: AppColors.ustpWhite,
+                    size: 19,
+                  ),
+                  if (widget.showBadge && _unreadCount > 0)
+                    Positioned(
+                      right: -3,
+                      top: -3,
+                      child: ExcludeSemantics(
+                        child: Badge(
+                          backgroundColor: AppColors.error,
+                          textColor: AppColors.ustpWhite,
+                          label:
+                              Text(_unreadCount > 99 ? '99+' : '$_unreadCount'),
+                        ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
