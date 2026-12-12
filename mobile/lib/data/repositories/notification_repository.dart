@@ -13,6 +13,22 @@ class NotificationRepository {
 
   NotificationRepository({Dio? dio}) : _dio = dio ?? ApiClient().dio;
 
+  Future<({List<NotificationModel> items, int last, int unread})>
+      notificationPage(int page) async {
+    final response = await _dio.get('/api/v1/notifications',
+        queryParameters: {'page': page, 'includeSummary': 1});
+    final items = ApiResponse.list(response.data)
+        .map(NotificationModel.fromJson)
+        .toList();
+    final meta = response.data['meta'];
+    return (
+      items: items,
+      last: meta?['lastPage'] as int? ?? 1,
+      unread:
+          meta?['unreadCount'] as int? ?? items.where((n) => !n.isRead).length
+    );
+  }
+
   Future<List<NotificationModel>> getNotifications() async {
     final response = await _dio.get('/api/v1/notifications');
     return ApiResponse.list(response.data)
@@ -60,7 +76,8 @@ class NotificationRepository {
     return data;
   }
 
-  Future<({int recipientCount, String departmentName})> broadcast(
+  Future<({int recipientCount, String departmentName, String? receipt})>
+      broadcast(
     Map<String, dynamic> announcement,
   ) async {
     final response =
@@ -73,6 +90,12 @@ class NotificationRepository {
         'The server returned an invalid broadcast result.',
       );
     }
-    return (recipientCount: count, departmentName: department);
+    return (
+      recipientCount: count,
+      departmentName: department,
+      receipt: data.containsKey('queuedPushCount')
+          ? data['message'] as String?
+          : null
+    );
   }
 }

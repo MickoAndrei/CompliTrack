@@ -11,6 +11,7 @@ import '../../widgets/empty_state.dart';
 import '../../widgets/ustp_app_bar.dart';
 import '../admin/admin_notifications_screen.dart';
 import 'department_edit_form.dart';
+import 'organization_details_dialog.dart';
 import 'organization_registration_form.dart';
 
 class DepartmentManagementScreen extends StatefulWidget {
@@ -302,6 +303,17 @@ class _DepartmentManagementScreenState
   }
 
   Widget _buildTable(bool canManage) {
+    final pagination = DirectoryPagination(
+      total: _total,
+      page: _page,
+      lastPage: _lastPage,
+      pageSize: _pageSize,
+      onPageChanged: (page) => _loadDepartments(page: page),
+      onPageSizeChanged: (size) {
+        setState(() => _pageSize = size);
+        _loadDepartments(page: 1);
+      },
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
       child: Material(
@@ -334,30 +346,22 @@ class _DepartmentManagementScreenState
                 color: AppColors.ustpNavy,
                 onRefresh: _loadDepartments,
                 child: ListView.separated(
-                  padding: EdgeInsets.zero,
+                  padding: EdgeInsets.only(
+                      bottom: MediaQuery.paddingOf(context).bottom),
                   physics: const AlwaysScrollableScrollPhysics(),
-                  itemCount: _departments.length,
+                  itemCount: _departments.length + (canManage ? 0 : 1),
                   separatorBuilder: (_, __) => const Divider(
                     height: 1,
                     color: Color(0xFFE2E8F0),
                   ),
-                  itemBuilder: (context, index) =>
-                      _buildRow(_departments[index], canManage),
+                  itemBuilder: (context, index) => index == _departments.length
+                      ? pagination
+                      : _buildRow(_departments[index], canManage),
                 ),
               ),
             ),
             const Divider(height: 1, color: Color(0xFFE2E8F0)),
-            DirectoryPagination(
-              total: _total,
-              page: _page,
-              lastPage: _lastPage,
-              pageSize: _pageSize,
-              onPageChanged: (page) => _loadDepartments(page: page),
-              onPageSizeChanged: (size) {
-                setState(() => _pageSize = size);
-                _loadDepartments(page: 1);
-              },
-            ),
+            if (canManage) pagination,
           ],
         ),
       ),
@@ -559,36 +563,9 @@ class _DepartmentManagementScreenState
   }
 
   void _showDetails(DepartmentModel department) {
-    final fields = {
-      'Code': department.departmentCode,
-      'Campus': department.campusName,
-      'College': department.collegeName,
-      'Status': department.isActive ? 'Active' : 'Inactive',
-    };
     showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(department.departmentName),
-        scrollable: true,
-        content: SelectionArea(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            spacing: 8,
-            children: [
-              for (final entry in fields.entries)
-                if (entry.value.isNotEmpty)
-                  Text('${entry.key} · ${entry.value}'),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
+      builder: (context) => OrganizationDetailsDialog(department: department),
     );
   }
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../widgets/back_to_top.dart';
 import '../../../core/constants/app_icons.dart';
 import '../../../data/models/notification_model.dart';
 import '../../../data/repositories/notification_repository.dart';
@@ -210,7 +211,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             height: 10,
             color: AppColors.ustpMuted.withValues(alpha: 0.2),
           ),
-          if (_isLoading)
+          if (_isLoading && _notifications.isEmpty)
             const Padding(
               padding: EdgeInsets.all(24),
               child: Center(
@@ -251,17 +252,20 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             )
           else
             Flexible(
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: _notifications.length,
-                itemBuilder: (context, index) {
-                  final notification = _notifications[index];
-                  return _NotificationItem(
-                    notification: notification,
-                    onTap: () => _openNotification(notification),
-                  );
-                },
-              ),
+              child: BackToTopList(
+                  builder: (controller) => ListView.builder(
+                        controller: controller,
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.only(bottom: 80),
+                        itemCount: _notifications.length,
+                        itemBuilder: (context, index) {
+                          final notification = _notifications[index];
+                          return _NotificationItem(
+                            notification: notification,
+                            onTap: () => _openNotification(notification),
+                          );
+                        },
+                      )),
             ),
         ],
       ),

@@ -76,6 +76,39 @@ class AuditWorkflowMongoTest extends TestCase
     }
 
 
+    public function test_mobile_evidence_and_car_release_preserve_original_decision(): void
+    {
+        [$admin, $auditor, $audit] = $this->fixture();
+        $owner = User::create(['fullName' => 'Responsible auditee', 'roleId' => 3, 'isActive' => true, 'departmentId' => $audit->departmentId]);
+        $item = (string) \Illuminate\Support\Str::uuid();
+        $audit->update(['items' => [['id' => $item, 'question' => 'Is it signed?', 'criteria' => 'Manual', 'evidence' => []]]]);
+        $url = '/api/v1/auditor/audits/'.$audit->getKey();
+        $this->actingAs($auditor)->getJson($url)->assertOk()->assertJsonPath('data.items.0.reviewed', false)
+            ->assertJsonPath('data.items.0.owners.0.id', (string) $owner->getKey());
+        $this->getJson($url.'/items/'.$item.'/auditee-evidence')->assertOk()->assertJsonPath('data.files', []);
+        $evaluation = ['action' => 'evaluate', 'item' => 0, 'result' => 'N', 'remarks' => 'Missing signatures',
+            'finding' => 'Two approvals missing', 'shareEvaluation' => true, 'evaluationAuditeeId' => (string) $owner->getKey(),
+            'carPart1' => ['auditDate' => '2026-11-06', 'scope' => 'Register', 'criterion' => 'Manual',
+                'evidence' => 'Rows 1 and 2', 'proposedClassification' => 'minor']];
+        $this->postJson($url, $evaluation + ['version' => 1])->assertUnprocessable();
+        $this->postJson($url, ['action' => 'evidence', 'version' => 1, 'item' => 0, 'method' => 'physical-original',
+            'signature' => 'missing-incomplete', 'notes' => 'Viewed register'])->assertOk();
+        $this->postJson($url, $evaluation + ['version' => 2])->assertOk();
+        $car = ComplianceCheck::firstOrFail();
+        $release = '/api/v1/auditor/cars/'.$car->getKey().'/release';
+        $this->postJson($release, ['version' => 1])->assertConflict();
+        $this->actingAs($admin)->postJson('/api/v1/admin/cars/'.$car->getKey().'/issue-part-1',
+            ['version' => 1, 'classification' => 'major', 'dueDate' => now()->addWeek()->toDateString()])->assertOk();
+        $this->assertSame('proposed', $car->fresh()->correctiveStatus);
+        $this->actingAs($auditor)->getJson('/api/v1/compliance-checks?correctiveActions=1')->assertOk()->assertJsonPath('data.0.releasePending', true);
+        $this->postJson($release, ['version' => 2])->assertOk();
+        $this->postJson($release, ['version' => 2])->assertConflict();
+        $this->assertSame('open', $car->fresh()->correctiveStatus);
+        $car->refresh()->forceFill(['correctiveStatus' => 'officially_closed', 'verificationHistory' => [['result' => 'pass']],
+            'officialClosure' => ['approvalReference' => 'TEST']])->save();
+        $this->getJson($url)->assertOk()->assertJsonPath('data.items.0.result', 'N')->assertJsonPath('data.items.0.car.resolved', true);
+    }
+
     private function fixture(): array
     {
         $department = Department::create(['ownershipVerified' => true, 'departmentName' => 'Test IT', 'collegeName' => 'CET', 'isActive' => true]);
@@ -154,13 +187,19 @@ class AuditWorkflowMongoTest extends TestCase
         $this->get($closureDetail.'&history=1')->assertOk()->assertSee('data-car-tab="verification" aria-selected="true"', false)
             ->assertSee('Corrective action effectiveness verified.')->assertSee('Record ATL concurrence');
 
+        $mobile = '/api/v1/admin/cars';
+        $this->getJson($mobile.'/export?status=closure_review')->assertOk()
+            ->assertJsonCount(1, 'data.rows')->assertJsonCount(14, 'data.headings')
+            ->assertJsonPath('data.rows.0.0', $local->checkCode);
+        $this->getJson($mobile.'/'.$local->getKey())->assertOk()
+            ->assertJsonPath('data.canConcur', true)->assertJsonPath('data.recordVersion', 1);
         $concurrence = ['version' => 1, 'decision' => 'concur', 'remarks' => 'The evidence supports official closure.'];
-        $this->postJson($path.'/'.$foreign->getKey().'/concurrence', $concurrence)->assertNotFound();
-        $this->postJson($path.'/'.$local->getKey().'/concurrence', $concurrence)->assertOk();
+        $this->postJson($mobile.'/'.$foreign->getKey().'/concurrence', $concurrence)->assertNotFound();
+        $this->postJson($mobile.'/'.$local->getKey().'/concurrence', $concurrence)->assertOk();
         $closure = ['version' => 2, 'approvalReference' => 'Signed CAR approval 2026-01', 'closedDate' => $day->toDateString(),
             'remarks' => 'The signed closure approval confirms that the action was effective.'];
         $this->get($closureDetail.'&history=1')->assertOk()->assertSee('Record official closure');
-        $this->postJson($path.'/'.$local->getKey().'/closure', $closure)->assertOk();
+        $this->postJson($mobile.'/'.$local->getKey().'/closure', $closure)->assertOk();
         $this->assertSame('officially_closed', $local->fresh()->correctiveStatus);
         $this->get($register.'&status=closure_review')->assertOk()->assertDontSee($local->checkCode);
 
@@ -265,7 +304,7 @@ class AuditWorkflowMongoTest extends TestCase
         $this->postJson($issue, array_replace($issueData, ['dueDate' => now()->subDays(2)->toDateString()]))->assertUnprocessable()
             ->assertJsonValidationErrors('dueDate');
         $this->postJson($issue, array_replace($issueData, ['version' => $issueData['version'] + 1]))->assertConflict();
-        $this->postJson($issue, $issueData)->assertOk();
+        $this->postJson('/api/v1/admin/cars/'.$car->getKey().'/issue-part-1', $issueData)->assertOk();
         $this->postJson($issue, $issueData)->assertConflict();
         $car->refresh();
         $this->assertSame('open', $car->correctiveStatus);

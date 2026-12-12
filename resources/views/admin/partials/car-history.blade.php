@@ -62,7 +62,7 @@
                         <input type="date" name="dueDate" required value="{{ old('dueDate') }}" @error('dueDate') aria-invalid="true" aria-describedby="car-issue-due-error" @enderror>
                         @error('dueDate')<span class="car-issue-error" id="car-issue-due-error" role="alert">{{ $message }}</span>@enderror
                     </label>
-                    <div><button type="submit">Issue CAR</button></div>
+                    <div><button type="submit">{{ ($detail['carPart1']['auditorReleaseRequired'] ?? false) ? 'Approve for auditor release' : 'Issue CAR' }}</button></div>
                 </form>
             @endif
             @if($detail['submittedPlan'] ?? null)

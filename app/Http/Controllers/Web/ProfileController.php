@@ -32,6 +32,10 @@ class ProfileController extends Controller
         $user->save();
         $this->auditLogs->record($request, 'Updated profile name', 'user', $user->getKey());
 
+        if ($request->expectsJson()) {
+            return response()->json(['data' => ['fullName' => $user->fullName]]);
+        }
+
         return back()->with('status', 'Profile details updated.');
     }
 

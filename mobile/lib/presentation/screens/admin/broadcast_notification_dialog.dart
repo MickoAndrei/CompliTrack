@@ -13,11 +13,27 @@ class BroadcastNotificationDialog extends StatefulWidget {
 
   final NotificationRepository? repository;
 
-  static Future<void> show(BuildContext context) => showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (context) => const BroadcastNotificationDialog(),
-      );
+  static Future<void> show(BuildContext context,
+          {NotificationRepository? repository}) =>
+      showModalBottomSheet<void>(
+          context: context,
+          useRootNavigator: true,
+          isScrollControlled: true,
+          useSafeArea: true,
+          enableDrag: false,
+          isDismissible: false,
+          showDragHandle: false,
+          sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
+              ? AnimationStyle.noAnimation
+              : null,
+          constraints: const BoxConstraints(maxWidth: 520),
+          backgroundColor: AppColors.ustpLight,
+          clipBehavior: Clip.antiAlias,
+          shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+          builder: (_) => FractionallySizedBox(
+              heightFactor: .96,
+              child: BroadcastNotificationDialog(repository: repository)));
 
   @override
   State<BroadcastNotificationDialog> createState() =>
@@ -32,6 +48,10 @@ class _BroadcastNotificationDialogState
     'auditees': 'All Auditees',
     'specific': 'Specific recipients',
   };
+  static const _organizationAudiences = {
+    'atl': 'All ATL Admins',
+    'everyone': 'All Users',
+  };
   static const _locations = {
     'Physical Location': 'Physical Location',
     'Online Meeting': 'Online Meeting',
@@ -39,6 +59,7 @@ class _BroadcastNotificationDialogState
     'CompliTrack Portal': 'CompliTrack Portal',
     'Not Applicable': 'Not Applicable',
   };
+  final _scroll = ScrollController();
   final _form = GlobalKey<FormState>();
   final _fields = {
     for (final key in ['title', 'what', 'where', 'how'])
@@ -61,6 +82,7 @@ class _BroadcastNotificationDialogState
 
   @override
   void dispose() {
+    _scroll.dispose();
     for (final field in _fields.values) {
       field.dispose();
     }
@@ -85,23 +107,48 @@ class _BroadcastNotificationDialogState
       ? null
       : '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
 
-  Iterable<Map> _departmentUsers(Map<String, dynamic> options) =>
-      (options['users'] as List).whereType<Map>().where((user) =>
+  Iterable<Map> _departmentUsers(Map<String, dynamic> options) => [
+        ...options['users'] as List,
+        if (_department == 'all') ...?options['atlAdmins'] as List?
+      ].whereType<Map>().where((user) =>
           _department.isNotEmpty &&
           (_department == 'all' || user['departmentId'] == _department));
 
   List<Map> _recipients(Map<String, dynamic> options) =>
-      _departmentUsers(options)
-          .where((user) => switch (_audience) {
-                'auditors' => user['role'] == 2,
-                'auditees' => user['role'] == 3,
-                'specific' => _selected.contains(user['id']),
-                _ => true,
-              })
-          .toList();
+      _audience == 'everyone' && _department == 'all'
+          ? (options['allUserIds'] as List? ?? const [])
+              .whereType<String>()
+              .map<Map>((id) => {'id': id})
+              .toList()
+          : _departmentUsers(options)
+              .where((user) => switch (_audience) {
+                    'all' => user['role'] != 1,
+                    'atl' => user['role'] == 1,
+                    'auditors' => user['role'] == 2,
+                    'auditees' => user['role'] == 3,
+                    'specific' => _selected.contains(user['id']),
+                    _ => true,
+                  })
+              .toList();
 
   void _prepareReview(Map<String, dynamic> options) {
-    if (!_form.currentState!.validate()) return;
+    _resetScroll();
+    setState(() {
+      _error = null;
+    });
+    final invalid = _form.currentState!.validateGranularly();
+    if (invalid.isNotEmpty) {
+      final field = invalid.first;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (field.mounted)
+          Scrollable.ensureVisible(field.context,
+              alignment: 0.15,
+              duration: MediaQuery.disableAnimationsOf(field.context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 200));
+      });
+      return;
+    }
     final recipients = _recipients(options);
     final startDate = _date(_startDate);
     final startTime = _time(_startTime);
@@ -136,7 +183,7 @@ class _BroadcastNotificationDialogState
         'recipientIds': ids,
         'who': _audience == 'specific'
             ? (names.length <= 2000 ? names : '${ids.length} recipients')
-            : _audiences[_audience],
+            : _audiences[_audience] ?? _organizationAudiences[_audience],
         'what': _text('what'),
         'noSchedule': _noSchedule,
         if (!_noSchedule) ...{
@@ -154,6 +201,7 @@ class _BroadcastNotificationDialogState
 
   Future<void> _send() async {
     if (_sending || _review == null) return;
+    _resetScroll();
     setState(() {
       _sending = true;
       _error = null;
@@ -163,7 +211,7 @@ class _BroadcastNotificationDialogState
       if (!mounted) return;
       setState(() {
         final count = result.recipientCount;
-        _success =
+        _success = result.receipt ??
             'Broadcast sent to $count ${count == 1 ? 'recipient' : 'recipients'} in ${result.departmentName}.';
         _sending = false;
       });
@@ -186,7 +234,10 @@ class _BroadcastNotificationDialogState
 
   Future<void> _close() async {
     if (_sending) return;
-    final dirty = _department.isNotEmpty ||
+    final dirty = _priority != 'Medium' ||
+        _location != 'Not Applicable' ||
+        !_noSchedule ||
+        _department.isNotEmpty ||
         _fields.values.any((controller) => controller.text.isNotEmpty);
     if (_success == null && dirty) {
       final discard = await showDialog<bool>(
@@ -212,7 +263,13 @@ class _BroadcastNotificationDialogState
   Widget build(BuildContext context) => PopScope<void>(
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) _close();
+          if (!didPop && !_sending) {
+            if (_review != null && _success == null) {
+              _edit();
+            } else {
+              _close();
+            }
+          }
         },
         child: FutureBuilder<Map<String, dynamic>>(
           future: _options,
@@ -227,188 +284,360 @@ class _BroadcastNotificationDialogState
                   unit['id'] as String: unit['name'] as String,
             };
             final review = _review;
-            return Dialog(
-              insetPadding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
-              backgroundColor: Colors.white,
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 12,
-                  children: [
-                    Text(
-                        review != null && _success == null
-                            ? 'Review announcement'
-                            : 'Broadcast Notification',
-                        style: const TextStyle(
-                            color: AppColors.ustpNavy,
-                            fontSize: 20,
-                            fontWeight: FontWeight.w700)),
-                    Flexible(
-                      child: ScrollConfiguration(
-                        behavior: ScrollConfiguration.of(context)
-                            .copyWith(scrollbars: false),
-                        child: SingleChildScrollView(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            spacing: 10,
-                            children: [
-                              if (_error case final String error)
-                                Semantics(
-                                    liveRegion: true,
-                                    child: Text(error,
-                                        style: const TextStyle(
-                                            color: AppColors.error))),
-                              if (_success case final String message)
-                                Text(message)
-                              else if (snapshot.connectionState ==
-                                  ConnectionState.waiting)
-                                const Center(child: CircularProgressIndicator())
-                              else if (snapshot.hasError)
-                                TextButton(
-                                  onPressed: () => setState(() => _options =
-                                      _repository.getBroadcastOptions()),
-                                  child: const Text(
-                                      'Could not load recipients. Retry'),
-                                )
-                              else if (options != null && departments.isEmpty)
-                                Text(options['departmentUnavailableReason'] ==
-                                        'cluster_assignment_required'
-                                    ? 'Your account needs an active IQA cluster assignment to broadcast.'
-                                    : 'No eligible departments or offices are available for broadcasts.')
-                              else if (review != null)
-                                _preview(review, departments)
-                              else if (options != null)
-                                _composer(options, departments),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    Wrap(
-                      alignment: WrapAlignment.end,
-                      spacing: 8,
-                      children: [
-                        TextButton(
-                          onPressed: _sending
-                              ? null
-                              : review != null && _success == null
-                                  ? () => setState(() {
-                                        _review = null;
-                                        _error = null;
-                                      })
-                                  : _close,
-                          child: Text(_success != null
-                              ? 'Done'
-                              : review != null
-                                  ? 'Back to edit'
-                                  : 'Cancel'),
-                        ),
-                        if (_success == null &&
-                            options != null &&
-                            departments.isNotEmpty)
-                          FilledButton(
-                            onPressed: _sending ||
-                                    snapshot.connectionState ==
-                                        ConnectionState.waiting
-                                ? null
-                                : review == null
-                                    ? () => _prepareReview(options)
-                                    : _send,
-                            child: Text(_sending
-                                ? 'Sending…'
-                                : review == null
-                                    ? 'Review announcement'
-                                    : 'Send broadcast'),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
+            final ready = snapshot.connectionState == ConnectionState.done &&
+                !snapshot.hasError &&
+                options != null &&
+                departments.isNotEmpty;
+            final editing = review == null && _success == null;
+
+            return Padding(
+                padding: EdgeInsets.only(
+                    bottom: MediaQuery.viewInsetsOf(context).bottom),
+                child: SafeArea(
+                    top: false,
+                    child: LayoutBuilder(builder: (context, box) {
+                      final compact = box.maxHeight < 340;
+                      return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Material(
+                                color: Colors.white,
+                                child: Padding(
+                                    padding: EdgeInsets.fromLTRB(16,
+                                        compact ? 2 : 10, 8, compact ? 2 : 10),
+                                    child: Row(children: [
+                                      if (!editing && _success == null)
+                                        IconButton(
+                                            tooltip: 'Back to edit',
+                                            onPressed: _sending ? null : _edit,
+                                            icon: const Icon(
+                                                Icons
+                                                    .arrow_back_ios_new_rounded,
+                                                size: 19)),
+                                      Expanded(
+                                          child: Text(
+                                              _success != null
+                                                  ? 'Announcement sent'
+                                                  : editing
+                                                      ? 'Broadcast Notification'
+                                                      : 'Review announcement',
+                                              maxLines: compact ? 1 : 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                  color: AppColors.ustpNavy,
+                                                  fontSize: compact ? 17 : 20,
+                                                  letterSpacing: -.4,
+                                                  fontWeight:
+                                                      FontWeight.w700))),
+                                      IconButton.filledTonal(
+                                          tooltip: 'Close',
+                                          onPressed: _sending ? null : _close,
+                                          style: IconButton.styleFrom(
+                                              backgroundColor:
+                                                  AppColors.ustpLight,
+                                              foregroundColor:
+                                                  AppColors.ustpNavy),
+                                          icon: const Icon(Icons.close_rounded,
+                                              size: 20))
+                                    ]))),
+                            const Divider(height: 1, color: Color(0xffdee5ee)),
+                            Expanded(
+                                child: Scrollbar(
+                                    controller: _scroll,
+                                    child: SingleChildScrollView(
+                                        controller: _scroll,
+                                        keyboardDismissBehavior:
+                                            ScrollViewKeyboardDismissBehavior
+                                                .onDrag,
+                                        padding: const EdgeInsets.fromLTRB(
+                                            16, 16, 16, 24),
+                                        child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            spacing: 12,
+                                            children: [
+                                              if (_error
+                                                  case final String error)
+                                                Semantics(
+                                                    liveRegion: true,
+                                                    child: Text(error,
+                                                        style: const TextStyle(
+                                                            color: AppColors
+                                                                .error))),
+                                              if (_success
+                                                  case final String message)
+                                                _card([
+                                                  const Icon(
+                                                      Icons
+                                                          .check_circle_outline_rounded,
+                                                      color: Color(0xff047456),
+                                                      size: 44),
+                                                  Text(message,
+                                                      textAlign:
+                                                          TextAlign.center)
+                                                ])
+                                              else if (snapshot
+                                                      .connectionState ==
+                                                  ConnectionState.waiting)
+                                                const Center(
+                                                    child:
+                                                        CircularProgressIndicator())
+                                              else if (snapshot.hasError)
+                                                TextButton(
+                                                    onPressed: () =>
+                                                        setState(() {
+                                                          _options = _repository
+                                                              .getBroadcastOptions();
+                                                        }),
+                                                    child: const Text(
+                                                        'Could not load recipients. Retry'))
+                                              else if (options != null &&
+                                                  departments.isEmpty)
+                                                Text(options[
+                                                            'departmentUnavailableReason'] ==
+                                                        'cluster_assignment_required'
+                                                    ? 'Your account needs an active IQA cluster assignment to broadcast.'
+                                                    : 'No eligible departments or offices are available for broadcasts.')
+                                              else if (review != null)
+                                                _card([
+                                                  _preview(review, departments)
+                                                ])
+                                              else if (options != null)
+                                                _composer(options, departments)
+                                            ])))),
+                            if (ready || _success != null) ...[
+                              const Divider(
+                                  height: 1, color: Color(0xffdee5ee)),
+                              Material(
+                                  color: Colors.white,
+                                  child: Padding(
+                                      padding: EdgeInsets.symmetric(
+                                          horizontal: 16,
+                                          vertical: compact ? 4 : 12),
+                                      child: FilledButton(
+                                          style: FilledButton.styleFrom(
+                                              backgroundColor:
+                                                  AppColors.ustpNavy,
+                                              minimumSize:
+                                                  const Size.fromHeight(48)),
+                                          onPressed: _sending
+                                              ? null
+                                              : _success != null
+                                                  ? _close
+                                                  : review == null
+                                                      ? () => _prepareReview(
+                                                          options!)
+                                                      : _send,
+                                          child: Text(_sending
+                                              ? 'Sending…'
+                                              : _success != null
+                                                  ? 'Done'
+                                                  : editing
+                                                      ? 'Review announcement'
+                                                      : 'Send broadcast'))))
+                            ]
+                          ]);
+                    })));
           },
         ),
       );
+
+  void _edit() {
+    _resetScroll();
+    setState(() {
+      _review = null;
+      _error = null;
+    });
+  }
+
+  void _resetScroll() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  Widget _card(List<Widget> children) => Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: Color(0xffdee5ee))),
+      child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 14,
+              children: children)));
+
+  Widget _section(String title, List<Widget> children) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            Semantics(
+                header: true,
+                child: Text(title,
+                    style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.ustpNavy))),
+            _card(children)
+          ]);
 
   Widget _composer(
       Map<String, dynamic> options, Map<String, String> departments) {
     final recipients = _recipients(options);
     return Form(
-      key: _form,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        spacing: 12,
-        children: [
-          _field('Announcement title', 'title', 160),
-          _select('Department / office', _department, departments, (value) {
-            _department = value;
-            _selected.clear();
-          }),
-          _select(
-              'Priority',
-              _priority,
-              const {'Low': 'Low', 'Medium': 'Medium', 'High': 'High'},
-              (value) => _priority = value),
-          if (_department.isNotEmpty) ...[
-            _select('Recipients', _audience, _audiences, (value) {
-              _audience = value;
-              _selected.clear();
-            }),
-            if (_audience == 'specific')
-              OutlinedButton(
-                  onPressed: () => _pickRecipients(options),
-                  child: const Text('Choose recipients')),
-            Text(
-                '${recipients.length} ${recipients.length == 1 ? 'recipient' : 'recipients'}'),
-          ],
-          _field('What · Announcement', 'what', 2000, lines: 3),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('No specific schedule'),
-            value: _noSchedule,
-            onChanged: (value) => setState(() => _noSchedule = value!),
-          ),
-          if (!_noSchedule) ...[
-            _scheduleButton(
-                'Start date', _date(_startDate), () => _pickDate(start: true)),
-            _scheduleButton(
-                'Start time', _time(_startTime), () => _pickTime(start: true)),
-            _scheduleButton('End date (optional)', _date(_endDate),
-                () => _pickDate(start: false),
-                clear: _endDate == null
-                    ? null
-                    : () => setState(() => _endDate = null)),
-            _scheduleButton('End time (optional)', _time(_endTime),
-                () => _pickTime(start: false),
-                clear: _endTime == null
-                    ? null
-                    : () => setState(() => _endTime = null)),
-          ],
-          _select('Where · Location type', _location, _locations,
-              (value) => _location = value),
-          if (_location != 'Not Applicable')
-            _field('Location details', 'where', 500, required: false),
-          _field('How · Instructions', 'how', 2000, lines: 3),
-        ],
-      ),
-    );
+        key: _form,
+        child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 18,
+            children: [
+              _section('Audience', [
+                _select('Department / office', _department, departments,
+                    (value) {
+                  _department = value;
+                  if (_organizationAudiences.containsKey(_audience))
+                    _audience = 'all';
+                  _selected.clear();
+                }),
+                if (_department.isNotEmpty) ...[
+                  _select('Recipients', _audience, {
+                    if (_department == 'all' &&
+                        (options['allUserIds'] as List?)?.isNotEmpty == true)
+                      'everyone': _organizationAudiences['everyone']!,
+                    ..._audiences,
+                    if (_department == 'all' &&
+                        (options['atlAdmins'] as List?)?.isNotEmpty == true)
+                      'atl': _organizationAudiences['atl']!,
+                  }, (value) {
+                    _audience = value;
+                    _selected.clear();
+                  }),
+                  if (_audience == 'everyone')
+                    const Text(
+                        'All active accounts across all roles, except your own.'),
+                  if (_audience == 'specific')
+                    OutlinedButton(
+                        onPressed: () => _pickRecipients(options),
+                        child: const Text('Choose recipients')),
+                  Semantics(
+                      liveRegion: true,
+                      child: Text(
+                          '${recipients.length} ${recipients.length == 1 ? "recipient" : "recipients"}',
+                          style: const TextStyle(
+                              color: Color(0xff516480),
+                              fontWeight: FontWeight.w600)))
+                ],
+                Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 6,
+                    children: [
+                      const Text('Priority',
+                          style: TextStyle(
+                              color: Color(0xff516480),
+                              fontWeight: FontWeight.w500)),
+                      DecoratedBox(
+                          decoration: BoxDecoration(
+                              color: const Color(0xffe9eef5),
+                              borderRadius: BorderRadius.circular(14)),
+                          child: Padding(
+                              padding: const EdgeInsets.all(3),
+                              child: Row(children: [
+                                for (final value in ['Low', 'Medium', 'High'])
+                                  Expanded(
+                                      child: Semantics(
+                                          selected: _priority == value,
+                                          child: AnimatedContainer(
+                                              duration:
+                                                  MediaQuery.disableAnimationsOf(context)
+                                                      ? Duration.zero
+                                                      : const Duration(
+                                                          milliseconds: 160),
+                                              curve: Curves.easeOut,
+                                              decoration: BoxDecoration(
+                                                  color: _priority == value
+                                                      ? Colors.white
+                                                      : Colors.transparent,
+                                                  borderRadius:
+                                                      BorderRadius.circular(11),
+                                                  boxShadow: _priority == value
+                                                      ? const [
+                                                          BoxShadow(
+                                                              color: Color(
+                                                                  0x1200205b),
+                                                              blurRadius: 5,
+                                                              offset:
+                                                                  Offset(0, 2))
+                                                        ]
+                                                      : []),
+                                              child: TextButton(
+                                                  style: TextButton.styleFrom(
+                                                      padding: EdgeInsets.zero,
+                                                      minimumSize:
+                                                          const Size(0, 44),
+                                                      tapTargetSize:
+                                                          MaterialTapTargetSize
+                                                              .shrinkWrap),
+                                                  onPressed: () =>
+                                                      setState(() => _priority = value),
+                                                  child: FittedBox(fit: BoxFit.scaleDown, child: Text(value, style: TextStyle(color: AppColors.ustpNavy, fontWeight: _priority == value ? FontWeight.w700 : FontWeight.w400)))))))
+                              ])))
+                    ])
+              ]),
+              _section('Message', [
+                _field('Announcement title', 'title', 160),
+                _field('Announcement', 'what', 2000, lines: 3),
+                _field('Instructions', 'how', 2000, lines: 2)
+              ]),
+              _section('Schedule and location', [
+                SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Set a schedule'),
+                    value: !_noSchedule,
+                    onChanged: (v) => setState(() => _noSchedule = !v)),
+                if (!_noSchedule) ...[
+                  _scheduleButton('Start date', _date(_startDate),
+                      () => _pickDate(start: true)),
+                  _scheduleButton('Start time', _time(_startTime),
+                      () => _pickTime(start: true)),
+                  _scheduleButton('End date (optional)', _date(_endDate),
+                      () => _pickDate(start: false),
+                      clear: _endDate == null
+                          ? null
+                          : () => setState(() => _endDate = null)),
+                  _scheduleButton('End time (optional)', _time(_endTime),
+                      () => _pickTime(start: false),
+                      clear: _endTime == null
+                          ? null
+                          : () => setState(() => _endTime = null))
+                ],
+                _select('Location type', _location, _locations,
+                    (v) => _location = v),
+                if (_location != 'Not Applicable')
+                  _field('Location details (optional)', 'where', 500,
+                      required: false)
+              ])
+            ]));
   }
 
   Widget _field(String label, String key, int limit,
           {int lines = 1, bool required = true}) =>
       TextFormField(
+        key: ValueKey(key),
         controller: _fields[key],
+        textCapitalization: TextCapitalization.sentences,
+        buildCounter: (context,
+                {required currentLength,
+                required isFocused,
+                required maxLength}) =>
+            isFocused || currentLength >= limit * 0.9
+                ? Text('$currentLength/$limit',
+                    style: Theme.of(context).textTheme.bodySmall)
+                : null,
         maxLength: limit,
         maxLines: lines,
         decoration: InputDecoration(
             labelText: label,
-            border: const OutlineInputBorder(),
+            filled: true,
+            fillColor: AppColors.ustpLight,
             alignLabelWithHint: lines > 1),
         validator: required
             ? (value) => value?.trim().isNotEmpty == true ? null : 'Required'
@@ -451,8 +680,11 @@ class _BroadcastNotificationDialogState
                         if ('${user['name']}'.toLowerCase().contains(search))
                           CheckboxListTile(
                             title: Text('${user['name']}'),
-                            subtitle:
-                                Text(user['role'] == 2 ? 'Auditor' : 'Auditee'),
+                            subtitle: Text(user['role'] == 1
+                                ? 'ATL Admin'
+                                : user['role'] == 2
+                                    ? 'Auditor'
+                                    : 'Auditee'),
                             value: draft.contains(user['id']),
                             onChanged: (checked) => update(() {
                               final id = user['id'] as String;

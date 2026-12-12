@@ -100,10 +100,19 @@ function Assert-ManagedServices {
         throw 'The scheduler is not managed by start-complitrack.ps1.'
     }
 
+    . (Join-Path $repoRoot 'scripts/push-worker.ps1')
+    $pushPidFile = Join-Path $repoRoot '.push-worker.pid'
+    $managedPushId = 0
+    if (Test-Path -LiteralPath $pushPidFile) {
+        $managedPushId = [int](Get-Content -LiteralPath $pushPidFile -Raw)
+        if (-not (Get-CompliTrackPushWorker $repoRoot | Where-Object { $_.ProcessId -eq $managedPushId })) {
+            $managedPushId = 0
+        }
+    }
     $queueWorkers = @(Get-CimInstance Win32_Process | Where-Object {
         $line = [string]$_.CommandLine
         $line.IndexOf($repoRoot, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
-            $line -match 'artisan.+queue:(work|listen)'
+            $_.ProcessId -ne $managedPushId -and $line -match 'artisan.+queue:(work|listen)'
     })
     if ($queueWorkers.Count -gt 0) {
         throw 'An unmanaged Laravel queue worker is running; automatic switching was stopped.'
@@ -192,8 +201,10 @@ function Test-ServicesHealthy([string]$Environment) {
         $laravelManaged = Test-ManagedProcess (Join-Path $repoRoot '.laravel.pid') 'server.php'
         $realtimeManaged = Test-ManagedProcess (Join-Path $repoRoot '.realtime.pid') 'realtime'
         $schedulerManaged = Test-ManagedProcess (Join-Path $repoRoot '.scheduler.pid') 'schedule:work'
-        if (-not $laravelManaged -or -not $realtimeManaged -or -not $schedulerManaged) {
+        $pushManaged = Test-ManagedProcess (Join-Path $repoRoot '.push-worker.pid') 'queue:work --queue=push'
+        if (-not $pushManaged -or -not $laravelManaged -or -not $realtimeManaged -or -not $schedulerManaged) {
             $missing = @()
+            if (-not $pushManaged) { $missing += 'push' }
             if (-not $laravelManaged) { $missing += 'laravel' }
             if (-not $realtimeManaged) { $missing += 'realtime' }
             if (-not $schedulerManaged) { $missing += 'scheduler' }

@@ -3,6 +3,22 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('broadcast receipt separates inbox counts from queued alerts', () async {
+    final dio = Dio();
+    addTearDown(dio.close);
+    const message = 'Sent to 2 inboxes in Engineering. No phone alerts queued.';
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+      handler.resolve(Response(requestOptions: options, statusCode: 201, data: {
+        'recipientCount': 2,
+        'departmentName': 'Engineering',
+        'queuedPushCount': 0,
+        'message': message,
+      }));
+    }));
+    final result = await NotificationRepository(dio: dio).broadcast({});
+    expect(result.receipt, message);
+  });
+
   test('loads the inbox API response without private recipient fields',
       () async {
     final dio = Dio();

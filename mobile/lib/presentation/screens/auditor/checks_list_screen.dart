@@ -1,675 +1,462 @@
+import 'audit_file_preview.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
+
 import '../../../core/constants/app_colors.dart';
-import '../../../core/constants/app_icons.dart';
 import '../../../data/models/assigned_audit_model.dart';
 import '../../../data/repositories/compliance_repository.dart';
-import '../../widgets/auditor_page_header.dart';
-import '../../widgets/empty_state.dart';
-import '../../widgets/status_badge.dart';
+import '../../widgets/admin_totals.dart';
+import '../../widgets/anchored_picker.dart';
+import '../../widgets/audit_dashboard.dart';
+import '../../widgets/back_to_top.dart';
+import '../../widgets/dashboard_heading.dart';
+import '../../widgets/register_search.dart';
 import '../../widgets/ustp_app_bar.dart';
+import 'audit_workspace.dart';
+import 'historical_checks.dart';
+
+const _statuses = {
+  '': 'All',
+  'draft': 'Draft',
+  'ready': 'Ready',
+  'in_progress': 'In Progress',
+  'submitted': 'Submitted',
+  'returned': 'Returned',
+  'accepted': 'Completed',
+};
+const _blue = Color(0xff205bbc),
+    _green = Color(0xff047456),
+    _amber = Color(0xffac4215),
+    _muted = Color(0xff516480);
 
 class ChecksListScreen extends StatefulWidget {
-  const ChecksListScreen({super.key});
-
+  const ChecksListScreen({super.key, this.initialStatus = '', this.repository});
+  final String initialStatus;
+  final ComplianceRepository? repository;
   @override
   State<ChecksListScreen> createState() => _ChecksListScreenState();
 }
 
 class _ChecksListScreenState extends State<ChecksListScreen> {
-  final _repository = ComplianceRepository();
-  late Future<AssignedAuditsResponseModel> _futureResponse;
-
-  final _searchController = TextEditingController();
-  String _selectedDepartmentId = '';
-  String _selectedStatus = '';
+  late final _repository = widget.repository ?? ComplianceRepository();
+  final _search = TextEditingController();
+  late String _status = widget.initialStatus;
+  String _unit = '';
+  Timer? _timer;
+  int _request = 0;
+  bool _loading = false, _failed = false;
+  AssignedAuditsResponseModel? _page;
+  final _items = <AssignedAuditModel>[];
 
   @override
   void initState() {
     super.initState();
-    _loadAudits();
+    _load();
   }
 
-  void _loadAudits() {
-    _futureResponse = _repository.getAssignedAudits(
-      search: _searchController.text.trim(),
-      departmentId: _selectedDepartmentId,
-      status: _selectedStatus,
-      perPage: 100,
-    );
-  }
-
-  Future<void> _refresh() async {
-    setState(() => _loadAudits());
-    await _futureResponse;
-  }
-
-  void _clearFilters() {
-    setState(() {
-      _searchController.clear();
-      _selectedDepartmentId = '';
-      _selectedStatus = '';
-      _loadAudits();
-    });
+  @override
+  void didUpdateWidget(ChecksListScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialStatus != widget.initialStatus)
+      _reset(widget.initialStatus);
   }
 
   @override
   void dispose() {
-    _searchController.dispose();
+    _timer?.cancel();
+    _search.dispose();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: UstpAppBar(
-        onNotificationTap: () async =>
-            context.go('/auditor/profile/notifications'),
-      ),
-      body: FutureBuilder<AssignedAuditsResponseModel>(
-        future: _futureResponse,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return _AuditsError(onRetry: _refresh);
-          }
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          final response = snapshot.data!;
-          final summary = response.summary;
-          final audits = response.audits;
-          final departments = response.departments;
-
-          return RefreshIndicator(
-            onRefresh: _refresh,
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 32),
-              children: [
-                const AuditorPageHeader(
-                  title: 'My Assigned Audits',
-                  subtitle:
-                      'Manage your checklists, monitor progress, and track submissions.',
-                ),
-                _SummaryCards(summary: summary),
-                const SizedBox(height: 12),
-                _FilterToolbar(
-                  searchController: _searchController,
-                  departments: departments,
-                  selectedDepartmentId: _selectedDepartmentId,
-                  selectedStatus: _selectedStatus,
-                  onSearchSubmitted: (_) => setState(() => _loadAudits()),
-                  onDepartmentChanged: (val) => setState(() {
-                    _selectedDepartmentId = val ?? '';
-                    _loadAudits();
-                  }),
-                  onStatusChanged: (val) => setState(() {
-                    _selectedStatus = val ?? '';
-                    _loadAudits();
-                  }),
-                  onClear: _clearFilters,
-                ),
-                const SizedBox(height: 12),
-                if (audits.isEmpty)
-                  const SizedBox(
-                    height: 280,
-                    child: EmptyState(
-                      title: 'No assigned audits found',
-                      subtitle:
-                          'No audits match your current filters or assignments.',
-                      icon: AppIcons.compliance,
-                    ),
-                  )
-                else
-                  for (final audit in audits)
-                    _AssignedAuditCard(audit: audit),
-              ],
-            ),
-          );
-        },
-      ),
-    );
+  void _reset([String status = '']) {
+    _search.clear();
+    _status = status;
+    _unit = '';
+    _load();
   }
-}
 
-class _SummaryCards extends StatelessWidget {
-  const _SummaryCards({required this.summary});
-
-  final AssignedAuditsSummaryModel summary;
-
-  @override
-  Widget build(BuildContext context) {
-    return GridView.count(
-      crossAxisCount: 2,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      crossAxisSpacing: 8,
-      mainAxisSpacing: 8,
-      childAspectRatio: 2.2,
-      children: [
-        _MetricCard(
-          label: 'TOTAL AUDITS',
-          value: summary.total,
-          icon: AppIcons.compliance,
-          iconColor: AppColors.ustpNavy,
-        ),
-        _MetricCard(
-          label: 'IN PROGRESS',
-          value: summary.inProgress,
-          icon: AppIcons.inProgress,
-          iconColor: AppColors.warning,
-        ),
-        _MetricCard(
-          label: 'AWAITING REVIEW',
-          value: summary.awaitingReview,
-          icon: AppIcons.open,
-          iconColor: AppColors.info,
-        ),
-        _MetricCard(
-          label: 'COMPLETED',
-          value: summary.completed,
-          icon: AppIcons.closed,
-          iconColor: AppColors.success,
-        ),
-      ],
-    );
+  Future<void> _load({bool more = false}) async {
+    _timer?.cancel();
+    final request = ++_request;
+    final page = more ? _page!.currentPage + 1 : 1;
+    setState(() {
+      _loading = true;
+      _failed = false;
+      if (!more) _items.clear();
+    });
+    try {
+      final response = await _repository.getAssignedAudits(
+          page: page,
+          search: _search.text.trim(),
+          departmentId: _unit,
+          status: _status);
+      if (!mounted || request != _request) return;
+      setState(() {
+        _page = response;
+        _items.addAll(response.audits);
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted || request != _request) return;
+      setState(() {
+        _failed = true;
+        _loading = false;
+      });
+    }
   }
-}
 
-class _MetricCard extends StatelessWidget {
-  const _MetricCard({
-    required this.label,
-    required this.value,
-    required this.icon,
-    required this.iconColor,
-  });
-
-  final String label;
-  final int value;
-  final IconData icon;
-  final Color iconColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: AppColors.ustpWhite,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(7),
-            decoration: BoxDecoration(
-              color: AppColors.ustpLight,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(icon, size: 16, color: iconColor),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 8,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.ustpMuted,
-                  ),
-                ),
-                Text(
-                  '$value',
-                  style: const TextStyle(
-                    fontFamily: 'Poppins',
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.ustpDark,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
+  void _changed(String value) {
+    _timer?.cancel();
+    ++_request;
+    setState(() => _loading = true);
+    _timer = Timer(const Duration(milliseconds: 300), _load);
   }
-}
 
-class _FilterToolbar extends StatelessWidget {
-  const _FilterToolbar({
-    required this.searchController,
-    required this.departments,
-    required this.selectedDepartmentId,
-    required this.selectedStatus,
-    required this.onSearchSubmitted,
-    required this.onDepartmentChanged,
-    required this.onStatusChanged,
-    required this.onClear,
-  });
-
-  final TextEditingController searchController;
-  final List<Map<String, String>> departments;
-  final String selectedDepartmentId;
-  final String selectedStatus;
-  final ValueChanged<String> onSearchSubmitted;
-  final ValueChanged<String?> onDepartmentChanged;
-  final ValueChanged<String?> onStatusChanged;
-  final VoidCallback onClear;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: AppColors.ustpWhite,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Column(
-        children: [
-          TextField(
-            controller: searchController,
-            onSubmitted: onSearchSubmitted,
-            style: const TextStyle(fontSize: 11),
-            decoration: InputDecoration(
-              hintText: 'Search audit title, reference, or department...',
-              hintStyle: const TextStyle(fontSize: 10, color: AppColors.ustpMuted),
-              prefixIcon: const Icon(AppIcons.search, size: 16),
-              suffixIcon: searchController.text.isNotEmpty
-                  ? IconButton(
-                      icon: const Icon(AppIcons.close, size: 14),
-                      onPressed: () {
-                        searchController.clear();
-                        onSearchSubmitted('');
-                      },
-                    )
-                  : null,
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: DropdownButtonFormField<String>(
-                  // ignore: deprecated_member_use
-                  value: selectedDepartmentId.isEmpty ? '' : selectedDepartmentId,
-                  isExpanded: true,
-                  style: const TextStyle(fontSize: 10, color: AppColors.ustpDark),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(6),
-                      borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
-                    ),
-                  ),
-                  items: [
-                    const DropdownMenuItem(value: '', child: Text('All Departments')),
-                    for (final dept in departments)
-                      DropdownMenuItem(
-                        value: dept['id'],
-                        child: Text(dept['name'] ?? '', overflow: TextOverflow.ellipsis),
-                      ),
-                  ],
-                  onChanged: onDepartmentChanged,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: DropdownButtonFormField<String>(
-                  // ignore: deprecated_member_use
-                  value: selectedStatus.isEmpty ? '' : selectedStatus,
-                  isExpanded: true,
-                  style: const TextStyle(fontSize: 10, color: AppColors.ustpDark),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(6),
-                      borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
-                    ),
-                  ),
-                  items: const [
-                    DropdownMenuItem(value: '', child: Text('All Statuses')),
-                    DropdownMenuItem(value: 'draft', child: Text('Draft')),
-                    DropdownMenuItem(value: 'ready', child: Text('Ready')),
-                    DropdownMenuItem(value: 'in_progress', child: Text('In Progress')),
-                    DropdownMenuItem(value: 'submitted', child: Text('Submitted')),
-                    DropdownMenuItem(value: 'returned', child: Text('Returned')),
-                    DropdownMenuItem(value: 'accepted', child: Text('Accepted')),
-                  ],
-                  onChanged: onStatusChanged,
-                ),
-              ),
-              if (selectedDepartmentId.isNotEmpty ||
-                  selectedStatus.isNotEmpty ||
-                  searchController.text.isNotEmpty) ...[
-                const SizedBox(width: 6),
-                IconButton(
-                  tooltip: 'Clear Filters',
-                  icon: const Icon(AppIcons.close, size: 16, color: AppColors.error),
-                  onPressed: onClear,
-                ),
-              ],
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AssignedAuditCard extends StatelessWidget {
-  const _AssignedAuditCard({required this.audit});
-
-  final AssignedAuditModel audit;
-
-  @override
-  Widget build(BuildContext context) {
-    final progress = audit.progress;
-    final feedback = audit.feedback;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.fromLTRB(12, 11, 12, 10),
-      decoration: BoxDecoration(
-        color: AppColors.ustpWhite,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  audit.code,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.ustpNavy,
-                  ),
-                ),
-              ),
-              StatusBadge(status: audit.status),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            audit.title,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: AppColors.ustpDark,
-            ),
-          ),
-          const SizedBox(height: 6),
-          _DetailRow(
-            icon: Icons.business,
-            text: audit.department,
-          ),
-          _DetailRow(
-            icon: Icons.calendar_today,
-            text: audit.scheduled,
-          ),
-          if (audit.process.isNotEmpty)
-            _DetailRow(
-              icon: Icons.miscellaneous_services,
-              text: 'Process: ${audit.process}',
-            ),
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: AppColors.ustpLight,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Checklist Progress (${progress.percent}%)',
-                      style: const TextStyle(
-                        fontSize: 9,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.ustpDark,
-                      ),
-                    ),
-                    Text(
-                      '${progress.evaluated} / ${progress.total} evaluated',
-                      style: const TextStyle(
-                        fontSize: 8,
-                        color: AppColors.ustpMuted,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 5),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: progress.total > 0
-                        ? progress.evaluated / progress.total
-                        : 0,
-                    minHeight: 6,
-                    backgroundColor: const Color(0xFFE2E8F0),
-                    valueColor: AlwaysStoppedAnimation<Color>(
-                      _progressColor(audit.status),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    _BadgeChip(
-                      label: '${progress.c} Compliant',
-                      color: AppColors.success,
-                    ),
-                    const SizedBox(width: 5),
-                    _BadgeChip(
-                      label: '${progress.n} Non-Compliant',
-                      color: AppColors.error,
-                    ),
-                    const SizedBox(width: 5),
-                    _BadgeChip(
-                      label: '${progress.o} Observation',
-                      color: AppColors.warning,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          if (feedback != null && feedback.notes.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFEF2F2),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFFCA5A5)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Row(
+  Future<void> _filter() async {
+    FocusScope.of(context).unfocus();
+    var unit = _unit, status = _status;
+    final applied = await showModalBottomSheet<bool>(
+        context: context,
+        useRootNavigator: true,
+        useSafeArea: true,
+        isScrollControlled: true,
+        showDragHandle: true,
+        sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
+            ? AnimationStyle.noAnimation
+            : null,
+        constraints: const BoxConstraints(maxWidth: 480),
+        builder: (ctx) => SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 16,
                     children: [
-                      Icon(Icons.warning_amber_rounded, size: 12, color: AppColors.error),
-                      SizedBox(width: 4),
-                      Text(
-                        'Feedback & Revision Required',
-                        style: TextStyle(
-                          fontSize: 9,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.error,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    feedback.notes,
-                    style: const TextStyle(
-                      fontSize: 9,
-                      color: AppColors.ustpDark,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-          const Padding(
-            padding: EdgeInsets.only(top: 8),
-            child: Divider(height: 1, color: Color(0xFFE2E8F0)),
-          ),
-          const SizedBox(height: 6),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+                      Text('Filter audits',
+                          style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ustpNavy)),
+                      PickerField<String>(
+                          options: {
+                            '': 'All departments & offices',
+                            for (final d in _page!.departments)
+                              d['id']!: d['name']!
+                          },
+                          value: unit,
+                          onChanged: (v) => unit = v,
+                          decoration: const InputDecoration(
+                              labelText: 'Department / office')),
+                      PickerField<String>(
+                          options: {
+                            ..._statuses,
+                            '': 'All statuses',
+                            'ready': 'In Progress — Checklist prepared',
+                            'in_progress': 'In Progress — Evaluation started',
+                            'submitted': 'Submitted — Awaiting ATL Review',
+                            'returned': 'Returned for Revision',
+                            'accepted': 'Accepted / Completed'
+                          },
+                          value: status,
+                          onChanged: (v) => status = v,
+                          decoration:
+                              const InputDecoration(labelText: 'Audit status')),
+                      Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          spacing: 8,
+                          children: [
+                            TextButton(
+                                onPressed: () => Navigator.pop(ctx, false),
+                                child: const Text('Clear filters')),
+                            FilledButton(
+                                onPressed: () => Navigator.pop(ctx, true),
+                                child: const Text('Apply filters')),
+                          ])
+                    ]))));
+    if (!mounted || applied == null) return;
+    if (!applied) {
+      _reset();
+      return;
+    }
+    _unit = unit;
+    _status = status;
+    _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final page = _page;
+    final summary = page?.summary;
+    final more =
+        _items.isNotEmpty && page != null && page.currentPage < page.lastPage;
+    return Scaffold(
+        backgroundColor: AppColors.ustpLight,
+        appBar: const UstpAppBar(),
+        body: RefreshIndicator.adaptive(
+            onRefresh: _load,
+            child: BackToTopList(
+                builder: (controller) => ListView(
+                        controller: controller,
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: EdgeInsets.fromLTRB(16, 16, 16,
+                            80 + MediaQuery.paddingOf(context).bottom),
+                        children: [
+                          Row(children: [
+                            const Expanded(
+                                child: DashboardHeading.workspace(
+                                    'My Assigned Audits')),
+                            IconButton(
+                                tooltip: 'Historical Compliance Records',
+                                onPressed: () =>
+                                    Navigator.of(context, rootNavigator: true)
+                                        .push<void>(MaterialPageRoute(
+                                            builder: (_) => HistoricalChecks(
+                                                repository: _repository))),
+                                icon: const Icon(Icons.history_rounded,
+                                    color: AppColors.ustpNavy)),
+                          ]),
+                          const SizedBox(height: 16),
+                          if (summary != null) ...[
+                            AdminTotals(children: [
+                              AdminTotal('Total\nAssigned', summary.total,
+                                  AppColors.ustpNavy),
+                              AdminTotal(
+                                  'In\nProgress', summary.inProgress, _blue),
+                              AdminTotal('Awaiting\nReview',
+                                  summary.awaitingReview, _amber),
+                              AdminTotal(
+                                  'Completed', summary.completed, _green),
+                            ]),
+                            const SizedBox(height: 16),
+                            SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(spacing: 8, children: [
+                                  for (final option in _statuses.entries)
+                                    ChoiceChip(
+                                        label: Text(option.value),
+                                        selected: _status == option.key,
+                                        onSelected: (_) {
+                                          _status = option.key;
+                                          _load();
+                                        }),
+                                ])),
+                            const SizedBox(height: 8),
+                            RegisterSearch(
+                                controller: _search,
+                                label: 'Search DPM, audit or department',
+                                filtered:
+                                    _unit.isNotEmpty || _status.isNotEmpty,
+                                filterTooltip: 'Filter audits',
+                                onFilter: _filter,
+                                onChanged: _changed,
+                                onSearch: (_) => _load(),
+                                count: (_loading || _failed) && !more
+                                    ? null
+                                    : page!.total,
+                                action: (_unit.isNotEmpty || _status.isNotEmpty)
+                                    ? TextButton(
+                                        onPressed: _reset,
+                                        child: const Text('Clear filters'))
+                                    : null),
+                            if (_items.isNotEmpty) ...[
+                              Text(
+                                  'Progress shows how many checklist items have been evaluated.',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall
+                                      ?.copyWith(color: _muted)),
+                              const SizedBox(height: 12),
+                            ],
+                            if (!_failed && !_loading && _items.isEmpty)
+                              DashboardPanel(
+                                  title: summary.total == 0
+                                      ? 'No Assigned Audits Yet'
+                                      : 'No matching audits',
+                                  child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(summary.total == 0
+                                            ? 'Your audits will appear here when assigned.'
+                                            : 'Try a different title, department, or status.'),
+                                        if (summary.total != 0 &&
+                                            _unit.isEmpty &&
+                                            _status.isEmpty)
+                                          TextButton(
+                                              onPressed: _reset,
+                                              child:
+                                                  const Text('Clear filters')),
+                                      ])),
+                            for (final audit in _items)
+                              Padding(
+                                  key: ValueKey(audit.id),
+                                  padding: const EdgeInsets.only(bottom: 12),
+                                  child:
+                                      _AuditCard(audit, _repository, () async {
+                                    await openAudit(
+                                        context, _repository, audit.id);
+                                    if (mounted) await _load();
+                                  })),
+                          ],
+                          if (_loading)
+                            const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 16),
+                                child: LinearProgressIndicator(
+                                    semanticsLabel: 'Loading assigned audits'))
+                          else if (_failed)
+                            DashboardPanel(
+                                title: 'Assigned audits unavailable',
+                                child: TextButton(
+                                    onPressed: () => _load(more: more),
+                                    child: const Text('Retry loading audits')))
+                          else if (more)
+                            OutlinedButton(
+                                onPressed: () => _load(more: true),
+                                child: Text(
+                                    'Load more audits (${_items.length} of ${page.total})')),
+                        ]))));
+  }
+}
+
+class _AuditCard extends StatelessWidget {
+  const _AuditCard(this.audit, this.repository, this.open);
+  final ComplianceRepository repository;
+  final VoidCallback open;
+  final AssignedAuditModel audit;
+  @override
+  Widget build(BuildContext context) {
+    final a = audit;
+    final progress = a.progress;
+    final percent = progress.percent.clamp(0, 100);
+    final color = switch (a.status) {
+      'accepted' => _green,
+      'returned' => _amber,
+      'draft' => _muted,
+      _ => _blue
+    };
+
+    final feedback = a.feedback;
+    final text = Theme.of(context).textTheme;
+    final review =
+        const ['submitted', 'returned', 'accepted'].contains(a.status);
+    return DashboardPanel(
+        child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 10,
             children: [
-              FilledButton.icon(
-                onPressed: () {
-                  // Link to audit detail / workspace in web parity
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Opening ${audit.code} workspace: ${audit.action}'),
-                      duration: const Duration(seconds: 2),
-                    ),
-                  );
-                },
-                style: FilledButton.styleFrom(
-                  backgroundColor: _actionButtonColor(audit.status),
-                  foregroundColor: AppColors.ustpWhite,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  minimumSize: const Size(80, 28),
-                  textStyle: const TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                icon: const Icon(Icons.arrow_forward, size: 12),
-                label: Text(audit.action),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
+          Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                Text(a.code, style: text.labelMedium?.copyWith(color: _muted)),
+                DecoratedBox(
+                    decoration: BoxDecoration(
+                        color: color.withValues(alpha: .09),
+                        borderRadius: BorderRadius.circular(10)),
+                    child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 5),
+                        child: Text(a.label,
+                            style: text.labelMedium?.copyWith(
+                                color: color, fontWeight: FontWeight.w700)))),
+              ]),
+          if (a.dpms.isNotEmpty) DpmHeading(a.dpms, repository),
+          Text(a.title,
+              style: a.dpms.isNotEmpty
+                  ? text.bodySmall
+                  : text.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700, color: AppColors.ustpNavy)),
+          _fact(Icons.business_outlined, 'Department', a.department),
+          _fact(Icons.calendar_today_outlined, 'Schedule', a.scheduled),
+          _fact(Icons.repeat_rounded, 'Cycle', a.cycle),
+          _fact(Icons.account_tree_outlined, 'Process', a.process),
+          ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(bottom: 12),
+              expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+              title: Text('Scope and objectives',
+                  style: text.titleSmall?.copyWith(color: AppColors.ustpNavy)),
+              shape: const Border(),
+              collapsedShape: const Border(),
+              expansionAnimationStyle: MediaQuery.disableAnimationsOf(context)
+                  ? AnimationStyle.noAnimation
+                  : null,
+              children: [
+                Text('Objectives', style: text.labelMedium),
+                Text(a.objectives),
+                const SizedBox(height: 10),
+                Text('Scope', style: text.labelMedium),
+                Text(a.scope)
+              ]),
+          Wrap(alignment: WrapAlignment.spaceBetween, spacing: 8, children: [
+            const Text('Checklist evaluated'),
+            Text('${progress.evaluated} of ${progress.total} · $percent%',
+                style: const TextStyle(fontWeight: FontWeight.w700))
+          ]),
+          LinearProgressIndicator(
+              value: percent / 100,
+              minHeight: 6,
+              color: color,
+              backgroundColor: const Color(0xffe2e8f0),
+              borderRadius: BorderRadius.circular(4),
+              semanticsLabel: 'Checklist evaluated'),
+          if (review)
+            Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                    color: color.withValues(alpha: .06),
+                    borderRadius: BorderRadius.circular(12)),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 5,
+                    children: [
+                      if (a.status == 'returned') ...[
+                        Text('ATL review feedback',
+                            style: text.titleSmall?.copyWith(color: color)),
+                        if (feedback == null)
+                          const Text(
+                              'Open the workspace to review the return decision.')
+                        else ...[
+                          if (feedback.notes.length > 220)
+                            ExpansionTile(
+                                tilePadding: EdgeInsets.zero,
+                                title: const Text('Read full feedback'),
+                                subtitle: Text(feedback.notes,
+                                    maxLines: 3,
+                                    overflow: TextOverflow.ellipsis),
+                                children: [Text(feedback.notes)])
+                          else
+                            Text(feedback.notes),
+                          if (feedback.at.isNotEmpty)
+                            Text(feedback.at, style: text.bodySmall),
+                        ]
+                      ] else if (a.status == 'submitted') ...[
+                        Text(
+                            a.awaitingAtl
+                                ? 'Awaiting Audit Team Leader Review'
+                                : 'Submitted · Review assignment unavailable',
+                            style: text.titleSmall?.copyWith(color: color)),
+                        const Text(
+                            'Editing is locked until the audit is returned for revision.'),
+                      ] else
+                        const Text(
+                            'Accepted by the Audit Team Leader. Final results are read-only.'),
+                    ])),
+          FilledButton.icon(
+              onPressed: open,
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+              icon: const Icon(Icons.arrow_forward_rounded, size: 17),
+              label: Text(a.action, textAlign: TextAlign.center))
+        ]));
   }
 
-  Color _progressColor(String status) => switch (status) {
-        'accepted' => AppColors.success,
-        'submitted' => AppColors.info,
-        'returned' => AppColors.error,
-        _ => AppColors.ustpNavy,
-      };
-
-  Color _actionButtonColor(String status) => switch (status) {
-        'draft' || 'ready' || 'in_progress' || 'returned' => AppColors.ustpNavy,
-        'submitted' => AppColors.info,
-        'accepted' => AppColors.success,
-        _ => AppColors.ustpNavy,
-      };
-}
-
-class _DetailRow extends StatelessWidget {
-  const _DetailRow({required this.icon, required this.text});
-
-  final IconData icon;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 3),
-      child: Row(
-        children: [
-          Icon(icon, size: 12, color: AppColors.ustpMuted),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 9,
-                color: AppColors.ustpMuted,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _BadgeChip extends StatelessWidget {
-  const _BadgeChip({required this.label, required this.color});
-
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 8,
-          fontWeight: FontWeight.bold,
-          color: color,
-        ),
-      ),
-    );
-  }
-}
-
-class _AuditsError extends StatelessWidget {
-  const _AuditsError({required this.onRetry});
-
-  final Future<void> Function() onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text('Could not load assigned audits.'),
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            onPressed: onRetry,
-            icon: const Icon(AppIcons.refresh),
-            label: const Text('Retry'),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _fact(IconData icon, String label, String value) =>
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(icon, size: 18, color: _muted),
+        const SizedBox(width: 10),
+        Expanded(child: Text(value, semanticsLabel: '$label, $value'))
+      ]);
 }

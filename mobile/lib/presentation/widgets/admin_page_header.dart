@@ -38,7 +38,7 @@ class AdminPageHeader extends StatelessWidget {
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
-                      child: UstpLogo(fontSize: 16),
+                      child: UstpLogo(),
                     ),
                   ),
                   UstpNotificationButton(

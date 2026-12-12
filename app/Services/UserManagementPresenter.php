@@ -67,7 +67,7 @@ class UserManagementPresenter
             'workingDocument' => 'not checked',
         ];
         $activity = $this->technicalAccountActivityQuery($values)
-            ->orderBy('createdAt', 'desc')->limit(20)->get(['action', 'userName', 'createdAt']);
+            ->orderBy('createdAt', 'desc')->limit(20)->get(['action', 'entityType', 'userName', 'createdAt']);
         return [
             'auditPlanPreparation' => $preparation,
             'iqaDesignations' => \App\Models\DesignationReference::where('personId', (string) $user->getKey())->orderBy('createdAt', 'desc')->limit(100)->get()->map(fn ($r) => $r->toArray() + ['clusterName' => app(IqaClusterRegistry::class)->label($r->clusterId)])->values(),
@@ -83,7 +83,12 @@ class UserManagementPresenter
                 },
                 'active' => (bool) $user->isActive,
             ],
-            'activity' => $activity->map(fn ($entry) => ['action' => $entry->action, 'actor' => $entry->userName, 'at' => $entry->createdAt])->values(),
+            'activity' => $activity->map(fn ($entry) => [
+                'action' => $entry->action,
+                'actor' => $entry->userName,
+                'at' => $entry->createdAt,
+                'category' => AuditLogFields::category($entry->action ?? '', $entry->entityType ?? ''),
+            ])->values(),
         ];
     }
 }

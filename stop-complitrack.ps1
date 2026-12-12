@@ -136,6 +136,18 @@ if (-not $KeepNgrok) {
     Stop-PidFile (Join-Path $tunnelDir 'laravel.pid')
 }
 
+. (Join-Path $repoRoot 'scripts/push-worker.ps1')
+$pushPidFile = Join-Path $repoRoot '.push-worker.pid'
+if (Test-Path -LiteralPath $pushPidFile) {
+    $workerId = [string](Get-Content -LiteralPath $pushPidFile -Raw)
+    $worker = Get-CompliTrackPushWorker $repoRoot | Where-Object { [string]$_.ProcessId -eq $workerId.Trim() }
+    if ($worker) {
+        Stop-PidFile $pushPidFile
+    } else {
+        Remove-Item -LiteralPath $pushPidFile
+    }
+}
+
 Stop-PidFile $laravelPidFile
 Stop-PidFile $vitePidFile
 Stop-PidFile $realtimePidFile

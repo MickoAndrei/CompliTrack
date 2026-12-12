@@ -129,7 +129,7 @@ class AuditeeController extends Controller
         app(NotificationDispatchService::class)->persist($person->getKey(), 'request:'.$key, 'evidence_requested', 'Evidence requested',
             $audit->auditCode.': '.$data['description'], $request->user()->getKey(), null,
             '/auditee/evidence-requests?'.http_build_query(['auditId' => (string) $audit->getKey(), 'requestId' => $key]));
-        return back()->with('status', 'Evidence request sent.');
+        return $request->expectsJson() ? response()->json(['message' => 'Evidence request sent.']) : back()->with('status', 'Evidence request sent.');
     }
 
     public function respond(Request $request, string $id, string $requestId)
@@ -254,7 +254,7 @@ class AuditeeController extends Controller
             $data['decision'] === 'reviewed' ? 'Evidence response reviewed' : 'Additional evidence requested',
             $data['feedback'], $request->user()->getKey(), null,
             '/auditee/evidence-requests?'.http_build_query(['auditId' => (string) $audit->getKey(), 'requestId' => $requestId]));
-        return back()->with('status', 'Evidence review saved. N/C/O must be evaluated separately.');
+        return $request->expectsJson() ? response()->json(['message' => 'Evidence review saved. N/C/O must be evaluated separately.']) : back()->with('status', 'Evidence review saved. N/C/O must be evaluated separately.');
     }
 
     public function publish(Request $request, string $id, string $requestId)

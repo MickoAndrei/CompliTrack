@@ -49,7 +49,7 @@
                                 <i data-lucide="search" aria-hidden="true"></i>
                             </button>
                             <small id="broadcast-recipient-status" role="status" x-show="canChooseBroadcastDepartment()"
-                                x-text="!broadcastDepartment() ? 'Choose a department/office to search its recipients.' : !departmentUsers().length ? 'This department/office has no active auditors or auditees.' : recipientCountLabel(eligibleRecipients().length)"></small>
+                                x-text="!broadcastDepartment() ? 'Choose a department/office to search its recipients.' : recipientCountLabel(eligibleRecipients().length)"></small>
                             @break
                         @case('what')
                             <textarea aria-labelledby="broadcast-what" rows="3" required maxlength="2000" x-model="broadcastForm.what" placeholder="Describe the event, task, or announcement."></textarea>
@@ -105,12 +105,17 @@
         @keydown.escape="if (recipientResultsOpen) { $event.preventDefault(); $event.stopPropagation(); $refs.recipientSearch.focus(); recipientResultsOpen = false }">
         <label>Recipient group
             <select x-model="recipientDraft.audience" @change="recipientDraft.recipientIds = []">
+                <template x-if="broadcastForm.departmentId === 'all' && broadcastOptions.allUserIds?.length">
+                    <option value="everyone">All Users</option>
+                </template>
                 <option value="all">All Auditors and Auditees</option>
                 <option value="auditors">All Auditors</option>
                 <option value="auditees">All Auditees</option>
+                <option x-show="broadcastForm.departmentId === 'all' && broadcastOptions.atlAdmins?.length" value="atl">All ATL Admins</option>
                 <option value="specific">Select individuals</option>
             </select>
         </label>
+        <p x-show="recipientDraft.audience === 'everyone'">All active accounts across all roles, except your own.</p>
         <label>Search people
             <input type="search" x-ref="recipientSearch" autofocus maxlength="200" placeholder="Search by name"
                 x-model="recipientSearch" aria-controls="broadcast-recipient-results"

@@ -1,3 +1,4 @@
+import '../models/qms_directory.dart';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'dart:typed_data';
@@ -7,6 +8,76 @@ import '../models/archive_document_model.dart';
 
 class ArchiveRepository {
   final Dio _dio;
+  Future<QmsDirectory> directory({bool auditor = false}) async =>
+      QmsDirectory((await _dio.get<QmsRow>('/api/v1/documents/tree')).data!,
+          auditor: auditor);
+
+  Future<List<QmsRow>> browse(QmsRow filters, CancelToken token) async {
+    final records = <QmsRow>[];
+    for (var page = 1;; page++) {
+      final result = await _dio.get<QmsRow>('/api/v1/documents',
+          queryParameters: {...filters, 'page': page, 'perPage': 100},
+          cancelToken: token);
+      final batch = ApiResponse.list(result.data);
+      records.addAll(batch);
+      if (batch.isEmpty ||
+          page >= (result.data!.obj('meta')['lastPage'] as int? ?? 1))
+        return records;
+    }
+  }
+
+  Future<QmsRow> details(String id) async =>
+      (await _dio.get<QmsRow>('/api/v1/documents/${Uri.encodeComponent(id)}'))
+          .data!;
+
+  Future<void> star(QmsRow item) async {
+    final folder = item['kind'] != null;
+    await _dio.patch(
+        '/api/v1/documents/${folder ? "folders/" : ""}${Uri.encodeComponent(item.id)}/star',
+        data: {
+          'starred': item['isStarred'] != true,
+          if (folder && item.unit.isNotEmpty) 'unitId': item.unit
+        });
+  }
+
+  Future<void> renameDocument(String id, String name) async {
+    await _dio.patch('/api/v1/documents/${Uri.encodeComponent(id)}',
+        data: {'operation': 'rename', 'name': name});
+  }
+
+  Future<void> createNotesFolder(QmsRow assignment, String name) async {
+    await _dio.post('/api/v1/documents/folders', data: {
+      'name': name,
+      'folderPolicy': 'notes',
+      'unitId': assignment.str('unitId'),
+      'auditAssignmentId': assignment.id,
+    });
+  }
+
+  Future<void> createFolder(QmsRow folder, String name) async {
+    await _dio.post('/api/v1/documents/folders', data: {
+      'unitId': folder.unit,
+      'name': name,
+      if (folder.category.isNotEmpty) 'parentId': folder.category,
+      if (folder['kind'] == 'repo') ...{
+        'folderPolicy': folder['folderPolicy'],
+        'collegeId': folder['collegeId'],
+        'auditAssignmentId': folder['auditAssignmentId']
+      }
+    });
+  }
+
+  Future<void> uploadFile(PlatformFile file, QmsRow fields) async {
+    final bytes = await file.readAsBytes();
+    await _dio.post('/api/v1/documents/upload',
+        data: FormData.fromMap({
+          ...fields,
+          'purpose': 'qms',
+          'recordType': 'file',
+          'copyAuthorized': '1',
+          'file': MultipartFile.fromBytes(bytes, filename: file.name)
+        }));
+  }
 
   ArchiveRepository({Dio? dio}) : _dio = dio ?? ApiClient().dio;
 
@@ -39,7 +110,8 @@ class ArchiveRepository {
   }
 
   Future<bool> verifyChecksum(String fileId) async {
-    final response = await _dio.get('/api/v1/documents/$fileId/verify-checksum');
+    final response =
+        await _dio.get('/api/v1/documents/$fileId/verify-checksum');
     final body = ApiResponse.object(response.data);
     final verified = body['isVerified'];
     if (verified is! bool) {

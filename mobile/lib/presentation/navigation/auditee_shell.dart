@@ -1,93 +1,51 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import '../../core/constants/app_colors.dart';
+
+import '../widgets/mobile_navigation_frame.dart';
 
 class AuditeeShell extends StatelessWidget {
-  final StatefulNavigationShell navigationShell;
+  const AuditeeShell({super.key, required this.navigationShell});
 
-  const AuditeeShell({
-    super.key,
-    required this.navigationShell,
-  });
+  final StatefulNavigationShell navigationShell;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: navigationShell,
-      bottomNavigationBar: Container(
-        decoration: const BoxDecoration(
-          color: AppColors.ustpNavy,
+      bottomNavigationBar: MobileNavigationFrame(
+        selectedIndex: navigationShell.currentIndex,
+        onDestinationSelected: (index) => navigationShell.goBranch(
+          index,
+          initialLocation: index == navigationShell.currentIndex,
         ),
-        child: BottomNavigationBar(
-          currentIndex: navigationShell.currentIndex,
-          onTap: (index) => navigationShell.goBranch(
-            index,
-            initialLocation: index == navigationShell.currentIndex,
+        destinations: const [
+          MobileNavigationDestination(
+            'Home',
+            Icons.grid_view_outlined,
+            selectedIcon: Icons.grid_view_rounded,
           ),
-          type: BottomNavigationBarType.fixed,
-          backgroundColor: AppColors.ustpNavy,
-          selectedItemColor: AppColors.ustpGold,
-          unselectedItemColor: AppColors.ustpMuted,
-          selectedLabelStyle: const TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 10,
-            fontWeight: FontWeight.bold,
+          MobileNavigationDestination(
+            'Status',
+            Icons.fact_check_outlined,
+            selectedIcon: Icons.fact_check_rounded,
           ),
-          unselectedLabelStyle: const TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 10,
+          MobileNavigationDestination(
+            'Archive',
+            Icons.inventory_2_outlined,
+            selectedIcon: Icons.inventory_2_rounded,
           ),
-          items: const [
-            BottomNavigationBarItem(
-              icon: Icon(Icons.grid_view_outlined, size: 22),
-              activeIcon: _AuditeeActiveIcon(icon: Icons.grid_view_rounded),
-              label: 'Home',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.fact_check_outlined, size: 22),
-              activeIcon: _AuditeeActiveIcon(icon: Icons.fact_check_rounded),
-              label: 'Status',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.inventory_2_outlined, size: 22),
-              activeIcon: _AuditeeActiveIcon(icon: Icons.inventory_2_rounded),
-              label: 'Archive',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.help_outline_rounded, size: 22),
-              activeIcon: _AuditeeActiveIcon(icon: Icons.help_rounded),
-              label: 'Standards',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.account_circle_outlined, size: 22),
-              activeIcon: _AuditeeActiveIcon(icon: Icons.account_circle),
-              label: 'Profile',
-            ),
-          ],
-        ),
+          MobileNavigationDestination(
+            'Standards',
+            Icons.help_outline_rounded,
+            selectedIcon: Icons.help_rounded,
+          ),
+          MobileNavigationDestination(
+            'Profile',
+            Icons.account_circle_outlined,
+            selectedIcon: Icons.account_circle,
+          ),
+        ],
       ),
     );
   }
-}
-
-class _AuditeeActiveIcon extends StatelessWidget {
-  const _AuditeeActiveIcon({required this.icon});
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 20, color: AppColors.ustpGold),
-          const SizedBox(height: 2),
-          Container(
-            width: 12,
-            height: 2,
-            decoration: BoxDecoration(
-              color: AppColors.ustpGold,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-        ],
-      );
 }

@@ -48,9 +48,11 @@ class _UstpAppBarState extends State<UstpAppBar> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: UstpLogo(fontSize: 16),
+                  const Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: UstpLogo(),
+                    ),
                   ),
                   if (widget.title != 'CompliTrack') ...[
                     const SizedBox(height: 4),
@@ -77,10 +79,8 @@ class _UstpAppBarState extends State<UstpAppBar> {
                   await widget.onNotificationTap!.call();
                   return;
                 }
-                if (auth.roleId == 0 || auth.roleId == 1) {
+                if (auth.roleId == 0 || auth.roleId == 1 || auth.roleId == 2) {
                   await AdminNotificationsScreen.showOverlay(context);
-                } else if (auth.roleId == 2) {
-                  await context.push('/auditor/profile/notifications');
                 } else {
                   await context.push('/auditee/notifications');
                 }

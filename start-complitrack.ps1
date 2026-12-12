@@ -325,6 +325,9 @@ if (-not $schedulerRunning) {
     $schedulerProcess.Id | Set-Content -LiteralPath $schedulerPidFile
 }
 
+. (Join-Path $repoRoot 'scripts/push-worker.ps1')
+Start-CompliTrackPushWorker -RepoRoot $repoRoot
+
 if ($RebuildFrontend -and $SkipFrontendBuild) { throw "Choose either -RebuildFrontend or -SkipFrontendBuild." }
 $frontendManifest = Join-Path $repoRoot "public\build\manifest.json"
 $manifest = Get-Item -LiteralPath $frontendManifest -ErrorAction SilentlyContinue

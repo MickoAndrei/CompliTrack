@@ -42,7 +42,7 @@ class SendNotificationPush implements ShouldQueue
         $filter = ['_id' => $this->fid, 'userId' => $this->userId, 'sessionHash' => $this->sessionHash];
         $collection = PushInstallations::collection();
         if ($collection->findOne($filter + ['expiresAt' => ['$gt' => new UTCDateTime()]])
-            && ! $messaging->send($this->fid, $this->notificationId)) {
+            && ! $messaging->send($this->fid, $notification)) {
             $collection->deleteOne($filter);
         }
     }

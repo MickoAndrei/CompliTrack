@@ -68,7 +68,8 @@ class _CheckDetailScreenState extends State<CheckDetailScreen> {
           final check = snapshot.data!;
           final nextStatus = check.allowedTransitions.isEmpty ? null : check.allowedTransitions.first;
           return ListView(
-            padding: const EdgeInsets.all(20),
+            padding: EdgeInsets.fromLTRB(
+                  20, 20, 20, 20 + MediaQuery.paddingOf(context).bottom),
             children: [
               Text(check.checkCode, style: Theme.of(context).textTheme.headlineSmall),
               const SizedBox(height: 12),

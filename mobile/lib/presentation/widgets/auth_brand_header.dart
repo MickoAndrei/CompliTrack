@@ -25,10 +25,10 @@ class AuthBrandHeader extends StatelessWidget {
               top: 110,
               child: _HeaderCircle(diameter: 140),
             ),
-            Positioned(
+            const Positioned(
               left: 20,
               bottom: 20,
-              child: const UstpLogo(fontSize: 18),
+              child: UstpLogo(width: 176),
             ),
           ],
         ),

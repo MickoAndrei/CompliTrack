@@ -6,20 +6,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('the shared mobile logo decodes the bundled web emblem', (
+  testWidgets('the shared mobile logo displays the supplied white artwork', (
     tester,
   ) async {
     await tester.pumpWidget(const MaterialApp(home: Center(child: UstpLogo())));
     final image = tester.widget<Image>(find.descendant(
-      of: find.byType(CompliTrackEmblem),
+      of: find.byType(UstpLogo),
       matching: find.byType(Image),
     ));
-    final bytes = await tester.runAsync(() => DefaultAssetBundle.of(
-          tester.element(find.byType(CompliTrackEmblem)),
-        ).load((image.image as AssetImage).assetName));
+    final asset = image.image as AssetImage;
+    expect(asset.assetName, 'assets/images/complitrack_logo_white.png');
+    expect(image.semanticLabel, 'CompliTrack, USTP Quality Assurance');
+    await tester.runAsync(() => precacheImage(
+          asset,
+          tester.element(find.byType(UstpLogo)),
+        ));
 
-    expect(bytes?.lengthInBytes, greaterThan(0));
     await tester.pumpAndSettle();
+    expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
     expect(tester.takeException(), isNull);
   });
 

@@ -145,6 +145,9 @@ class ComplianceCheckController extends Controller
             'approvalReference' => 'required|string|max:500', 'remarks' => 'required|string|max:5000',
         ]);
         $check = $workflow->recordClosure($actor, $check, $data, $request);
+        if ($request->is('api/v1/admin/cars/*/closure')) {
+            return response()->json(['message' => 'Official CAR closure recorded.']);
+        }
         if ($request->expectsJson()) {
             return response()->json(['data' => $this->serialize($check), 'message' => 'Official CAR closure recorded.']);
         }

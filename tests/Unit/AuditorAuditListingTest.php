@@ -76,4 +76,33 @@ class AuditorAuditListingTest extends TestCase
         $this->assertSame(2, $page['audits']->count());
         $this->assertSame(0, $presenter->present($records, Request::create('/audits?departmentId=000000000000000000000099'))['audits']->total());
     }
+    public function test_workspace_displays_locked_snapshot_without_internal_fields(): void
+    {
+        $audit = new Audit(['status' => 'accepted', 'items' => [['question' => 'Current question']]]);
+        $audit->resultSubmissions = [['id' => 'accepted-version', 'items' => [[
+            'id' => 'first', 'question' => 'Snapshot question', 'result' => 'C', 'remarks' => 'Verified',
+            'internal' => 'hidden', 'evidence' => [['notes' => 'Checked', 'reviewedBy' => 'private']],
+        ]]]];
+        $result = (new AuditorAuditListing)->workspace($audit, 'auditor');
+        $this->assertSame('Snapshot question', $result['items'][0]['question']);
+        $this->assertArrayNotHasKey('internal', $result['items'][0]);
+        $this->assertArrayNotHasKey('reviewedBy', $result['items'][0]['evidence'][0]);
+        $this->assertFalse($result['items'][0]['canEdit']);
+        $this->assertFalse($result['canSubmit']);
+        $this->assertSame(1, $result['progress']['C']);
+    }
+
+    public function test_workspace_respects_pinned_criteria_and_evidence_readiness(): void
+    {
+        $audit = new Audit(['status' => 'draft', 'items' => [['id' => 'first', 'question' => 'Question']]]);
+        $audit->referenceRevisions = [['revisionId' => str_repeat('a', 24), 'title' => 'Policy', 'revisionNumber' => 2]];
+        $audit->version = 3;
+        $result = (new AuditorAuditListing)->workspace($audit, 'auditor');
+        $this->assertSame(3, $result['version']);
+        $this->assertFalse($result['prepared']);
+        $this->assertFalse($result['items'][0]['reviewed']);
+        $this->assertTrue($result['items'][0]['canEdit']);
+        $this->assertFalse($result['canSubmit']);
+        $this->assertSame('Policy · R2', $result['references'][0]['label']);
+    }
 }

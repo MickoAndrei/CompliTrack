@@ -5,6 +5,8 @@ const emptyForm = () => ({
 });
 
 const audienceLabels = {
+    atl: 'All ATL Admins',
+    everyone: 'All Users',
     all: 'All Auditors and Auditees',
     auditors: 'All Auditors',
     auditees: 'All Auditees',
@@ -103,15 +105,22 @@ export function broadcastComposer() {
         },
         departmentUsers() {
             const id = this.broadcastForm.departmentId;
-            return this.broadcastOptions.users.filter(user => id === 'all' || user.departmentId === id);
+            if (id === 'all') return [...this.broadcastOptions.users, ...(this.broadcastOptions.atlAdmins ?? [])];
+            return this.broadcastOptions.users.filter(user => user.departmentId === id);
         },
         changeBroadcastDepartment() {
+            if (['atl', 'everyone'].includes(this.broadcastForm.audience)) this.broadcastForm.audience = 'all';
             this.broadcastForm.recipientIds = [];
         },
         eligibleRecipients(selection = this.broadcastForm) {
             const users = this.departmentUsers();
             const { audience, recipientIds } = selection;
-            if (audience === 'all') return users;
+            if (audience === 'everyone') {
+                return this.broadcastForm.departmentId === 'all'
+                    ? (this.broadcastOptions.allUserIds ?? []).map(id => ({ id })) : [];
+            }
+            if (audience === 'atl') return users.filter(user => user.role === 1);
+            if (audience === 'all') return users.filter(user => user.role !== 1);
             if (audience === 'specific') {
                 const selected = new Set(recipientIds);
                 return users.filter(user => selected.has(user.id));
@@ -139,7 +148,7 @@ export function broadcastComposer() {
                 nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
             }
             return users.map(user => {
-                const role = user.role === 2 ? 'Auditor' : 'Auditee';
+                const role = user.role === 1 ? 'ATL Admin' : user.role === 2 ? 'Auditor' : 'Auditee';
                 const department = departments.get(user.departmentId);
                 const duplicate = nameCounts.get(user.name?.toLowerCase() || '') > 1;
                 return {

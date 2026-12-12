@@ -2,6 +2,25 @@
 
 All notable changes to CompliTrack are documented here.
 
+## [Unreleased] - 2026-12-13
+
+### Added
+
+- Super Admins can select All Users or All ATL Admins under All Departments/Offices. All Users includes active accounts across all four roles except the sender. Broadcast confirmations distinguish inbox recipients from phone alerts queued.
+- Added mobile workspaces for audit plans, audit reviews, corrective actions, reports, users, QMS documents and role-specific help. Auditors can preview DPMs and evidence, record evaluations and follow up on corrective actions.
+- System Settings shows the installed app version and build number. GitHub Actions uses the release version and APK workflow run number for Android builds.
+
+### Changed
+
+- Updated the ATL Admin and Auditor dashboards, navigation, filters, scrolling, profiles and notification views. Added CompliTrack launcher icons and an Android notification icon.
+- Android alerts now show the event title and a short preview. Switching accounts refreshes the phone registration and clears previous alerts.
+- CompliTrack startup and shutdown now manage the push queue worker, including during database switches.
+
+### Fixed
+
+- Login and password reset forms now validate missing input before submitting.
+- The APK workflow now generates the missing Android Firebase client configuration from tracked project settings. Consolidated duplicate APK builds.
+
 ## [Unreleased] - 2026-12-12
 
 ### Added

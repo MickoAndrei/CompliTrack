@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../data/repositories/notification_repository.dart';
@@ -17,7 +18,8 @@ enum PushRegistrationStatus {
 }
 
 class PushNotifications with WidgetsBindingObserver {
-  PushNotifications(this._messaging) : _dio = Dio(ApiClient().dio.options) {
+  PushNotifications(this._messaging, {Dio? dio})
+      : _dio = dio ?? Dio(ApiClient().dio.options) {
     WidgetsBinding.instance.addObserver(this);
     _registrations = _messaging.onRegistered.listen(
       (fid) => unawaited(_save(fid)),
@@ -37,6 +39,7 @@ class PushNotifications with WidgetsBindingObserver {
     unawaited(_readInitialMessage());
   }
 
+  static const _platform = MethodChannel('complitrack/push');
   static const _path = '/api/v1/push-installations';
   final FirebaseMessaging _messaging;
   final Dio _dio;
@@ -51,7 +54,13 @@ class PushNotifications with WidgetsBindingObserver {
   bool _allowed = false;
 
   void startSession(String token) {
-    if (_session == token) return;
+    final previous = _session;
+    if (previous == token) return;
+    if (previous != null) {
+      openedNotification.value = null;
+      unawaited(_clearAlerts());
+      unawaited(_revoke(previous));
+    }
     _requests?.cancel();
     _requests = CancelToken();
     _session = token;
@@ -77,6 +86,7 @@ class PushNotifications with WidgetsBindingObserver {
     if (session == null) return;
 
     await Future.wait([
+      _clearAlerts(),
       _revoke(session),
       _messaging.unregister().timeout(const Duration(seconds: 4)).onError(
             (error, stack) =>
@@ -93,6 +103,14 @@ class PushNotifications with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _clearAlerts() async {
+    try {
+      await _platform.invokeMethod<void>('clearAlerts');
+    } on PlatformException {
+      debugPrint('Could not dismiss previous account alerts.');
+    }
+  }
+
   Future<void> _register(String session, {bool askPermission = false}) async {
     try {
       final settings = askPermission
@@ -104,7 +122,20 @@ class PushNotifications with WidgetsBindingObserver {
               settings.authorizationStatus == AuthorizationStatus.provisional;
       if (allowed) {
         _allowed = true;
+        final requests = _requests;
+        final revision = _registrationRevision;
         await _messaging.register();
+        // An already registered installation may not emit another event.
+        if (requests != _requests ||
+            !_allowed ||
+            revision != _registrationRevision) return;
+        final fid = await _platform.invokeMethod<String>('installationId');
+        if (requests != _requests ||
+            !_allowed ||
+            revision != _registrationRevision) return;
+        if (fid == null || fid.isEmpty)
+          throw StateError('Missing installation ID');
+        await _save(fid);
       } else {
         final shouldRevoke = _allowed || askPermission;
         _allowed = false;
@@ -117,9 +148,12 @@ class PushNotifications with WidgetsBindingObserver {
     }
   }
 
+  int _registrationRevision = 0;
+
   Future<void> _save(String fid) async {
     final session = _session;
     if (session == null || !_allowed) return;
+    final revision = ++_registrationRevision;
 
     try {
       await _dio.put<void>(
@@ -128,12 +162,16 @@ class PushNotifications with WidgetsBindingObserver {
         options: _options(session),
         cancelToken: _requests,
       );
-      if (_session == session && _allowed) {
+      if (_session == session &&
+          _allowed &&
+          revision == _registrationRevision) {
         _status.value = PushRegistrationStatus.registered;
       }
     } on DioException catch (error) {
       if (!CancelToken.isCancel(error)) {
-        if (_session == session && _allowed) {
+        if (_session == session &&
+            _allowed &&
+            revision == _registrationRevision) {
           _status.value = PushRegistrationStatus.failed;
         }
         debugPrint('Could not save the CompliTrack push registration.');
@@ -186,6 +224,8 @@ class PushNotifications with WidgetsBindingObserver {
     unawaited(_registrations.cancel());
     unawaited(_foreground.cancel());
     unawaited(_opened.cancel());
+    _session = null;
+    _allowed = false;
     _requests?.cancel();
     openedNotification.dispose();
     _status.dispose();

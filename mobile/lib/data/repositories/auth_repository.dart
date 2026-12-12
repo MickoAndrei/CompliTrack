@@ -79,6 +79,23 @@ class AuthRepository {
     );
   }
 
+  Future<String> updateFullName(String fullName) async {
+    final response = await _apiClient.dio.patch(
+      '/api/v1/auth/profile',
+      data: {'fullName': fullName},
+    );
+    final body = _requireMap(response.data);
+    final profile = _requireMap(body['data']);
+    final savedName = profile['fullName'];
+    if (savedName is! String || savedName.isEmpty) {
+      throw const FormatException('The profile response is missing its name.');
+    }
+    return savedName;
+  }
+
+  Future<void> cacheUser(UserModel user) =>
+      _storageService.saveUser(jsonEncode(user.toJson()));
+
   Future<void> requestPasswordReset(String email) async {
     await _apiClient.dio.post(
       '/api/v1/auth/forgot-password',

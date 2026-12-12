@@ -34,6 +34,21 @@ class StructuredBroadcast
             ->orderBy('fullName')->get(['_id', 'departmentId', 'roleId', 'fullName']);
     }
 
+    private function allUsers(User $actor)
+    {
+        abort_unless((int) $actor->roleId === 0, 403);
+
+        return $this->scopes->users($actor)->where('isActive', true)
+            ->whereIn('roleId', [0, 1, 2, 3])->where('_id', '!=', MongoId::parse((string) $actor->getKey()))
+            ->get(['_id', 'roleId']);
+    }
+
+    private function atlAdmins(User $actor)
+    {
+        return $this->scopes->users($actor)->where('roleId', 1)->where('isActive', true)
+            ->orderBy('fullName')->get(['_id', 'roleId', 'fullName']);
+    }
+
     public function options(User $actor): array
     {
         $departments = $this->departments($actor);
@@ -50,12 +65,35 @@ class StructuredBroadcast
 
         return [
             'departments' => $departments->map(fn ($d) => ['id' => (string) $d->getKey(), 'name' => $d->departmentName])->values(),
+            'allUserIds' => $isSuperAdmin && $departments->isNotEmpty()
+                ? $this->allUsers($actor)->map(fn ($user) => (string) $user->getKey())->values() : [],
+            'atlAdmins' => $isSuperAdmin && $departments->isNotEmpty()
+                ? $this->atlAdmins($actor)->map(fn ($user) => [
+                    'id' => (string) $user->getKey(), 'name' => $user->fullName, 'role' => 1,
+                ])->values() : [],
             'allDepartments' => $isSuperAdmin && $departments->isNotEmpty(),
             'departmentUnavailableReason' => $unavailableReason,
             'users' => ($departments->isEmpty() ? collect() : $this->recipients($actor, $departments))->map(fn ($user) => [
                 'id' => (string) $user->getKey(), 'name' => $user->fullName,
                 'departmentId' => (string) $user->departmentId, 'role' => (int) $user->roleId,
             ])->values(),
+        ];
+    }
+
+    private function receipt(array $result, ?int $queued): array
+    {
+        $count = $result['recipientCount'];
+        $inboxes = $count === 1 ? '1 inbox' : "$count inboxes";
+        $summary = match ($queued) {
+            null => 'Phone alert status unavailable.',
+            0 => 'No phone alerts queued.',
+            1 => '1 phone alert queued.',
+            default => "$queued phone alerts queued.",
+        };
+
+        return $result + [
+            'queuedPushCount' => $queued,
+            'message' => "Sent to $inboxes in {$result['departmentName']}. $summary",
         ];
     }
 
@@ -66,7 +104,7 @@ class StructuredBroadcast
             'title' => ['required', 'string', 'max:160'],
             'departmentId' => ['required', 'string'],
             'priority' => ['required', Rule::in(['Low', 'Medium', 'High'])],
-            'audience' => ['required', Rule::in(['all', 'auditors', 'auditees', 'specific'])],
+            'audience' => ['required', Rule::in(['all', 'auditors', 'auditees', 'specific', 'atl', 'everyone'])],
             'who' => ['sometimes', 'required', 'string', 'max:2000'],
             'recipientIds' => ['required', 'array', 'min:1'],
             'recipientIds.*' => ['required', 'string', 'distinct', 'regex:/^[a-f0-9]{24}$/'],
@@ -97,6 +135,7 @@ class StructuredBroadcast
         $actor = $request->user();
         $all = $data['departmentId'] === 'all';
         abort_if($all && (int) $actor->roleId !== 0, 403);
+        abort_if(! $all && in_array($data['audience'], ['atl', 'everyone'], true), 403);
         $departments = $this->departments($actor);
         if (! $all) {
             $departments = $departments->filter(fn ($d) => (string) $d->getKey() === $data['departmentId']);
@@ -109,16 +148,22 @@ class StructuredBroadcast
         $db = DB::connection('mongodb')->getMongoDB();
         $dispatches = $db->selectCollection('notificationBroadcasts');
         $existing = $dispatches->findOne(['_id' => $id]);
-        $result = ['message' => 'Broadcast notification sent successfully.', 'recipientCount' => count($data['recipientIds']), 'departmentName' => $department];
+        $result = ['recipientCount' => count($data['recipientIds']), 'departmentName' => $department];
         if ($existing) {
             abort_if($existing['fingerprint'] !== $fingerprint, 409, 'This submission already belongs to another announcement.');
             if ($existing['complete'] ?? false) {
-                return response()->json($result);
+                return response()->json($this->receipt($result, $existing['queuedPushCount'] ?? null));
             }
         }
 
-        $users = $this->recipients($actor, $departments);
+        $users = $data['audience'] === 'everyone'
+            ? $this->allUsers($actor)
+            : $this->recipients($actor, $departments);
+        if ($all && in_array($data['audience'], ['atl', 'specific'], true)) {
+            $users = $users->concat($this->atlAdmins($actor));
+        }
         $users = match ($data['audience']) {
+            'atl' => $users->where('roleId', 1),
             'auditors' => $users->where('roleId', 2),
             'auditees' => $users->where('roleId', 3),
             'specific' => $users->filter(fn ($u) => in_array((string) $u->getKey(), $data['recipientIds'], true)),
@@ -130,6 +175,8 @@ class StructuredBroadcast
             throw ValidationException::withMessages(['recipientIds' => 'Eligible recipients have changed. Review the refreshed selection before sending.']);
         }
         $who = match ($data['audience']) {
+            'atl' => 'All ATL Admins',
+            'everyone' => 'All Users',
             'auditors' => 'All active auditors', 'auditees' => 'All active auditees',
             'specific' => count($ids).' selected active '.(count($ids) === 1 ? 'user' : 'users'),
             default => 'All active auditors and auditees',
@@ -166,14 +213,16 @@ class StructuredBroadcast
 
         // Bulk upserts bypass Eloquent's created event. The operation index
         // identifies newly inserted notices without replaying existing pushes.
+        $queued = $resultingWrites->getUpsertedCount() === count($ids) ? 0 : null;
         foreach ($resultingWrites->getUpsertedIds() as $index => $noticeId) {
-            $this->notifications->queuePush((string) $noticeId, $ids[$index]);
+            $devices = $this->notifications->queuePush((string) $noticeId, $ids[$index]);
+            $queued = $queued === null || $devices === null ? null : $queued + $devices;
         }
 
         $this->logs->record($request, 'Sent broadcast notification', 'notification', $id,
             details: ['recipientCount' => count($ids)], entryId: $id);
-        $dispatches->updateOne(['_id' => $id], ['$set' => ['complete' => true]]);
+        $dispatches->updateOne(['_id' => $id], ['$set' => ['complete' => true, 'queuedPushCount' => $queued]]);
 
-        return response()->json($result, 201);
+        return response()->json($this->receipt($result, $queued), 201);
     }
 }

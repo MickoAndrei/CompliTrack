@@ -284,11 +284,11 @@ Navigate to `http://localhost:8000/login`. The route will be active, and views w
 
 ### Android push notifications
 
-Use the same Firebase project for Flutter and Laravel. The Android application ID is `ph.edu.ustp.complitrack`. For a fresh checkout, run `flutterfire configure` from `mobile/` using that project, and make sure `mobile/android/app/google-services.json` is present before building.
+Use the same Firebase project for Flutter and Laravel. The Android application ID is `ph.edu.ustp.complitrack`. On a fresh checkout, run `node scripts/prepare-android-firebase.mjs` from the repository root. It creates the ignored Android client file from the tracked Firebase options and refuses to overwrite an existing file. Keep server credentials separate.
 
 Enable the Firebase Cloud Messaging API for the project. Set `FCM_PROJECT_ID` in Laravel's `.env` and set `GOOGLE_APPLICATION_CREDENTIALS` to the absolute path of a service-account JSON file that can send FCM messages. Keep the file outside the repository and make it readable by the Laravel queue worker.
 
-Run the migration and start a worker from the repository root.
+On Windows, `start-complitrack.ps1` starts the push worker automatically. Check `logs/push-worker.log` and `logs/push-worker.err.log` for delivery issues. `stop-complitrack.ps1` stops the managed worker. For manual startup, run the migration and worker from the repository root.
 
 ```bash
 php artisan migrate
@@ -297,7 +297,7 @@ php artisan queue:work --queue=push
 
 If Laravel caches its configuration, rebuild that cache and restart existing workers after updating the environment. Use an asynchronous queue connection, such as the existing MongoDB connection.
 
-To verify delivery, sign in on an Android device with Google Play services, allow notifications, and background the app. Create an evidence request for that account. The device should receive a generic CompliTrack alert. Tap it to open the message in the recipient's inbox. Sign out and repeat the request to verify that the device no longer receives pushes for that account.
+To verify delivery, sign in on an Android device with Google Play services, allow notifications, and background the app. Create an evidence request for that account. The device should receive a CompliTrack alert with the status bar logo, event title and a short message preview. Tap it to open the message in the recipient's inbox. Sign out and repeat the request to verify that the device no longer receives pushes for that account.
 
 ## Usage
 
@@ -506,6 +506,8 @@ Configure these repository secrets under **Settings â†’ Secrets and variables â†
   4. Installs Node.js production dependencies and restarts the `complitrack-realtime` PM2 process.
   5. Increments semantic versioning in `package.json`, `realtime/package.json`, and `mobile/pubspec.yaml` (default: patch; `#minor` or `#major` commit flags select larger increments).
   6. Dispatches the automated Flutter APK compilation workflow.
+
+The APK workflow uses the Flutter version from `mobile/pubspec.yaml` and the GitHub Actions run number as the Android build number. On `CompliTrack`, Deploy Backend dispatches the APK build after the version bump. System Settings shows the installed app version and build, including for offline use.
 
 Version numbers are queryable at `GET /api/v1/version` and broadcast via the Socket.IO `server_version` event.
 

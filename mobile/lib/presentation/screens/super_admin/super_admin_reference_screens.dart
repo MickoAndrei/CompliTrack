@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
+import '../../widgets/help_standards.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/utils/role_helper.dart';
@@ -141,29 +141,9 @@ class SuperAdminHelpScreen extends StatelessWidget {
   ];
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        backgroundColor: AppColors.ustpLight,
-        appBar: const UstpAppBar(title: 'Help & Standards'),
-        body: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            for (final (title, description, section) in _topics)
-              Card(
-                child: ExpansionTile(
-                  leading: Icon(section.icon),
-                  title: Text(title),
-                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(description),
-                    TextButton(
-                      onPressed: () => context.go(section.path),
-                      child: Text('Open ${section.label}'),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      );
+  Widget build(BuildContext context) => HelpStandards(topics: [
+        for (final (title, description, section) in _topics)
+          HelpTopic(title, description, section.icon, 'Open ${section.label}',
+              section.path)
+      ]);
 }

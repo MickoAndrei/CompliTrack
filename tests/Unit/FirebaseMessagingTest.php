@@ -2,6 +2,7 @@
 
 namespace Tests\Unit;
 
+use App\Models\Notification;
 use App\Services\FirebaseMessaging;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -9,7 +10,7 @@ use Tests\TestCase;
 
 class FirebaseMessagingTest extends TestCase
 {
-    public function test_it_targets_the_installation_and_keeps_notification_details_in_complitrack(): void
+    public function test_it_targets_the_installation_and_sends_a_branded_event_preview(): void
     {
         $credentials = tempnam(sys_get_temp_dir(), 'complitrack_fcm_');
         try {
@@ -44,15 +45,28 @@ class FirebaseMessagingTest extends TestCase
             $sender = app(FirebaseMessaging::class);
             $fid = 'c'.str_repeat('a', 21);
             $id = str_repeat('1', 24);
-            $this->assertTrue($sender->send($fid, $id));
-            $this->assertFalse($sender->send($fid, $id));
+            $notification = new Notification([
+                'title' => 'Evidence requested',
+                'message' => "IQA-123:\nPlease upload the attendance sheet.",
+            ]);
+            $notification->setAttribute('_id', $id);
+            $this->assertTrue($sender->send($fid, $notification));
+
+            $notification->title = 'Audit meeting';
+            $notification->announcement = ['details' => ['what' => 'Meet at 10 AM.']];
+            $this->assertFalse($sender->send($fid, $notification));
 
             Http::assertSentCount(3);
             Http::assertSent(fn (Request $request) => $request->url() === $endpoint
                 && $request->hasHeader('Authorization', 'Bearer fake-token')
                 && $request['message']['fid'] === $fid
                 && $request['message']['data'] === ['notificationId' => $id]
-                && $request['message']['notification']['body'] === 'You have a new notification.');
+                && $request['message']['android']['notification']['icon'] === 'ic_stat_complitrack'
+                && $request['message']['android']['notification']['visibility'] === 'PRIVATE'
+                && $request['message']['notification']['title'] === 'Evidence requested'
+                && $request['message']['notification']['body'] === 'IQA-123: Please upload the attendance sheet.');
+            Http::assertSent(fn (Request $request) => $request->url() === $endpoint
+                && $request['message']['notification'] === ['title' => 'Audit meeting', 'body' => 'Meet at 10 AM.']);
         } finally {
             unlink($credentials);
         }

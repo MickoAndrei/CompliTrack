@@ -1,6 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:go_router/go_router.dart';
+import '../../../core/utils/role_helper.dart';
+import '../../navigation/admin_shell.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/services/push_notifications.dart';
@@ -31,20 +35,23 @@ class SettingsReadonlyScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final push = context.watch<AuthProvider>().push;
+    final auth = context.watch<AuthProvider>();
+    final push = auth.push;
+    final system = auth.roleId == RoleHelper.roleSuperAdmin;
     return Scaffold(
       backgroundColor: const Color(0xFFF8F9FA),
       appBar: UstpAppBar(
         onNotificationTap: () => AdminNotificationsScreen.showOverlay(context),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 9, 16, 16),
+        padding: EdgeInsets.fromLTRB(
+            16, 9, 16, 88 + MediaQuery.paddingOf(context).bottom),
         children: [
           Semantics(
             header: true,
-            child: const Text(
-              'System Settings',
-              style: TextStyle(
+            child: Text(
+              system ? 'System Settings' : 'Settings',
+              style: const TextStyle(
                 fontFamily: 'Poppins',
                 fontSize: 20,
                 fontWeight: FontWeight.w700,
@@ -53,34 +60,53 @@ class SettingsReadonlyScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 10),
-          _SettingsCard(
-            title: 'Automated Backup',
-            description: 'Schedule encrypted MongoDB backups.',
-            action: OutlinedButton(
-              onPressed: () => _showManageOnWeb(context, 'Automated Backup'),
-              child: const Text('Manage backups'),
+          if (system) ...[
+            _SettingsCard(
+              title: 'Automated Backup',
+              description: 'Schedule encrypted MongoDB backups.',
+              action: OutlinedButton(
+                onPressed: () => _showManageOnWeb(context, 'Automated Backup'),
+                child: const Text('Manage backups'),
+              ),
             ),
-          ),
-          _SettingsCard(
-            title: 'Encryption Key Rotation',
-            description: 'Rotate the key used to encrypt archive documents.',
-            action: OutlinedButton(
-              onPressed: () =>
-                  _showManageOnWeb(context, 'Encryption Key Rotation'),
-              child: const Text('Rotate encryption key'),
+            _SettingsCard(
+              title: 'Encryption Key Rotation',
+              description: 'Rotate the key used to encrypt archive documents.',
+              action: OutlinedButton(
+                onPressed: () =>
+                    _showManageOnWeb(context, 'Encryption Key Rotation'),
+                child: const Text('Rotate encryption key'),
+              ),
             ),
-          ),
-          _SettingsCard(
-            title: 'Maintenance Mode',
-            description: 'Temporarily blocks non-Super Admin logins.',
-            action: OutlinedButton(
-              onPressed: () => _showManageOnWeb(context, 'Maintenance Mode'),
-              child: const Text('Manage maintenance mode'),
+            _SettingsCard(
+              title: 'Maintenance Mode',
+              description: 'Temporarily blocks non-Super Admin logins.',
+              action: OutlinedButton(
+                onPressed: () => _showManageOnWeb(context, 'Maintenance Mode'),
+                child: const Text('Manage maintenance mode'),
+              ),
             ),
-          ),
+          ] else if (auth.roleId == RoleHelper.roleAdmin) ...[
+            _SettingsCard(
+                title: 'Account & Security',
+                description:
+                    'Review your account information or change your password.',
+                action: OutlinedButton.icon(
+                    onPressed: () => context.go(AdminSection.profile.path),
+                    icon: const Icon(Icons.account_circle_outlined),
+                    label: const Text('Open Profile'))),
+            _SettingsCard(
+                title: 'Notifications',
+                description: 'View alerts and manage your announcements.',
+                action: OutlinedButton.icon(
+                    onPressed: () =>
+                        context.go(AdminSection.notifications.path),
+                    icon: const Icon(Icons.notifications_none),
+                    label: const Text('Open Notifications'))),
+          ],
           if (push == null)
             _SettingsCard(
-              title: 'FCM Push Notifications',
+              title: system ? 'FCM Push Notifications' : 'Push Notifications',
               description: !kIsWeb &&
                       defaultTargetPlatform == TargetPlatform.android
                   ? 'Firebase could not start. Reopen the app to try again.'
@@ -90,7 +116,7 @@ class SettingsReadonlyScreen extends StatelessWidget {
             ValueListenableBuilder<PushRegistrationStatus>(
               valueListenable: push.status,
               builder: (context, status, child) => _SettingsCard(
-                title: 'FCM Push Notifications',
+                title: system ? 'FCM Push Notifications' : 'Push Notifications',
                 description: switch (status) {
                   PushRegistrationStatus.pending =>
                     'Registering this Android device…',
@@ -116,10 +142,39 @@ class SettingsReadonlyScreen extends StatelessWidget {
                 },
               ),
             ),
+          const _AppVersionCard(),
         ],
       ),
     );
   }
+}
+
+class _AppVersionCard extends StatefulWidget {
+  const _AppVersionCard();
+
+  @override
+  State<_AppVersionCard> createState() => _AppVersionCardState();
+}
+
+class _AppVersionCardState extends State<_AppVersionCard> {
+  final _package = PackageInfo.fromPlatform();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<PackageInfo>(
+        future: _package,
+        builder: (context, snapshot) {
+          final info = snapshot.data;
+          final description = switch (snapshot.connectionState) {
+            ConnectionState.done when info == null || info.version.isEmpty =>
+              'Version unavailable',
+            ConnectionState.done => info!.buildNumber.isEmpty
+                ? info.version
+                : '${info.version} (Build ${info.buildNumber})',
+            _ => 'Loading version...',
+          };
+          return _SettingsCard(title: 'App Version', description: description);
+        },
+      );
 }
 
 class _SettingsCard extends StatelessWidget {

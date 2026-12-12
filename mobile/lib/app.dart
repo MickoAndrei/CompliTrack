@@ -9,6 +9,7 @@ import 'core/theme/ustp_theme.dart';
 import 'core/utils/role_helper.dart';
 import 'data/repositories/notification_repository.dart';
 import 'presentation/navigation/app_router.dart';
+import 'presentation/widgets/notification_detail.dart';
 import 'presentation/providers/auth_provider.dart';
 
 class CompliTrackApp extends StatelessWidget {
@@ -95,6 +96,10 @@ class _SessionAppState extends State<_SessionApp> {
         if (!mounted) return;
         final context = _router.routerDelegate.navigatorKey.currentContext;
         if (context == null) return;
+        if (widget.roleId == RoleHelper.roleAuditor) {
+          showNotificationDetail(context, notification);
+          return;
+        }
         showDialog<void>(
           context: context,
           builder: (context) => AlertDialog(

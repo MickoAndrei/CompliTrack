@@ -10,6 +10,7 @@ import '../../../data/models/super_admin_dashboard_model.dart';
 import '../../../data/repositories/super_admin_repository.dart';
 import '../../../data/repositories/system_health_repository.dart';
 import '../admin/admin_notifications_screen.dart';
+import '../../widgets/dashboard_heading.dart';
 import '../../widgets/ustp_app_bar.dart';
 
 class SuperAdminDashboardScreen extends StatefulWidget {
@@ -94,21 +95,7 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen>
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 9),
-            child: Semantics(
-              header: true,
-              child: const Text(
-                'Super Admin Dashboard',
-                style: TextStyle(
-                  fontFamily: 'Poppins',
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.ustpNavy,
-                ),
-              ),
-            ),
-          ),
+          const DashboardHeading('Super Admin Dashboard'),
           Expanded(child: _buildMetrics()),
         ],
       ),

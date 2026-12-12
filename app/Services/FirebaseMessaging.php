@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Models\Notification;
+use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -17,19 +19,25 @@ class FirebaseMessaging
         return (bool) (config('services.fcm.project_id') && config('services.fcm.credentials'));
     }
 
-    public function send(string $fid, string $notificationId): bool
+    public function send(string $fid, Notification $notification): bool
     {
+        $title = Str::squish((string) $notification->title);
+        $body = Str::squish((string) ($notification->announcement['details']['what'] ?? $notification->message));
+
         $project = rawurlencode(config('services.fcm.project_id'));
         $response = Http::withToken($this->accessToken())->timeout(10)->post(
             "https://fcm.googleapis.com/v1/projects/{$project}/messages:send",
             ['message' => [
                 'fid' => $fid,
                 'notification' => [
-                    'title' => 'CompliTrack',
-                    'body' => 'You have a new notification.',
+                    'title' => Str::limit($title !== '' ? $title : (Str::headline((string) $notification->type) ?: 'CompliTrack'), 80),
+                    'body' => Str::limit($body !== '' ? $body : 'Open CompliTrack to view details.', 160),
                 ],
-                'data' => ['notificationId' => $notificationId],
-                'android' => ['ttl' => '300s'],
+                'data' => ['notificationId' => (string) $notification->getKey()],
+                'android' => [
+                    'ttl' => '300s',
+                    'notification' => ['icon' => 'ic_stat_complitrack', 'visibility' => 'PRIVATE'],
+                ],
             ]],
         );
 

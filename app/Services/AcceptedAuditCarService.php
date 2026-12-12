@@ -46,7 +46,7 @@ class AcceptedAuditCarService
         abort_unless(empty($car->auditeeId) || (string) $car->auditeeId === (string) $owner->getKey(), 409,
             'This CAR is already assigned to another auditee.');
 
-        if ((int) $car->workflowVersion >= CorrectiveActionWorkflow::PART1_GATE_VERSION && filled($car->issuedAt)) {
+        if (!empty($car->auditorRelease) || ((int) $car->workflowVersion >= CorrectiveActionWorkflow::PART1_GATE_VERSION && filled($car->issuedAt))) {
             return $car;
         }
 
@@ -144,7 +144,8 @@ class AcceptedAuditCarService
                     'Issued CAR Part 1 is locked.');
                 return $car;
             }
-            $pending = in_array($car->correctiveStatus, ['proposed', 'draft'], true) && empty($car->issuedAt);
+            abort_if($evaluation && !empty($car->auditorRelease), 409, 'Approved Part 1 is locked.');
+            $pending = empty($car->auditorRelease) && in_array($car->correctiveStatus, ['proposed', 'draft'], true) && empty($car->issuedAt);
             $versions = collect($car->sourceVersions ?? []);
             if ($version && !$versions->contains(fn ($entry) => (string) ($entry['submissionId'] ?? '') === (string) ($submission['id'] ?? ''))) {
                 $versions->push($version);

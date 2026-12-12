@@ -78,6 +78,62 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('ATL directory combines pages, sorts and filters at 320px',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 780);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final dio = Dio();
+    addTearDown(dio.close);
+    const longName = 'Zoe With A Particularly Long Family Name';
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+      expect(request.method, 'GET');
+      final first = request.queryParameters['page'] == 1;
+      handler.resolve(Response(requestOptions: request, statusCode: 200, data: {
+        'data': [
+          {
+            '_id': first ? 'a' : 'z',
+            'userCode': first ? 'AUD-1' : 'OFF-2',
+            'fullName': first ? 'Alex' : longName,
+            'email': 'example@example.com',
+            'officeName': 'Quality Assurance',
+            'roleId': first ? 2 : 3,
+            'isActive': first
+          }
+        ],
+        'meta': {'lastPage': 2, 'total': 2}
+      }));
+    }));
+    await mount(tester,
+        AdminUserManagementScreen(repository: UserRepository(dio: dio)), 1);
+    expect(find.text('2 users'), findsOneWidget);
+    expect(find.text('Total Users'), findsOneWidget);
+    Future<void> tap(Finder finder) async {
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.byTooltip('Filter users'));
+    await tap(find.text('Name A to Z'));
+    await tap(find.text('Name Z to A'));
+    await tap(find.text('Apply filters'));
+    expect(tester.getTopLeft(find.text(longName)).dy,
+        lessThan(tester.getTopLeft(find.text('Alex')).dy));
+    await tap(find.byTooltip('Filter users'));
+    await tap(find.text('All roles'));
+    await tap(find.text('Auditee'));
+    await tap(find.text('Apply filters'));
+    expect(find.text('1 user'), findsOneWidget);
+    expect(find.text('Alex'), findsNothing);
+    await tap(find.text(longName));
+    expect(find.text('User details'), findsOneWidget);
+    expect(find.text('Departments and offices'), findsOneWidget);
+    await tap(find.byType(CloseButton));
+    expect(find.text('User details'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final role in [1, 0]) {
     testWidgets(
         'office write controls are ${role == 0 ? 'available to super admin' : 'hidden from ATL'}',

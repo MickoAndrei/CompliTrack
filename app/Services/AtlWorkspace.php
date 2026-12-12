@@ -39,9 +39,8 @@ class AtlWorkspace
             'cycle', 'iqaNumber', 'scheduleStart', 'schedule', 'status', 'items', 'updatedAt']);
         $cars = $this->cars($actor)->get(['checkCode', 'departmentId', 'correctiveStatus', 'dueDate', 'sourceAuditId']);
         ['audits' => $audits, 'checks' => $cars, 'filter' => $filter] = app(DashboardAuditFilter::class)->apply($audits, $cars, $cycle);
-        $departments = $this->scopes->departments($actor)->where('unitType', 'academic_department')
-            ->orderBy('departmentName')->get();
-        $names = $this->scopes->departments($actor)->get(['departmentName'])->mapWithKeys(fn ($d) => [(string) $d->getKey() => $d->departmentName]);
+        $departments = $this->scopes->departments($actor)->orderBy('departmentName')->get(['departmentName', 'unitType']);
+        $names = $departments->mapWithKeys(fn ($d) => [(string) $d->getKey() => $d->departmentName]);
         $people = User::whereIn('_id', $this->archives->ids($audits->pluck('auditorId')->all()))->get(['fullName'])
             ->mapWithKeys(fn ($u) => [(string) $u->getKey() => $u->fullName]);
         $assignments = $audits->sortByDesc('updatedAt')->map(fn ($audit) => [
@@ -61,7 +60,7 @@ class AtlWorkspace
             'department' => $names[(string) $car->departmentId] ?? 'Department unavailable',
             'reason' => 'Overdue corrective action', 'status' => $car->correctiveStatus,
         ]))->values();
-        $comparison = $departments->map(function ($department) use ($audits) {
+        $comparison = $departments->whereIn('unitType', ['academic_department', 'office', 'system_office'])->map(function ($department) use ($audits) {
             $completed = $audits->filter(fn ($a) => $a->status === 'accepted' && (string) $a->departmentId === (string) $department->getKey());
             $counts = ['N' => 0, 'C' => 0, 'O' => 0];
             foreach ($completed as $audit) {
@@ -115,6 +114,7 @@ class AtlWorkspace
         $downloadable = $this->archives->documents($actor, true)->whereIn('_id', $ids)->get(['_id'])->map(fn ($a) => (string) $a->getKey())->all();
         return $this->archives->documents($actor)->whereIn('_id', $ids)->get(['title', 'originalName', 'fileCode'])
             ->map(fn ($a) => ['id' => (string) $a->getKey(), 'name' => $a->title ?: $a->originalName ?: $a->fileCode,
+                'fileName' => in_array((string) $a->getKey(), $downloadable, true) ? $a->originalName : null,
                 'canDownload' => in_array((string) $a->getKey(), $downloadable, true)])->all();
     }
 

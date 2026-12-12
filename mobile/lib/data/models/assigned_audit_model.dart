@@ -78,6 +78,7 @@ class AssignedAuditModel {
     required this.process,
     required this.objectives,
     required this.scope,
+    this.dpms = const [],
     required this.referenceCount,
     required this.preparationStatus,
     required this.progress,
@@ -103,10 +104,12 @@ class AssignedAuditModel {
       process: json['process'] as String? ?? '',
       objectives: json['objectives'] as String? ?? '',
       scope: json['scope'] as String? ?? '',
+      dpms: (json['dpms'] as List? ?? []).cast<Map<String, dynamic>>(),
       referenceCount: (json['referenceCount'] as num?)?.toInt() ?? 0,
       preparationStatus: json['preparationStatus'] as String? ?? 'assigned',
       progress: json['progress'] is Map<String, dynamic>
-          ? AuditProgressModel.fromJson(json['progress'] as Map<String, dynamic>)
+          ? AuditProgressModel.fromJson(
+              json['progress'] as Map<String, dynamic>)
           : (json['progress'] is Map
               ? AuditProgressModel.fromJson(
                   Map<String, dynamic>.from(json['progress'] as Map))
@@ -143,6 +146,7 @@ class AssignedAuditModel {
   final String process;
   final String objectives;
   final String scope;
+  final List<Map<String, dynamic>> dpms;
   final int referenceCount;
   final String preparationStatus;
   final AuditProgressModel progress;
@@ -205,8 +209,8 @@ class AssignedAuditsResponseModel {
       }
     } else if (auditsJson is List) {
       auditsList = auditsJson
-          .map((e) => AssignedAuditModel.fromJson(
-              Map<String, dynamic>.from(e as Map)))
+          .map((e) =>
+              AssignedAuditModel.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
       total = auditsList.length;
     }
@@ -219,7 +223,7 @@ class AssignedAuditsResponseModel {
         ? (json['departments'] as List)
             .map((e) => Map<String, String>.from({
                   'id': (e as Map)['id']?.toString() ?? '',
-                  'name': (e as Map)['name']?.toString() ?? '',
+                  'name': e['name']?.toString() ?? '',
                 }))
             .toList()
         : <Map<String, String>>[];

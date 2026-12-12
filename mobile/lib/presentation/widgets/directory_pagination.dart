@@ -1,3 +1,4 @@
+import 'anchored_picker.dart';
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
 
@@ -56,23 +57,24 @@ class DirectoryPagination extends StatelessWidget {
                   const SizedBox(width: 6),
                   Semantics(
                     label: 'Rows per page',
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<int>(
+                    child: PickerButton<int>(
                         value: pageSize,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.ustpNavy,
-                        ),
-                        items: [
+                        options: {
                           for (final size in [5, 10, 20, 50, 100])
-                            DropdownMenuItem(value: size, child: Text('$size')),
-                        ],
-                        onChanged: (value) {
-                          if (value == null || value == pageSize) return;
-                          onPageSizeChanged(value);
+                            size: size.toString()
                         },
-                      ),
-                    ),
+                        onChanged: (size) {
+                          if (size != pageSize) onPageSizeChanged(size);
+                        },
+                        child: SizedBox(
+                            height: 48,
+                            child:
+                                Row(mainAxisSize: MainAxisSize.min, children: [
+                              Text(pageSize.toString(),
+                                  style: const TextStyle(
+                                      fontSize: 12, color: AppColors.ustpNavy)),
+                              const Icon(Icons.arrow_drop_down)
+                            ]))),
                   ),
                 ],
               ),

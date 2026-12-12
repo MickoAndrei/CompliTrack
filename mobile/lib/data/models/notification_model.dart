@@ -10,6 +10,7 @@ class NotificationModel {
   final String? relatedCheckId;
   final String? relatedUserCode;
   final String? destination;
+  final Map<String, dynamic>? announcement;
   final bool isRead;
   final DateTime createdAt;
 
@@ -23,6 +24,7 @@ class NotificationModel {
     this.relatedCheckId,
     this.relatedUserCode,
     this.destination,
+    this.announcement,
     required this.isRead,
     required this.createdAt,
   });
@@ -37,6 +39,9 @@ class NotificationModel {
       message: ModelJson.optionalString(json, 'message') ?? '',
       relatedCheckId: ModelJson.optionalString(json, 'relatedCheckId'),
       relatedUserCode: ModelJson.optionalString(json, 'relatedUserCode'),
+      announcement: json['announcement'] is Map
+          ? Map<String, dynamic>.from(json['announcement'])
+          : null,
       destination: ModelJson.optionalString(json, 'destination'),
       isRead: ModelJson.requiredBool(json, 'isRead'),
       createdAt: ModelJson.requiredDateTime(json, 'createdAt'),
@@ -54,6 +59,7 @@ class NotificationModel {
       'relatedCheckId': relatedCheckId,
       'relatedUserCode': relatedUserCode,
       'destination': destination,
+      if (announcement != null) 'announcement': announcement,
       'isRead': isRead,
       'createdAt': createdAt.toIso8601String(),
     };

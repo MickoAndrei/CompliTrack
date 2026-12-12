@@ -76,6 +76,20 @@ class AuthProvider extends ChangeNotifier {
     return false;
   }
 
+  Future<void> updateFullName(String fullName) async {
+    final user = _currentUser;
+    if (user == null) throw StateError('Sign in to update your profile.');
+    final savedName = await _authRepository.updateFullName(fullName);
+    if (!_isLoggedIn || !identical(_currentUser, user)) return;
+    final updated =
+        UserModel.fromJson({...user.toJson(), 'fullName': savedName});
+    await _authRepository.cacheUser(updated);
+    if (_isLoggedIn && identical(_currentUser, user)) {
+      _currentUser = updated;
+      notifyListeners();
+    }
+  }
+
   Future<void> logout() async {
     try {
       await push?.stopSession();

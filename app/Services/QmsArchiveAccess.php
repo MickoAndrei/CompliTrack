@@ -99,7 +99,7 @@ class QmsArchiveAccess
         $departments = $this->ids(app(QmsRepositoryPolicy::class)->auditorUnitIds($actor));
         $departments = array_merge($departments, array_map('strval', $departments));
         $actorIds = [new ObjectId((string) $actor->getKey()), (string) $actor->getKey()];
-        $audits = Audit::whereIn('auditorId', $actorIds)->whereIn('departmentId', $departments)->whereNotIn('status', ['cancelled', 'revoked'])->get(['auditorId', 'departmentId', 'status', 'items', 'evidenceRequests'])
+        $audits = Audit::whereIn('auditorId', $actorIds)->whereIn('departmentId', $departments)->whereNotIn('status', ['cancelled', 'revoked'])->get(['auditorId', 'departmentId', 'status', 'items', 'evidenceRequests', 'planId', 'planArchiveIds', 'referenceRevisions', 'planAuthorizationSnapshot.referenceRevisions'])
             ->filter(fn ($audit) => app(QmsRepositoryPolicy::class)->assigned($actor, $audit));
         $currentIds = $this->ids($audits->map(fn ($audit) => $audit->getKey())->all());
         $archives = ComplianceCheck::whereIn('auditorId', $actorIds)->whereIn('departmentId', $departments)
@@ -114,7 +114,8 @@ class QmsArchiveAccess
                 foreach ($request['responses'] ?? [] as $response) { if (!empty($response['archiveId'])) { $archives[] = $response['archiveId']; } }
             }
         }
-        return [$this->ids($archives), $this->ids($audits->map(fn ($audit) => $audit->getKey())->all())];
+        $dpms = app(AuditPlanReference::class)->assignedDpms($audits)->flatten(1)->pluck('id')->all();
+        return [$this->ids(array_merge($archives, $dpms)), $this->ids($audits->map(fn ($audit) => $audit->getKey())->all())];
     }
 
     public function referencedEvidenceIds(User $actor, ?string $auditId = null): array

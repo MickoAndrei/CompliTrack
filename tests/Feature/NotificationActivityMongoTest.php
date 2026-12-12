@@ -77,6 +77,35 @@ class NotificationActivityMongoTest extends TestCase
         \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\SendNotificationPush::class, 1);
     }
 
+    public function test_push_worker_skips_old_sessions_when_a_phone_switches_accounts(): void
+    {
+        config(['services.fcm.project_id' => 'test', 'services.fcm.credentials' => 'unused']);
+        \Illuminate\Support\Facades\Queue::fake();
+        $first = (string) $this->account()->getKey();
+        $second = (string) $this->account()->getKey();
+        $phone = 'c'.str_repeat('a', 21);
+        $devices = app(\App\Services\PushInstallations::class);
+        $service = app(\App\Services\NotificationDispatchService::class);
+        $devices->register($phone, $first, 'first-session');
+        $service->persist($first, 'push:first', 'general', 'First', 'Private');
+        $devices->register($phone, $second, 'second-session');
+        $service->persist($second, 'push:second', 'general', 'Second', 'Old session');
+        $devices->register($phone, $second, 'refreshed-session');
+        $devices->forgetSession($first, 'first-session');
+        $devices->forgetSession($second, 'second-session');
+        $current = $service->persist($second, 'push:current', 'general', 'Current', 'New session');
+
+        $sender = $this->createMock(\App\Services\FirebaseMessaging::class);
+        $sender->expects($this->once())->method('send')->with($phone,
+            $this->callback(fn ($notice) => (string) $notice->getKey() === (string) $current->getKey())
+        )->willReturn(true);
+        $jobs = \Illuminate\Support\Facades\Queue::pushed(\App\Jobs\SendNotificationPush::class);
+        $this->assertCount(3, $jobs);
+        foreach ($jobs as $job) {
+            $job->handle($sender);
+        }
+    }
+
     public function test_every_role_can_open_its_notification_page_and_read_its_inbox(): void
     {
         foreach (['super-admin', 'admin', 'auditor', 'auditee'] as $role => $portal) {
@@ -194,6 +223,46 @@ class NotificationActivityMongoTest extends TestCase
             ->assertJsonPath('users.0.id', (string) $recipient->getKey());
     }
 
+    public function test_super_admin_broadcast_targets_the_current_phone_account_only_when_selected(): void
+    {
+        config(['services.fcm.project_id' => 'test', 'services.fcm.credentials' => 'unused']);
+        \Illuminate\Support\Facades\Queue::fake();
+        $department = Department::create(['departmentName' => 'Engineering', 'collegeName' => 'CET', 'isActive' => true, 'unitType' => 'academic_department']);
+        $this->configurePilotRegistry([$department]);
+        $admin = $this->account(0);
+        $atl = $this->account(1);
+        $auditor = $this->account(2);
+        $auditor->forceFill(['departmentId' => $department->getKey()])->save();
+        $otherAdminId = (string) $this->account(0)->getKey();
+        $auditeeId = (string) $this->account(3)->getKey();
+        $this->account(3)->forceFill(['isActive' => false])->save();
+        $phone = 'c'.str_repeat('a', 21);
+        $atlId = (string) $atl->getKey();
+        $auditorId = (string) $auditor->getKey();
+        $devices = app(\App\Services\PushInstallations::class);
+        $devices->register($phone, $auditorId, 'old-session');
+        $devices->register($phone, $atlId, 'current-session');
+        $endpoint = '/api/v1/notifications/broadcast';
+        $form = fn ($audience, $ids) => [
+            'submissionId' => (string) \Illuminate\Support\Str::uuid(), 'title' => 'Review',
+            'departmentId' => 'all', 'priority' => 'High', 'audience' => $audience,
+            'recipientIds' => $ids, 'what' => 'Review records.', 'how' => 'Upload evidence.',
+            'noSchedule' => true, 'locationType' => 'Not Applicable',
+        ];
+        $this->actingAs($atl)->getJson($endpoint.'-options')->assertJsonPath('atlAdmins', []);
+        $this->postJson($endpoint, $form('atl', [$atlId]))->assertForbidden();
+        $this->postJson($endpoint, $form('everyone', [$atlId]))->assertForbidden();
+        $this->actingAs($admin)->getJson($endpoint.'-options')->assertJsonPath('atlAdmins.0.id', $atlId)
+            ->assertJsonCount(4, 'allUserIds');
+        $this->postJson($endpoint, $form('all', [$auditorId]))->assertCreated()->assertJsonPath('queuedPushCount', 0);
+        $this->postJson($endpoint, $form('atl', [$atlId]))->assertCreated()->assertJsonPath('queuedPushCount', 1);
+        $this->postJson($endpoint, $form('everyone', [$atlId, $auditorId]))->assertJsonValidationErrors('recipientIds');
+        $this->postJson($endpoint, $form('everyone', [$atlId, $auditorId, $otherAdminId, $auditeeId]))->assertCreated()->assertJsonPath('recipientCount', 4)->assertJsonPath('queuedPushCount', 1);
+        $this->postJson($endpoint, $form('specific', [$atlId]))->assertCreated()->assertJsonPath('queuedPushCount', 1);
+        $this->actingAs($atl)->getJson('/api/v1/notifications?status=unread')->assertJsonPath('meta.total', 3);
+        \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\SendNotificationPush::class, 3);
+    }
+
     public function test_structured_broadcast_validates_recipients_and_retries_without_resetting_read_status(): void
     {
         $department = Department::create(['departmentName' => 'Engineering', 'collegeName' => 'CET', 'isActive' => true, 'unitType' => 'academic_department']);
@@ -219,7 +288,8 @@ class NotificationActivityMongoTest extends TestCase
         $this->postJson($endpoint, array_merge($payload, ['departmentId' => 'all']))->assertForbidden();
         $this->postJson($endpoint, array_merge($payload, ['endTime' => '08:00']))->assertJsonValidationErrors('endTime');
         $this->postJson($endpoint, array_merge($payload, ['recipientIds' => [(string) $sender->getKey()]]))->assertJsonValidationErrors('recipientIds');
-        $this->postJson($endpoint, $payload)->assertCreated()->assertJsonPath('recipientCount', 1);
+        $this->postJson($endpoint, $payload)->assertCreated()->assertJsonPath('recipientCount', 1)
+            ->assertJsonPath('queuedPushCount', 1);
         $notice = Notification::firstOrFail();
         \Illuminate\Support\Facades\Queue::assertPushedOn(
             'push',
@@ -228,7 +298,7 @@ class NotificationActivityMongoTest extends TestCase
         );
         $this->actingAs($recipient)->patchJson('/api/v1/notifications/'.$notice->getKey().'/read')->assertOk()
             ->assertJsonPath('data.announcement.details.what', 'Review records.')->assertJsonPath('data.announcement.priority', 'High');
-        $this->actingAs($sender)->postJson($endpoint, $payload)->assertOk();
+        $this->actingAs($sender)->postJson($endpoint, $payload)->assertOk()->assertJsonPath('queuedPushCount', 1);
         \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\SendNotificationPush::class, 1);
         $this->assertSame(1, Notification::count());
         $this->assertTrue($notice->fresh()->isRead);
@@ -247,12 +317,14 @@ class NotificationActivityMongoTest extends TestCase
         $this->actingAs($this->account(1))->getJson($sent)->assertOk()->assertJsonPath('meta.total', 0);
         $this->actingAs($recipient)->getJson($sent)->assertForbidden();
 
+        app(\App\Services\PushInstallations::class)->forgetSession((string) $recipient->getKey(), 'recipient-session');
         $superAdmin = $this->account(0);
         $this->actingAs($superAdmin)->getJson($endpoint.'-options')->assertOk()->assertJsonPath('allDepartments', true);
         $this->postJson($endpoint, array_merge($payload, [
             'departmentId' => 'all', 'audience' => 'specific', 'noSchedule' => true,
             'locationType' => 'Not Applicable',
-        ]))->assertCreated();
+        ]))->assertCreated()->assertJsonPath('queuedPushCount', 0)
+            ->assertJsonPath('message', 'Sent to 1 inbox in All Departments/Offices. No phone alerts queued.');
         $this->actingAs($recipient)->getJson('/api/v1/notifications?status=unread')->assertOk()
             ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.announcement.details.when', 'No specific schedule')
             ->assertJsonPath('data.0.announcement.details.where', 'Not Applicable');

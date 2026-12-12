@@ -28,7 +28,11 @@ class CorrectiveActionPresenter
             'page' => 'sometimes|integer|min:1', 'perPage' => 'sometimes|integer|min:1|max:100']);
         $checks = $this->scope($request->user())->orderBy('createdAt', 'desc')->orderBy('_id')->get();
         $context = $this->context($checks, $request->user());
-        $rows = $checks->map(fn ($check) => $this->card($check, $context));
+        $workflow = app(CorrectiveActionWorkflow::class);
+        $rows = $checks->map(fn ($check) => $this->card($check, $context) + [
+            'canVerify' => (int) $request->user()->roleId === 2 && $workflow->isAwaitingVerification($check)
+                && (string) ($check->verifierId ?: $check->auditorId) === (string) $request->user()->getKey(),
+        ]);
         $departments = $rows->map(fn ($row) => ['id' => $row['departmentId'], 'name' => $row['departmentName']])
             ->unique('id')->sortBy('name')->values();
         $search = trim((string) $request->query('search', ''));
@@ -80,6 +84,7 @@ class CorrectiveActionPresenter
         $title = trim((string) ($item['question'] ?? '')) ?: ($finding ?: 'Corrective action requires review');
         $criterion = trim((string) ($item['carPart1']['criterion'] ?? $item['criterion'] ?? $item['criteria'] ?? $item['reference'] ?? '')) ?: $check->referenceStandard;
         $status = $check->correctiveStatus;
+        $release = $status === 'proposed' && !empty($check->auditorRelease);
         $planDecision = $check->planReview['decision'] ?? null;
         return ['_id' => (string) $check->getKey(), 'checkCode' => $check->checkCode, 'auditItem' => $title,
             'finding' => $finding ?: 'Not recorded', 'auditorRemarks' => trim((string) ($item['remarks'] ?? '')) ?: $check->remarks,
@@ -89,7 +94,9 @@ class CorrectiveActionPresenter
             'auditeeName' => $context['people']->get((string) $check->auditeeId)?->fullName ?? 'Not recorded',
             'auditorName' => $context['people']->get((string) $check->auditorId)?->fullName ?? 'Not recorded',
             'correctiveStatus' => $check->correctiveStatus, 'displayStatus' => $status,
-            'nextAction' => CorrectiveActionWorkflow::awaitsAcknowledgment($check) ? 'The auditee needs to acknowledge Part 1.'
+            'pendingPlan' => $planDecision === 'pending' && $status === 'in_progress', 'releasePending' => $release, 'recordVersion' => (int) $check->recordVersion,
+            'approvedDue' => $check->auditorRelease['dueDate'] ?? null, 'classification' => $check->auditorRelease['classification'] ?? null,
+            'nextAction' => $release ? 'The assigned auditor must send Part 1 to the auditee.' : (CorrectiveActionWorkflow::awaitsAcknowledgment($check) ? 'The auditee needs to acknowledge Part 1.'
                 : (CorrectiveActionWorkflow::requiresPlanReview($check) && in_array($status, ['open', 'in_progress', 'returned_for_revision'], true)
                 ? match ($planDecision) {
                     'pending' => 'Review the proposed corrective action plan.',
@@ -97,9 +104,9 @@ class CorrectiveActionPresenter
                     'returned' => 'The auditee needs to revise and resubmit the action plan.',
                     default => 'The auditee needs to submit an action plan for approval.',
                 }
-                : \App\Support\CarStatus::nextAction($status)),
-            'statusLabel' => $status === 'in_progress' && $planDecision === 'pending' ? 'Awaiting Plan Approval'
-                : ($status === 'awaiting_verification' ? 'Awaiting Verification' : CarTimeline::label($status)),
+                : \App\Support\CarStatus::nextAction($status))),
+            'statusLabel' => $release ? 'ATL approved · Awaiting auditor' : ($status === 'in_progress' && $planDecision === 'pending' ? 'Awaiting Plan Approval'
+                : ($status === 'awaiting_verification' ? 'Awaiting Verification' : CarTimeline::label($status))),
             'createdAt' => CarTimeline::date($check->createdAt)?->toIso8601String(), 'dueDate' => CarTimeline::date($check->dueDate)?->toIso8601String()];
     }
 

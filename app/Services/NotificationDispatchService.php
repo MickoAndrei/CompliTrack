@@ -16,12 +16,13 @@ class NotificationDispatchService
         ]);
     }
 
-    public function queuePush(string $notificationId, string $recipientId): void
+    public function queuePush(string $notificationId, string $recipientId): ?int
     {
         if (! FirebaseMessaging::enabled()) {
-            return;
+            return null;
         }
 
+        $queued = 0;
         try {
             $installations = PushInstallations::collection()->find([
                 'userId' => $recipientId,
@@ -35,9 +36,13 @@ class NotificationDispatchService
                     $installation['_id'],
                     $installation['sessionHash'],
                 )->onQueue('push');
+                $queued++;
             }
         } catch (Throwable $error) {
             report($error);
+            return null;
         }
+
+        return $queued;
     }
 }

@@ -2,6 +2,10 @@ import 'package:go_router/go_router.dart';
 import '../../core/utils/role_helper.dart';
 import '../screens/admin/admin_dashboard_screen.dart';
 import '../screens/admin/admin_notifications_screen.dart';
+import '../screens/admin/admin_help_screen.dart';
+import '../screens/admin/audit_plans_screen.dart';
+import '../screens/admin/audit_reviews_screen.dart';
+import '../screens/admin/car_register_screen.dart';
 import '../screens/admin/admin_user_management_screen.dart';
 import '../screens/admin/archive_repository_screen.dart';
 import '../screens/admin/department_management_screen.dart';
@@ -10,6 +14,7 @@ import '../screens/auditee/notifications_screen.dart';
 import '../screens/auditee/upload_evidence_screen.dart';
 import '../screens/auditee/auditee_dashboard_screen.dart';
 import '../screens/auditee/help_reference_screen.dart';
+import '../screens/auditor/auditor_help_screen.dart';
 import '../screens/auditee/my_archives_screen.dart';
 import '../screens/auditee/my_findings_screen.dart';
 import '../screens/auditor/archive_review_screen.dart';
@@ -95,6 +100,12 @@ class AppRouter {
         ),
         GoRoute(
           path: '/common/profile',
+          redirect: (context, state) => switch (currentRoleId) {
+            RoleHelper.roleSuperAdmin => SuperAdminSection.profile.path,
+            RoleHelper.roleAdmin => AdminSection.profile.path,
+            RoleHelper.roleAuditor => AuditorSection.profile.path,
+            _ => null,
+          },
           builder: (context, state) => const ProfileScreen(),
         ),
         GoRoute(
@@ -104,10 +115,6 @@ class AppRouter {
         GoRoute(
           path: '/super-admin/organizations',
           redirect: (context, state) => SuperAdminSection.organizations.path,
-        ),
-        GoRoute(
-          path: '/admin/notifications',
-          builder: (context, state) => const AdminNotificationsScreen(),
         ),
 
         // Super Admin Shell Route
@@ -136,6 +143,7 @@ class AppRouter {
                       SuperAdminSection.settings =>
                         const SettingsReadonlyScreen(),
                       SuperAdminSection.help => const SuperAdminHelpScreen(),
+                      SuperAdminSection.profile => const ProfileScreen(),
                     },
                   ),
                 ],
@@ -149,48 +157,30 @@ class AppRouter {
             return AdminShell(navigationShell: navigationShell);
           },
           branches: [
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/admin',
-                  builder: (context, state) => const AdminDashboardScreen(),
-                ),
-              ],
-            ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/admin/users',
-                  builder: (context, state) =>
-                      const AdminUserManagementScreen(),
-                ),
-              ],
-            ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/admin/departments',
-                  builder: (context, state) =>
-                      const DepartmentManagementScreen(),
-                ),
-              ],
-            ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/admin/documents',
-                  builder: (context, state) => const ArchiveRepositoryScreen(),
-                ),
-              ],
-            ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/admin/reports',
-                  builder: (context, state) => const ReportsViewScreen(),
-                ),
-              ],
-            ),
+            for (final section in AdminSection.values)
+              StatefulShellBranch(
+                routes: [
+                  GoRoute(
+                    path: section.path,
+                    builder: (context, state) => switch (section) {
+                      AdminSection.dashboard => const AdminDashboardScreen(),
+                      AdminSection.plans => const AuditPlansScreen(),
+                      AdminSection.reviews => const AuditReviewsScreen(),
+                      AdminSection.corrective => const CarRegisterScreen(),
+                      AdminSection.reports => const ReportsViewScreen(),
+                      AdminSection.users => const AdminUserManagementScreen(),
+                      AdminSection.organizations =>
+                        const DepartmentManagementScreen(),
+                      AdminSection.documents => const ArchiveRepositoryScreen(),
+                      AdminSection.notifications =>
+                        const AdminNotificationsScreen(),
+                      AdminSection.help => const AdminHelpScreen(),
+                      AdminSection.profile => const ProfileScreen(),
+                      AdminSection.settings => const SettingsReadonlyScreen(),
+                    },
+                  ),
+                ],
+              ),
           ],
         ),
 
@@ -204,69 +194,41 @@ class AppRouter {
             );
           },
           branches: [
-            StatefulShellBranch(
-              routes: [
+            for (final section in AuditorSection.values)
+              StatefulShellBranch(routes: [
                 GoRoute(
-                  path: '/auditor',
-                  builder: (context, state) => const AuditorDashboardScreen(),
-                ),
-              ],
-            ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/auditor/checks',
-                  builder: (context, state) => const ChecksListScreen(),
-                  routes: [
-                    GoRoute(
-                      path: 'create',
-                      builder: (context, state) => const CreateCheckScreen(),
-                    ),
-                    GoRoute(
-                      path: ':id',
-                      builder: (context, state) => CheckDetailScreen(
-                        checkId: state.pathParameters['id']!,
+                  path: section.path,
+                  builder: (context, state) => switch (section) {
+                    AuditorSection.dashboard => const AuditorDashboardScreen(),
+                    AuditorSection.audits => ChecksListScreen(
+                        initialStatus:
+                            state.uri.queryParameters['status'] == 'returned'
+                                ? 'returned'
+                                : '',
                       ),
-                    ),
+                    AuditorSection.documents => const ArchiveReviewScreen(),
+                    AuditorSection.corrective => CorrectiveBoardScreen(
+                        initialCar: state.uri.queryParameters['car'],
+                      ),
+                    AuditorSection.notifications =>
+                      const AuditorNotificationsScreen(),
+                    AuditorSection.help => const AuditorHelpScreen(),
+                    AuditorSection.profile => const ProfileScreen(),
+                  },
+                  routes: [
+                    if (section == AuditorSection.audits) ...[
+                      GoRoute(
+                          path: 'create',
+                          builder: (context, state) =>
+                              const CreateCheckScreen()),
+                      GoRoute(
+                          path: ':id',
+                          builder: (context, state) => CheckDetailScreen(
+                              checkId: state.pathParameters['id']!)),
+                    ],
                   ],
                 ),
-              ],
-            ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/auditor/documents',
-                  builder: (context, state) => const ArchiveReviewScreen(),
-                ),
-              ],
-            ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/auditor/corrective',
-                  builder: (context, state) => const CorrectiveBoardScreen(),
-                ),
-              ],
-            ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/auditor/help',
-                  builder: (context, state) =>
-                      const HelpReferenceScreen(forAuditor: true),
-                ),
-              ],
-            ),
-          ],
-        ),
-        GoRoute(
-          path: '/auditor/profile',
-          builder: (context, state) => const ProfileScreen(),
-          routes: [
-            GoRoute(
-              path: 'notifications',
-              builder: (context, state) => const AuditorNotificationsScreen(),
-            ),
+              ]),
           ],
         ),
 

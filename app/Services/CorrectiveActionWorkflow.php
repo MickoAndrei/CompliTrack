@@ -38,7 +38,7 @@ class CorrectiveActionWorkflow
     {
         return $this->isAtlInScope($actor, $check) && $check->result === 'non_compliant'
             && (int) $check->workflowVersion >= self::PART1_GATE_VERSION
-            && $check->correctiveStatus === 'proposed' && empty($check->issuedAt);
+            && $check->correctiveStatus === 'proposed' && empty($check->issuedAt) && empty($check->auditorRelease);
     }
 
     public function issuePart1(User $actor, ComplianceCheck $check, array $data, Request $request): ComplianceCheck
@@ -59,6 +59,47 @@ class CorrectiveActionWorkflow
             throw ValidationException::withMessages(['dueDate' => 'The response due date must be today or later.']);
         }
 
+        if ($part1['auditorReleaseRequired'] ?? false) {
+            abort_unless($check->auditorId && (int) $check->recordVersion === (int) $data['version'], 409);
+            DB::connection('mongodb')->transaction(function () use ($actor, $check, $owner, $data, $request) {
+                $now = now()->utc();
+                $approval = ['approvedBy' => $actor->getKey(), 'approvedAt' => $now,
+                    'owner' => $owner->getKey(), 'dueDate' => $data['dueDate'], 'classification' => $data['classification']];
+                $changed = ComplianceCheck::where('_id', $check->getKey())->where('correctiveStatus', 'proposed')
+                    ->whereNull('issuedAt')->whereNull('auditorRelease')->where('recordVersion', (int) $data['version'])
+                    ->update(['auditorRelease' => $approval, 'recordVersion' => (int) $data['version'] + 1,
+                        'auditeeId' => $owner->getKey(), 'statusHistory' => array_merge($check->statusHistory ?? [], [[
+                            'status' => 'proposed', 'changedByUserId' => $actor->getKey(), 'timestamp' => $now,
+                            'remarks' => 'ATL approved Part 1. Awaiting release by the assigned auditor.',
+                        ]])]);
+                abort_unless($changed === 1, 409, 'Reload the CAR before approving.');
+                app(NotificationDispatchService::class)->persist($check->auditorId, 'car:'.$check->getKey().':approved',
+                    'corrective_action_created', 'CAR approved by ATL', 'Review and send the approved CAR to the auditee.',
+                    $actor->getKey(), $check->getKey(), '/auditor/corrective-actions');
+                $this->logs->record($request, 'Approved CAR Part 1 for auditor release', 'compliance_check', $check->getKey());
+            });
+            return $check->fresh();
+        }
+        return $this->issueApproved($actor, $check, $data, $owner, $request, $due);
+    }
+
+    public function releasePart1(User $actor, ComplianceCheck $check, int $version, Request $request): ComplianceCheck
+    {
+        abort_unless($actor->isActive && (int) $actor->roleId === 2 && (string) $actor->getKey() === (string) $check->auditorId
+            && $this->scopes->canAccessDepartment($actor, MongoId::parse((string) $check->departmentId)), 403);
+        $approval = $check->auditorRelease;
+        abort_unless($approval && $check->correctiveStatus === 'proposed' && empty($check->issuedAt)
+            && (string) $approval['owner'] === (string) $check->auditeeId, 409, 'No matching approval is pending.');
+        $owner = User::find(MongoId::parse((string) $approval['owner']));
+        abort_unless($owner && $owner->isActive && (int) $owner->roleId === 3 && (string) $owner->departmentId === (string) $check->departmentId, 422);
+        $due = Carbon::createFromFormat('!Y-m-d', $approval['dueDate'], config('system.timezone', 'Asia/Manila'));
+        return $this->issueApproved($actor, $check, ['version' => $version, 'classification' => $approval['classification']], $owner, $request, $due);
+    }
+
+    private function issueApproved(User $actor, ComplianceCheck $check, array $data, User $owner, Request $request, Carbon $due): ComplianceCheck
+    {
+        $part1 = $check->carPart1;
+        $log = $check->carLog;
         DB::connection('mongodb')->transaction(function () use ($actor, $check, $data, $owner, $request, $due, $part1, $log) {
             abort_unless((int) $check->recordVersion === (int) $data['version'], 409, 'The CAR changed. Reload before issuing Part 1.');
             $now = now()->utc();
@@ -67,7 +108,7 @@ class CorrectiveActionWorkflow
                 ->whereNull('issuedAt')->where('recordVersion', (int) $data['version'])->update([
                     'checkCode' => $code, 'correctiveStatus' => 'open', 'dueDate' => $due->utc(),
                     'auditeeId' => $owner->getKey(),
-                    'issuedAt' => $now, 'issuedByUserId' => $actor->getKey(), 'recordVersion' => (int) $data['version'] + 1,
+                    'issuedAt' => $now, 'issuedByUserId' => $check->auditorRelease['approvedBy'] ?? $actor->getKey(), 'releasedByUserId' => $actor->getKey(), 'recordVersion' => (int) $data['version'] + 1,
                     'referenceStandard' => $part1['criterion'],
                     'carPart1' => array_replace($part1, ['finalClassification' => $data['classification'], 'auditeeName' => $owner->fullName]),
                     'carLog' => array_replace($log, ['carNo' => $code, 'dateSubmitted' => $now->toIso8601String(), 'assignedTo' => $owner->fullName]),

@@ -43,32 +43,9 @@ class LandingScreen extends StatelessWidget {
                       child: IntrinsicHeight(
                         child: Column(
                           children: [
-                            const CompliTrackEmblem(size: 48),
-                            const SizedBox(height: 12),
-                            const Text.rich(
-                              TextSpan(children: [
-                                TextSpan(
-                                    text: 'Compli',
-                                    style:
-                                        TextStyle(color: AppColors.ustpWhite)),
-                                TextSpan(
-                                    text: 'Track',
-                                    style:
-                                        TextStyle(color: AppColors.ustpGold)),
-                              ]),
-                              style: TextStyle(
-                                  fontFamily: 'Poppins',
-                                  fontSize: 26,
-                                  fontWeight: FontWeight.w700,
-                                  height: 1.2),
-                            ),
-                            const SizedBox(height: 3),
-                            const Text(
-                              UstpLogo.brandSubtitle,
-                              style: TextStyle(
-                                  fontFamily: 'Inter',
-                                  fontSize: 11,
-                                  color: Color(0xFFB8C6DC)),
+                            const FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: UstpLogo(width: 232),
                             ),
                             SizedBox(height: compact ? 24 : 34),
                             const Text(

@@ -248,6 +248,20 @@ class AtlWorkspaceMongoTest extends TestCase
             ->assertViewHas('requests', fn ($requests) => $requests->pluck('auditCode')->all() === [$older->auditCode]);
     }
 
+    public function test_workspace_compliance_includes_offices_and_uses_accepted_results(): void
+    {
+        $office = $this->units->last();
+        $office->forceFill(['unitType' => 'office', 'departmentName' => 'Quality Assurance Office'])->save();
+        $this->audit('accepted', ['departmentId' => $office->getKey(), 'items' => $this->items(['C', 'O'])]);
+        $this->audit('submitted', ['departmentId' => $office->getKey(), 'items' => $this->items(['N'])]);
+        $rows = $this->actingAs($this->admin)->getJson('/api/v1/admin/workspace')->assertOk()
+            ->json('data.departmentCompliance');
+        $row = collect($rows)->firstWhere('id', (string) $office->getKey());
+        $this->assertSame('Quality Assurance Office', $row['name']);
+        $this->assertSame(1, $row['completedAudits']);
+        $this->assertSame(100, $row['percentage']);
+    }
+
     public function test_dashboard_uses_scoped_real_audits_and_deadlines_and_five_departments(): void
     {
         $this->audit('ready'); $submitted = $this->audit(); $this->audit('returned'); $this->audit('accepted');
@@ -364,6 +378,26 @@ class AtlWorkspaceMongoTest extends TestCase
         $this->get('/audits?view=reviews&planId='.new ObjectId)->assertOk()->assertSee('No audits match this queue');
     }
 
+    public function test_mobile_review_queue_and_detail_use_the_same_assigned_reviewer_scope(): void
+    {
+        $audit = $this->audit('submitted', ['auditCode' => 'MOBILE-REVIEW']);
+        $anotherReviewer = $this->account(1);
+        $this->audit('submitted', ['auditCode' => 'OTHER-REVIEW', 'reviewerId' => $anotherReviewer->getKey()]);
+        $url = '/api/v1/admin/audit-reviews';
+        $id = (string) $audit->getKey();
+
+        $this->actingAs($this->admin)->getJson($url)->assertOk()
+            ->assertJsonPath('data.counts.submitted', 1)
+            ->assertJsonPath('data.records.0.code', 'MOBILE-REVIEW');
+        $this->getJson($url.'/'.$id)->assertOk()
+            ->assertJsonPath('data.id', $id)
+            ->assertJsonPath('data.status', 'submitted')
+            ->assertJsonStructure(['data' => ['items', 'attachments', 'history', 'progress']]);
+        $this->actingAs($anotherReviewer)->getJson($url.'/'.$id)->assertNotFound();
+        $this->actingAs($this->auditor)->getJson($url)->assertForbidden();
+        $this->getJson($url.'/'.$id)->assertForbidden();
+    }
+
     public function test_revision_requires_meaningful_notes_and_acceptance_preserves_cars(): void
     {
         $audit = $this->audit(); $car = $this->car(); $url = '/audits/'.$audit->getKey();
@@ -409,6 +443,16 @@ class AtlWorkspaceMongoTest extends TestCase
         $this->get('/admin/compliance-records?monitor=1&car='.$foreign->getKey())->assertNotFound();
         $this->get('/admin/compliance-records?monitor=1&history=1&car='.$foreign->getKey())->assertNotFound();
         $this->get('/admin/compliance-records?monitor=1&history=1')->assertStatus(422);
+        $url = '/api/v1/admin/cars';
+        $this->getJson($url.'?overdue=1&status=in_progress')->assertOk()
+            ->assertJsonPath('data.total', 1)->assertJsonPath('data.records.0._id', (string) $car->getKey())
+            ->assertJsonMissingPath('data.exportRows')->assertJsonStructure(['data' => ['summary', 'departments', 'pages']]);
+        $this->getJson($url.'/'.$closed->getKey())->assertOk()->assertJsonFragment(['remarks' => 'Checked evidence and verified'])
+            ->assertJsonStructure(['data' => ['official', 'timeline', 'evidence', 'verificationHistory']]);
+        $this->getJson($url.'/'.$foreign->getKey())->assertNotFound();
+        $this->actingAs($this->auditor)->getJson($url)->assertForbidden();
+        $this->getJson($url.'/'.$car->getKey())->assertForbidden();
+
         $this->assertSame('in_progress', $car->fresh()->correctiveStatus);
     }
 }

@@ -25,6 +25,7 @@ class UserDetailsDialog extends StatefulWidget {
 
 class _UserDetailsDialogState extends State<UserDetailsDialog> {
   late var _details = widget.repository.getUserDetails(widget.user.id);
+  var _activityCategory = '';
 
   @override
   Widget build(BuildContext context) {
@@ -220,11 +221,64 @@ class _UserDetailsDialogState extends State<UserDetailsDialog> {
           Text(scopeStatus),
       ]);
 
-  Widget _activity(List entries) => _history(
+  Widget _activity(List entries) {
+    const categories = {
+      '': 'All Activity',
+      'authentication': 'Authentication',
+      'accounts': 'Accounts',
+      'permissions': 'Permissions',
+    };
+    final visible = entries.whereType<Map>().where(
+          (entry) =>
+              _activityCategory.isEmpty ||
+              entry['category'] == _activityCategory,
+        );
+
+    return ExpansionTile(
+      maintainState: true,
+      title: const Text(
         'Account activity',
-        'No account activity recorded.',
-        [
-          for (final entry in entries.whereType<Map>())
+        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+      ),
+      tilePadding: const EdgeInsets.symmetric(horizontal: 8),
+      childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+      expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          label: 'Account activity category',
+          child: DefaultTabController(
+            length: categories.length,
+            child: TabBar(
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              labelPadding: const EdgeInsets.symmetric(horizontal: 12),
+              labelColor: AppColors.ustpNavy,
+              unselectedLabelColor: const Color(0xFF526580),
+              dividerHeight: 0,
+              indicatorSize: TabBarIndicatorSize.tab,
+              indicatorPadding: const EdgeInsets.symmetric(vertical: 3),
+              indicator: const ShapeDecoration(
+                color: Color(0xFFEAF0F7),
+                shape: StadiumBorder(),
+              ),
+              tabs: [
+                for (final label in categories.values)
+                  Tab(height: 40, text: label),
+              ],
+              onTap: (index) => setState(
+                  () => _activityCategory = categories.keys.elementAt(index)),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (visible.isEmpty)
+          Text(
+            _activityCategory.isEmpty
+                ? 'No account activity recorded.'
+                : 'No recent activity in this category.',
+          )
+        else
+          for (final entry in visible)
             _historyItem(
               entry['action'],
               [
@@ -234,8 +288,9 @@ class _UserDetailsDialogState extends State<UserDetailsDialog> {
                 if (_date(entry['at']) case final String date) date,
               ],
             ),
-        ],
-      );
+      ],
+    );
+  }
 
   Widget _designations(List records) => _history(
         'IQA designations',

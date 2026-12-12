@@ -15,7 +15,17 @@ class ForgotPasswordScreen extends StatefulWidget {
 
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final _emailController = TextEditingController();
-  final _repository = AuthRepository();
+  final _emailKey = GlobalKey<FormFieldState<String>>();
+  static final _emailPattern = RegExp(r'^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$');
+  String? _validateEmail(String? value) {
+    final email = value?.trim() ?? '';
+    if (email.isEmpty) return 'Enter your email.';
+    return _emailPattern.hasMatch(email)
+        ? null
+        : 'Enter a valid email address.';
+  }
+
+  late final _repository = AuthRepository();
   bool _isSubmitted = false;
   bool _isLoading = false;
   String? _errorMessage;
@@ -27,6 +37,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   }
 
   Future<void> _requestReset() async {
+    if (_isLoading ||
+        _isSubmitted ||
+        _emailKey.currentState?.validate() != true) return;
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -72,26 +85,31 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         ),
       );
 
+  Widget _backToLogin(BuildContext context) => TextButton.icon(
+        onPressed: () => context.go('/login'),
+        style: TextButton.styleFrom(
+          foregroundColor: AppColors.ustpNavy,
+          minimumSize: const Size(48, 48),
+          padding: const EdgeInsets.only(right: 12),
+          textStyle: const TextStyle(
+              fontFamily: 'Inter', fontSize: 14, fontWeight: FontWeight.w600),
+        ),
+        icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 16),
+        label: const Text('Back to log in'),
+      );
+
   Widget _buildForgotForm(BuildContext context) => LayoutBuilder(
         builder: (context, constraints) => SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 25, 20, 24),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
           child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: constraints.maxHeight - 44),
+            constraints: BoxConstraints(
+                minHeight:
+                    (constraints.maxHeight - 36).clamp(0.0, double.infinity)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                GestureDetector(
-                  onTap: () => context.go('/login'),
-                  child: const Text(
-                    'Back to log in',
-                    style: TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 13,
-                      color: AppColors.ustpMuted,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 27),
+                _backToLogin(context),
+                const SizedBox(height: 8),
                 const Text(
                   'Forgot password?',
                   style: TextStyle(
@@ -115,11 +133,20 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                 const SizedBox(height: 22),
                 const _AuthFieldLabel('Email'),
                 const SizedBox(height: 6),
-                TextField(
+                TextFormField(
+                  key: _emailKey,
+                  enabled: !_isLoading,
+                  autovalidateMode: AutovalidateMode.onUnfocus,
+                  validator: _validateEmail,
+                  onChanged: (_) {
+                    if (_emailKey.currentState?.hasError == true)
+                      _emailKey.currentState?.validate();
+                    setState(() => _errorMessage = null);
+                  },
                   controller: _emailController,
                   keyboardType: TextInputType.emailAddress,
                   textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => _isLoading ? null : _requestReset(),
+                  onFieldSubmitted: (_) => _requestReset(),
                   style: const TextStyle(
                     fontFamily: 'Inter',
                     fontSize: 13,
@@ -152,7 +179,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                         borderRadius: BorderRadius.circular(11),
                       ),
                     ),
-                    onPressed: _isLoading ? null : _requestReset,
+                    onPressed: _isLoading ||
+                            _validateEmail(_emailController.text) != null
+                        ? null
+                        : _requestReset,
                     child: _isLoading
                         ? const SizedBox(
                             width: 17,
@@ -174,7 +204,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                                 ),
                               ),
                               SizedBox(width: 8),
-                              Icon(Icons.error_outline_rounded, size: 16),
+                              Icon(Icons.mail_outline_rounded, size: 16),
                             ],
                           ),
                   ),
@@ -265,17 +295,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   ),
                 ),
                 const SizedBox(height: 18),
-                TextButton(
-                  onPressed: () => context.go('/login'),
-                  child: const Text(
-                    'Back to log in',
-                    style: TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 13,
-                      color: AppColors.ustpMuted,
-                    ),
-                  ),
-                ),
+                _backToLogin(context),
               ],
             ),
           ),

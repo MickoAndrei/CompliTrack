@@ -61,7 +61,7 @@
         @media(max-width:760px){.atl-visual-grid{grid-template-columns:1fr}.atl-chart-stack{grid-template-rows:auto auto}}
     </style>
     <div class="atl-visual-grid">
-    <section class="atl-card atl-compliance-card" aria-labelledby="atl-compliance-title" :aria-busy="loading"><div class="atl-section-heading atl-panel-header"><div><h2 id="atl-compliance-title">Department Compliance</h2><p class="atl-muted atl-compliance-note">Accepted audits · C ÷ (C + N)</p></div><a class="atl-secondary" href="/admin/reports">Reports</a></div>
+    <section class="atl-card atl-compliance-card" aria-labelledby="atl-compliance-title" :aria-busy="loading"><div class="atl-section-heading atl-panel-header"><div><h2 id="atl-compliance-title">Organizational Compliance</h2><p class="atl-muted atl-compliance-note">Accepted audits · C ÷ (C + N)</p></div><a class="atl-secondary" href="/admin/reports">Reports</a></div>
 
         <div class="atl-loading-slot atl-compliance-slot">
         <div class="atl-loading-placeholder atl-compliance-placeholder" x-show="initialLoading" aria-hidden="true">
@@ -71,7 +71,7 @@
         </div>
         <div class="atl-panel-content" :class="{'atl-content-hidden': initialLoading}" :aria-hidden="initialLoading" x-cloak>
         <template x-for="department in data?.departmentCompliance || []" :key="department.id"><article class="atl-compliance-row"><div class="atl-section-heading"><h3 x-text="department.name"></h3><strong x-text="department.percentage === null ? 'Not Yet Assessed' : `${department.percentage}%`"></strong></div><div class="atl-compliance-track" :class="{'is-unassessed': department.percentage === null}" role="img" :title="`${department.completedAudits} accepted audits · C ${department.counts.C} · N ${department.counts.N} · O ${department.counts.O}`" :aria-label="department.percentage === null ? 'Not Yet Assessed' : `${department.percentage}% compliance`"><span :style="`width:${department.percentage ?? 0}%`"></span></div></article></template>
-        <p x-cloak x-show="!initialLoading && !error && !data?.departmentCompliance.length" class="atl-empty">No verified CET departments are available in your scope.</p>
+        <p x-cloak x-show="!initialLoading && !error && !data?.departmentCompliance.length" class="atl-empty">No departments or offices are available in your scope.</p>
         </div>
         </div>
         <p class="atl-muted atl-compliance-note">CAR closure does not change the original evaluation.</p>

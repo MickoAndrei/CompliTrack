@@ -35,6 +35,7 @@ Thumbs.db
 /.tmp.drivedownload/
 settings.local.json
 /.scheduler.pid
+/.push-worker.pid
 /.laravel.pid
 /.realtime.pid
 /.vite.pid
