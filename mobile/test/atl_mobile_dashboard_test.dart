@@ -1,3 +1,6 @@
+import 'package:complitrack/presentation/widgets/ustp_app_bar.dart';
+import 'package:complitrack/presentation/widgets/current_user_avatar.dart';
+import 'package:complitrack/presentation/navigation/sliding_branches.dart';
 import 'package:complitrack/presentation/screens/admin/admin_notifications_screen.dart';
 import 'package:complitrack/data/repositories/notification_repository.dart';
 import 'package:complitrack/presentation/widgets/admin_totals.dart';
@@ -23,6 +26,64 @@ class _Auth extends AuthRepository {
 }
 
 void main() {
+  testWidgets(
+      'header stays fixed and mounted while tab bodies slide under the safe area',
+      (tester) async {
+    dotenv.loadFromString(envString: 'COMPLITRACK_API_URL=http://localhost');
+    final router = GoRouter(initialLocation: '/admin', routes: [
+      StatefulShellRoute(
+          navigatorContainerBuilder: pinnedBranchContainer,
+          builder: (_, __, shell) => AdminShell(navigationShell: shell),
+          branches: [
+            for (final section in AdminSection.values)
+              StatefulShellBranch(routes: [
+                GoRoute(
+                    path: section.path,
+                    builder: (_, __) => Scaffold(
+                        appBar: const UstpAppBar(),
+                        body: SizedBox.expand(key: ValueKey(section.path))))
+              ])
+          ])
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(ChangeNotifierProvider(
+        create: (_) => AuthProvider(authRepository: _Auth()),
+        child: MaterialApp.router(
+            routerConfig: router,
+            builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(padding: const EdgeInsets.only(top: 24)),
+                child: child!))));
+    await tester.pumpAndSettle();
+    final header = [
+      find.byType(UstpLogo),
+      find.byType(UstpNotificationButton),
+      find.byType(CurrentUserAvatar)
+    ];
+    final positions = header.map(tester.getRect).toList();
+    for (final rect in positions) {
+      expect(rect.height, greaterThan(24));
+      expect(rect.top, greaterThanOrEqualTo(24));
+    }
+    final bell = tester.element(header[1]);
+    final dashboard = find.byKey(const ValueKey('/admin'));
+    expect(tester.getTopLeft(dashboard).dy, 88);
+    router.go(AdminSection.corrective.path);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 130));
+    final incoming = find.byKey(ValueKey(AdminSection.corrective.path));
+    expect(tester.getTopLeft(dashboard).dx, lessThan(0));
+    expect(tester.getTopLeft(incoming).dx, greaterThan(0));
+    expect(tester.getTopLeft(incoming).dy, 88);
+    expect(header.map(tester.getRect).toList(), positions);
+    expect(tester.element(header[1]), same(bell));
+    await tester.pumpAndSettle();
+    expect(header.map(tester.getRect).toList(), positions);
+    expect(tester.element(header[1]), same(bell));
+    expect(find.byTooltip('Notifications').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
       'ATL reloads for the chosen IQA and keeps confirmed results on failure',
       (tester) async {
@@ -191,7 +252,8 @@ void main() {
       }));
     }));
     final router = GoRouter(initialLocation: '/admin', routes: [
-      StatefulShellRoute.indexedStack(
+      StatefulShellRoute(
+          navigatorContainerBuilder: slidingBranchContainer,
           builder: (ctx, state, shell) => AdminShell(navigationShell: shell),
           branches: [
             for (final section in AdminSection.values)
@@ -250,7 +312,8 @@ void main() {
     final router = GoRouter(
       initialLocation: AdminSection.dashboard.path,
       routes: [
-        StatefulShellRoute.indexedStack(
+        StatefulShellRoute(
+          navigatorContainerBuilder: slidingBranchContainer,
           builder: (context, state, navigationShell) =>
               AdminShell(navigationShell: navigationShell),
           branches: [
@@ -274,12 +337,28 @@ void main() {
         .widget<MobileNavigationFrame>(find.byType(MobileNavigationFrame));
     expect(frame.destinations.map((d) => d.label), [
       'Dashboard',
-      'Audit Plans',
-      'Audit Reviews',
+      'Audit\nPlans',
+      'Audit\nReviews',
       'CARs',
       'More',
     ]);
-    await tester.tap(find.text('Audit Reviews'));
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    for (final width in [320.0, 390.0, 520.0]) {
+      tester.view.physicalSize = Size(width, 740);
+      await tester.pumpAndSettle();
+      for (final label in ['Audit Plans', 'Audit Reviews']) {
+        final caption = find.text(label.replaceFirst(' ', '\n'));
+        final button = find.byTooltip(label);
+        expect(
+            tester.getRect(button).contains(tester.getCenter(caption)), isTrue);
+        expect(tester.getBottomLeft(caption).dy,
+            lessThan(tester.getBottomLeft(button).dy));
+      }
+      expect(tester.takeException(), isNull);
+    }
+    await tester.tap(find.byTooltip('Audit Reviews'));
     await tester.pumpAndSettle();
     expect(find.text(AdminSection.reviews.path), findsOneWidget);
 

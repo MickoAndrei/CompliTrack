@@ -1,4 +1,6 @@
 import 'dart:typed_data';
+import '../models/audit_results_page.dart';
+import '../models/auditee_dashboard_model.dart';
 import '../models/auditor_dashboard_model.dart';
 import 'package:dio/dio.dart';
 import '../../core/network/api_client.dart';
@@ -70,6 +72,35 @@ class ComplianceRepository {
       pages: meta['lastPage'] as int,
       total: meta['total'] as int
     );
+  }
+
+  Future<AuditResultsPage> auditeeResults({
+    required String search,
+    required String result,
+    required String sort,
+    required int page,
+  }) async {
+    final response =
+        await _dio.get('/api/v1/auditee/my-findings', queryParameters: {
+      if (search.isNotEmpty) 'search': search,
+      if (result.isNotEmpty) 'result': result,
+      'sort': sort,
+      'page': page,
+    });
+    return AuditResultsPage.fromJson(response.data as Map<String, dynamic>);
+  }
+
+  Future<Map<String, dynamic>> linkedRequest(
+      String auditId, String requestId) async {
+    final response = await _dio.get('/api/v1/auditee/evidence-requests',
+        queryParameters: {'auditId': auditId, 'requestId': requestId});
+    return response.data as Map<String, dynamic>;
+  }
+
+  Future<AuditeeDashboard> auditeeDashboard(String cycle) async {
+    final response = await _dio
+        .get('/api/v1/auditee/metrics', queryParameters: {'cycle': cycle});
+    return AuditeeDashboard.fromJson(response.data as Map<String, dynamic>);
   }
 
   Future<AuditorDashboard> auditorDashboard(String cycle) async {

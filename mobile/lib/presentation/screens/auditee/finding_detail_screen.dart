@@ -1,8 +1,8 @@
 import '../../../core/utils/car_status.dart';
-import '../../../core/utils/date_formatter.dart';
+import '../../widgets/car_history.dart';
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
-import '../../../core/constants/app_icons.dart';
+import '../../widgets/audit_dashboard.dart';
 
 class FindingDetailScreen extends StatelessWidget {
   const FindingDetailScreen({
@@ -34,9 +34,14 @@ class FindingDetailScreen extends StatelessWidget {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => FractionallySizedBox(
-        heightFactor: 0.86,
+      useSafeArea: true,
+      backgroundColor: AppColors.ustpLight,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      clipBehavior: Clip.antiAlias,
+      builder: (context) => ConstrainedBox(
+        constraints:
+            BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .9),
         child: FindingDetailScreen(
           checkCode: checkCode,
           referenceStandard: referenceStandard,
@@ -51,257 +56,90 @@ class FindingDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.ustpWhite,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-      ),
-      child: SafeArea(
+    final text = Theme.of(context).textTheme;
+    return SafeArea(
         top: false,
-        child: Column(
-          children: [
-            const SizedBox(height: 12),
-            Container(
-              width: 34,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const SizedBox(height: 10),
+          Container(
+              width: 36,
               height: 4,
               decoration: BoxDecoration(
-                color: AppColors.ustpMuted.withValues(alpha: 0.4),
-                borderRadius: BorderRadius.circular(4),
-              ),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          checkCode,
-                          style: const TextStyle(
-                            fontFamily: 'Poppins',
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.ustpDark,
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: () => Navigator.pop(context),
-                        tooltip: 'Close detail',
-                        style: IconButton.styleFrom(
-                          backgroundColor: AppColors.ustpLight,
-                          foregroundColor: AppColors.ustpMuted,
-                          minimumSize: const Size(32, 32),
-                        ),
-                        icon: const Icon(AppIcons.close, size: 16),
-                      ),
-                    ],
-                  ),
-                  Text(
-                    '$referenceStandard · Auditor: $auditor',
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: AppColors.ustpMuted,
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  if (statusHistory.isEmpty)
-                    Text(
-                      'Current status: $status',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.ustpMuted,
-                      ),
-                    )
-                  else
-                    for (var index = 0;
-                        index < statusHistory.length;
-                        index++)
-                      _TimelineStep(
-                        title: _statusLabel(statusHistory[index]['status']),
-                        date: _formatTimestamp(
-                          statusHistory[index]['timestamp'],
-                        ),
-                        color: index == statusHistory.length - 1
-                            ? AppColors.ustpGold
-                            : AppColors.ustpMuted,
-                        isLast: index == statusHistory.length - 1,
-                      ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Linked Evidence',
-                    style: TextStyle(
-                      fontFamily: 'Poppins',
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.ustpDark,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  if (linkedEvidence.isEmpty)
-                    const Text(
-                      'No evidence linked.',
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: AppColors.ustpMuted,
-                      ),
-                    )
-                  else
-                    for (final file in linkedEvidence)
-                      Container(
-                        margin: const EdgeInsets.only(bottom: 5),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.ustpLight,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: AppColors.ustpMuted.withValues(alpha: 0.2),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              AppIcons.document,
-                              size: 14,
-                              color: AppColors.ustpMuted,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                'Archive $file',
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  color: AppColors.ustpDark,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 38,
-                    child: ElevatedButton(
-                      onPressed: () => Navigator.pop(context),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.ustpGold,
-                        foregroundColor: AppColors.ustpDark,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                      child: const Text(
-                        'Close Detail',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+                  color: const Color(0xffbfcbdb),
+                  borderRadius: BorderRadius.circular(4))),
+          Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+              child: Row(children: [
+                const Icon(Icons.history_rounded, color: AppColors.ustpNavy),
+                const SizedBox(width: 8),
+                Expanded(
+                    child: Semantics(
+                        header: true,
+                        child: Text('Status history',
+                            style: text.titleLarge?.copyWith(
+                                fontSize: 19,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.ustpNavy)))),
+                IconButton(
+                    tooltip: 'Close history',
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded,
+                        color: AppColors.ustpNavy)),
+              ])),
+          Flexible(
+              child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 12,
+                      children: [
+                        CarHistorySummary(
+                            checkCode: checkCode,
+                            status: status.trim().isEmpty ? '' : _label(status),
+                            referenceStandard: referenceStandard,
+                            auditor: auditor),
+                        timeline(statusHistory),
+                        DashboardPanel(
+                            title: 'Linked evidence',
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                spacing: 8,
+                                children: [
+                                  if (linkedEvidence.isEmpty)
+                                    const Text('No evidence linked.',
+                                        style: TextStyle(color: _muted)),
+                                  for (final file in linkedEvidence)
+                                    Row(children: [
+                                      const Icon(Icons.description_outlined,
+                                          color: AppColors.ustpNavy, size: 20),
+                                      const SizedBox(width: 8),
+                                      Expanded(child: Text('Archive $file')),
+                                    ]),
+                                ])),
+                      ]))),
+        ]));
   }
 
-  static String _statusLabel(Object? value) => switch (canonicalCarStatus(value?.toString())) {
-        'open' => 'Open',
-        'in_progress' => 'In Progress',
-      'awaiting_verification' => 'Awaiting Verification',
-      'returned_for_revision' => 'Returned for Revision',
-        'closed' => 'Closed',
-        final String status => status,
-        _ => 'Status updated',
-      };
-
-  static String _formatTimestamp(Object? value) {
-    if (value == null) return 'Time unavailable';
-    final date = DateTime.tryParse(value.toString());
-    if (date == null) return value.toString();
-    return formatPortalDate(value);
+  static Widget timeline(List<Map<String, dynamic>> statusHistory,
+          {String title = 'Timeline'}) =>
+      CarTimeline(title: title, events: [
+        for (final (index, entry) in statusHistory.indexed)
+          CarHistoryEvent.fromPortal({
+            'label': entry['label'] ?? _label(entry['status']),
+            'actor': entry['actor'] ?? entry['changedByName'],
+            'remarks': entry['remarks'],
+            'at': entry['timestamp'],
+            'state':
+                index == statusHistory.length - 1 ? 'current' : 'completed',
+          }, carStatus: canonicalCarStatus(entry['status']?.toString())),
+      ]);
+  static String _label(Object? raw) {
+    final value =
+        canonicalCarStatus(raw?.toString().trim())?.replaceAll('_', ' ') ?? '';
+    return value.isEmpty
+        ? 'Status updated'
+        : value[0].toUpperCase() + value.substring(1);
   }
 }
 
-class _TimelineStep extends StatelessWidget {
-  const _TimelineStep({
-    required this.title,
-    required this.date,
-    required this.color,
-    required this.isLast,
-  });
-
-  final String title;
-  final String date;
-  final Color color;
-  final bool isLast;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 48,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 18,
-            child: Column(
-              children: [
-                Container(
-                  width: 10,
-                  height: 10,
-                  margin: const EdgeInsets.only(top: 2),
-                  decoration: BoxDecoration(
-                    color: color,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                if (!isLast)
-                  Expanded(
-                    child: Container(
-                      width: 1,
-                      color: AppColors.ustpMuted.withValues(alpha: 0.2),
-                      margin: const EdgeInsets.symmetric(vertical: 4),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 4),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.ustpDark,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  date,
-                  style: const TextStyle(
-                    fontSize: 9,
-                    color: AppColors.ustpMuted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
+const _muted = Color(0xff516480);

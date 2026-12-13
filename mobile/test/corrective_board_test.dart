@@ -18,6 +18,15 @@ class _Auth extends AuthRepository {
   Future<Uint8List?> fetchAvatar() async => null;
 }
 
+Future<void> tab(WidgetTester tester, String name) async {
+  final label =
+      find.descendant(of: find.byType(TabBar), matching: find.text(name));
+  await tester.ensureVisible(label);
+  await tester.pumpAndSettle();
+  await tester.tap(label);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   setUp(() =>
       dotenv.loadFromString(envString: 'COMPLITRACK_API_URL=http://localhost'));
@@ -93,8 +102,25 @@ void main() {
             'displayStatus': 'open',
             'auditItem': 'Check records',
             'finding': 'Missing signature',
+            'nextAction': 'Review evidence.',
+            'carSummary': {
+              'checkCode': 'CHK-2',
+              'departmentName': 'Engineering',
+              'statusLabel': 'Issued / Open',
+              'verification': 'Pass',
+              'official': {
+                'Issue': 'Missing signature',
+                'Assigned To': 'Test User',
+                'Target Closed-Out Date': 'Dec 14, 2026'
+              }
+            },
+            'part2': {'rootCause': 'Unclear process'},
+            'verificationHistory': [
+              {'remarks': 'Checked records'}
+            ],
             'timeline': [
-              {'label': 'Issued to owner', 'actor': 'Ana'}
+              for (var i = 0; i < 20; i++)
+                {'label': 'Issued to owner', 'actor': 'Ana'}
             ],
             'carPart1': {'criterion': 'Approval control'},
             'evidence': [
@@ -171,11 +197,26 @@ void main() {
     await tester.ensureVisible(find.text('View Details').last);
     await tester.tap(find.text('View Details').last);
     await tester.pumpAndSettle();
-    expect(find.text('Missing signature'), findsOneWidget);
+    expect(find.text('Missing signature'), findsNWidgets(2));
+    expect(find.text('Next action'), findsOneWidget);
+    expect(find.text('Review evidence.'), findsOneWidget);
+    expect(find.text('Target close-out'), findsOneWidget);
     expect(find.text('Approval control'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Issued to owner'), 180,
-        scrollable: find.byType(Scrollable).last);
+    await tab(tester, 'Plan');
+    expect(find.text('Unclear process'), findsOneWidget);
+    await tab(tester, 'Verification');
+    expect(find.text('Checked records'), findsOneWidget);
+    await tab(tester, 'Evidence');
     expect(find.text('report.pdf'), findsOneWidget);
+    await tab(tester, 'History');
+    expect(find.text('Status history'), findsOneWidget);
+    await tester.fling(find.byKey(const PageStorageKey('History')),
+        const Offset(0, -500), 1600);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Back to top'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Back to top'), findsNothing);
+    expect(find.text('Status history').hitTestable(), findsOneWidget);
     expect(find.text('Verify correction'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());

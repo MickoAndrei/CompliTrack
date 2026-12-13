@@ -16,6 +16,45 @@ class _Auth extends AuthRepository {
 }
 
 void main() {
+  testWidgets('register retry replaces the timeout message while loading',
+      (tester) async {
+    dotenv.loadFromString(envString: 'COMPLITRACK_API_URL=http://localhost');
+    final dio = Dio();
+    addTearDown(dio.close);
+    var attempts = 0;
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) async {
+      if (++attempts == 1) {
+        handler.reject(DioException(
+          requestOptions: options,
+          type: DioExceptionType.connectionTimeout,
+        ));
+        return;
+      }
+      await Future<void>.delayed(const Duration(seconds: 1));
+      handler.resolve(Response<Map<String, dynamic>>(
+        requestOptions: options,
+        statusCode: 200,
+        data: {'plans': <Map<String, dynamic>>[]},
+      ));
+    }));
+    await tester.pumpWidget(ChangeNotifierProvider(
+      create: (_) => AuthProvider(authRepository: _Auth()),
+      child: MaterialApp(
+          home: AuditPlansScreen(repository: AuditPlanRepository(dio: dio))),
+    ));
+    await tester.pumpAndSettle();
+    final timeout = find.text('Loading audit plans timed out. Please retry.');
+    expect(timeout, findsOneWidget);
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    expect(timeout, findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('Total Plans'), findsOneWidget);
+    expect(attempts, 2);
+  });
+
   testWidgets(
       'ATL searches the audit plan register and opens its saved schedule and assignments',
       (tester) async {

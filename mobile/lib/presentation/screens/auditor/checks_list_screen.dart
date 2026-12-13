@@ -1,3 +1,4 @@
+import '../../../core/services/mobile_telemetry.dart';
 import 'audit_file_preview.dart';
 import 'dart:async';
 
@@ -38,7 +39,13 @@ class ChecksListScreen extends StatefulWidget {
   State<ChecksListScreen> createState() => _ChecksListScreenState();
 }
 
-class _ChecksListScreenState extends State<ChecksListScreen> {
+class _ChecksListScreenState extends State<ChecksListScreen>
+    with LiveScreen<ChecksListScreen> {
+  @override
+  Future<void> refreshVisible() async {
+    if (!_loading && _timer?.isActive != true) await _load(quiet: true);
+  }
+
   late final _repository = widget.repository ?? ComplianceRepository();
   final _search = TextEditingController();
   late String _status = widget.initialStatus;
@@ -76,31 +83,43 @@ class _ChecksListScreenState extends State<ChecksListScreen> {
     _load();
   }
 
-  Future<void> _load({bool more = false}) async {
+  Future<void> _load({bool more = false, bool quiet = false}) async {
     _timer?.cancel();
     final request = ++_request;
     final page = more ? _page!.currentPage + 1 : 1;
     setState(() {
       _loading = true;
       _failed = false;
-      if (!more) _items.clear();
+      if (!more && !quiet) _items.clear();
     });
     try {
-      final response = await _repository.getAssignedAudits(
-          page: page,
-          search: _search.text.trim(),
-          departmentId: _unit,
-          status: _status);
+      Future<AssignedAuditsResponseModel> fetch(int page) =>
+          _repository.getAssignedAudits(
+              page: page,
+              search: _search.text.trim(),
+              departmentId: _unit,
+              status: _status);
+      var response = await fetch(page);
       if (!mounted || request != _request) return;
+      final through = quiet ? _page?.currentPage ?? 1 : 1;
+      final audits = {for (final audit in response.audits) audit.id: audit};
+      for (var i = 2; i <= through && i <= response.lastPage; i++) {
+        response = await fetch(i);
+        if (!mounted || request != _request) return;
+        for (final audit in response.audits) {
+          audits[audit.id] = audit;
+        }
+      }
       setState(() {
+        if (!more) _items.clear();
         _page = response;
-        _items.addAll(response.audits);
+        _items.addAll(audits.values);
         _loading = false;
       });
     } catch (_) {
       if (!mounted || request != _request) return;
       setState(() {
-        _failed = true;
+        _failed = !quiet || _page == null;
         _loading = false;
       });
     }

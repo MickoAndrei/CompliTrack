@@ -1,3 +1,4 @@
+import '../../../core/services/mobile_telemetry.dart';
 import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
@@ -11,6 +12,9 @@ import '../../widgets/back_to_top.dart';
 import '../../widgets/dashboard_heading.dart';
 import '../../widgets/register_search.dart';
 import '../../widgets/ustp_app_bar.dart';
+
+import '../../widgets/audit_dashboard.dart' show DashboardPanel;
+import '../auditor/audit_file_preview.dart' show previewBytes;
 
 part 'qms_document_actions.dart';
 
@@ -38,15 +42,22 @@ String _date(String value) {
 
 class ArchiveRepositoryScreen extends StatefulWidget {
   const ArchiveRepositoryScreen(
-      {super.key, this.repository, this.auditor = false});
+      {super.key, this.repository, this.role = QmsRole.admin});
   final ArchiveRepository? repository;
-  final bool auditor;
+  final QmsRole role;
   @override
   State<ArchiveRepositoryScreen> createState() =>
       _ArchiveRepositoryScreenState();
 }
 
-class _ArchiveRepositoryScreenState extends State<ArchiveRepositoryScreen> {
+class _ArchiveRepositoryScreenState extends State<ArchiveRepositoryScreen>
+    with LiveScreen<ArchiveRepositoryScreen> {
+  @override
+  Future<void> refreshVisible() async {
+    if (!_loading && !_busy && _timer?.isActive != true)
+      await _load(tree: true, quiet: true);
+  }
+
   late final _repo = widget.repository ?? ArchiveRepository();
   final _search = TextEditingController();
   final _top = BackToTopController();
@@ -75,23 +86,24 @@ class _ArchiveRepositoryScreenState extends State<ArchiveRepositoryScreen> {
     super.dispose();
   }
 
-  Future<void> _load({bool tree = false}) async {
+  Future<void> _load({bool tree = false, bool quiet = false}) async {
     _timer?.cancel();
     _token?.cancel();
     final token = _token = CancelToken();
     setState(() {
       _loading = true;
       _error = false;
-      _documents = [];
+      if (!quiet) _documents = [];
     });
     try {
       if (tree || _directory == null) {
-        final directory = await _repo.directory(auditor: widget.auditor);
+        final directory = await _repo.directory(role: widget.role);
         if (!mounted || token.isCancelled) return;
         _directory = directory;
         if (!directory.views.containsKey(_view)) {
-          final preferred =
-              widget.auditor ? 'assigned' : directory.tree.str('preferredView');
+          final preferred = widget.role == QmsRole.auditor
+              ? 'assigned'
+              : directory.tree.str('preferredView');
           _view = directory.views.containsKey(preferred) ? preferred : 'my';
           _path.clear();
         }
@@ -131,7 +143,7 @@ class _ArchiveRepositoryScreenState extends State<ArchiveRepositoryScreen> {
     } catch (_) {
       if (mounted && !token.isCancelled)
         setState(() {
-          _error = true;
+          _error = !quiet || _directory == null;
           _loading = false;
         });
     }
@@ -142,6 +154,8 @@ class _ArchiveRepositoryScreenState extends State<ArchiveRepositoryScreen> {
     _search.clear();
     _filters = _defaults;
     _view = view;
+    if (view == 'recent')
+      _filters = (type: '', sort: 'modified', date: '', standard: '', unit: '');
     _path.removeRange(depth, _path.length);
     if (folder != null) {
       if (view == 'starred') {
@@ -289,8 +303,11 @@ class _ArchiveRepositoryScreenState extends State<ArchiveRepositoryScreen> {
 
   Future<void> _details(QmsRow row) async {
     final detail = _repo.details(row.id);
-    final name = await _sheet<String>(
-        context, 'Document details', (ctx) => [_Details(_repo, row, detail)]);
+    FocusScope.of(context).unfocus();
+    final name = await Navigator.of(context, rootNavigator: true).push<String>(
+        MaterialPageRoute(
+            fullscreenDialog: true,
+            builder: (_) => _Details(_repo, row, detail)));
     if (mounted && name != null)
       await _act(() => _repo.renameDocument(row.id, name), refresh: true);
   }
@@ -315,7 +332,7 @@ class _ArchiveRepositoryScreenState extends State<ArchiveRepositoryScreen> {
         'folder': 'New folder',
       if (_current.permissions['upload'] == true && _current.unit.isNotEmpty)
         'file': 'Upload file',
-      if (!widget.auditor &&
+      if (widget.role == QmsRole.admin &&
           dir?.options['leader'] == true &&
           dir!.options.rows('units').isNotEmpty)
         'reference': 'Upload DPM or standard'
@@ -523,27 +540,26 @@ class _ArchiveRepositoryScreenState extends State<ArchiveRepositoryScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   spacing: 10,
                                   children: [
-                                    for (int i = start;
-                                        i < start + columns;
-                                        i++)
+                                    for (int i = start; i < start + columns; i++)
                                       Expanded(
                                           child: i >= items.length
                                               ? const SizedBox.shrink()
                                               : _Tile(items[i], columns == 2,
-                                                  onOpen: () => i <
-                                                          folders.length
+                                                  onPreview: _canPreview(items[i])
+                                                      ? () => _preview(context,
+                                                          _repo, items[i])
+                                                      : null,
+                                                  onOpen: () => i < folders.length
                                                       ? _go(_view,
                                                           folder: items[i],
                                                           depth: _path.length)
                                                       : _details(items[i]),
-                                                  onStar: items[i]['kind'] ==
-                                                              'person' ||
+                                                  onStar: items[i]['kind'] == 'person' ||
                                                           items[i]['navigationOnly'] ==
                                                               true
                                                       ? null
                                                       : () => _act(
-                                                          () => _repo
-                                                              .star(items[i]),
+                                                          () => _repo.star(items[i]),
                                                           refresh: true)))
                                   ]));
                         })))));
@@ -552,11 +568,11 @@ class _ArchiveRepositoryScreenState extends State<ArchiveRepositoryScreen> {
 
 class _Tile extends StatelessWidget {
   const _Tile(this.item, this.grid,
-      {required this.onOpen, required this.onStar});
+      {required this.onOpen, required this.onStar, this.onPreview});
   final QmsRow item;
   final bool grid;
   final VoidCallback onOpen;
-  final VoidCallback? onStar;
+  final VoidCallback? onStar, onPreview;
   @override
   Widget build(BuildContext context) {
     final folder = item['kind'] != null;
@@ -572,6 +588,15 @@ class _Tile extends StatelessWidget {
             onPressed: onStar,
             icon: Icon(star ? Icons.star_rounded : Icons.star_border_rounded,
                 color: star ? const Color(0xffbd7900) : _muted));
+    final leading = onPreview == null
+        ? icon
+        : IconButton(
+            tooltip: 'Preview file',
+            onPressed: onPreview,
+            style: IconButton.styleFrom(
+                backgroundColor: const Color(0xffedf3fc),
+                foregroundColor: _navy),
+            icon: const Icon(Icons.visibility_outlined, size: 22));
     final label = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 4,
@@ -596,8 +621,8 @@ class _Tile extends StatelessWidget {
                     }
                   : [
                       item.str('fileCode'),
-                      item.str('departmentName'),
-                      _date(item.str('updatedAt'))
+                      if (!grid) item.str('departmentName'),
+                      if (!grid) _date(item.str('updatedAt'))
                     ].where((v) => v.isNotEmpty).join(' · '),
               maxLines: grid ? 1 : 2,
               overflow: TextOverflow.ellipsis,
@@ -623,11 +648,11 @@ class _Tile extends StatelessWidget {
                             Row(
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
-                                children: [icon, action]),
+                                children: [leading, action]),
                             label
                           ])
                     : Row(children: [
-                        icon,
+                        leading,
                         const SizedBox(width: 12),
                         Expanded(child: label),
                         action

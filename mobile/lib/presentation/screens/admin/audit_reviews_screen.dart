@@ -1,3 +1,4 @@
+import '../../../core/services/mobile_telemetry.dart';
 import '../../widgets/audit_badge.dart';
 import '../../widgets/admin_totals.dart';
 import '../../widgets/register_search.dart';
@@ -46,7 +47,13 @@ class AuditReviewsScreen extends StatefulWidget {
   State<AuditReviewsScreen> createState() => _AuditReviewsScreenState();
 }
 
-class _AuditReviewsScreenState extends State<AuditReviewsScreen> {
+class _AuditReviewsScreenState extends State<AuditReviewsScreen>
+    with LiveScreen<AuditReviewsScreen> {
+  @override
+  Future<void> refreshVisible() async {
+    await refreshFuture(() => _queue, _getQueue, (next) => _queue = next);
+  }
+
   late final _repository = widget.repository ?? AuditReviewRepository();
   late Future<_ReviewData> _queue = _getQueue();
   CancelToken? _cancel;

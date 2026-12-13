@@ -16,6 +16,16 @@ class AuthRepository {
   })  : _apiClient = apiClient ?? ApiClient(),
         _storageService = storageService ?? SecureStorageService();
 
+  Future<List<String>> profileAssignment(String userId) async {
+    final response = await _apiClient.dio.get('/api/v1/auth/me');
+    final profile = UserModel.fromJson(_requireMap(response.data['user']));
+    if (profile.id != userId) throw const FormatException('Profile changed');
+    return [
+      if (profile.departmentName != null) profile.departmentName!,
+      profile.officeName
+    ];
+  }
+
   Future<({String token, UserModel user})?> login({
     required String email,
     required String password,

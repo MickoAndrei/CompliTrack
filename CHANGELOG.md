@@ -6,10 +6,16 @@ All notable changes to CompliTrack are documented here.
 
 ### Added
 
+- Mobile CAR details share a summary, next action, horizontal tabs, evidence previews and status history across ATL, Auditor and Auditee accounts. Auditees can acknowledge Part 1, submit or revise plans and attach evidence after approval.
+- Auditees can respond to evidence requests and combine multiple scanned pages into one named PDF.
+
 - The mobile CAR API now returns the assigned auditee’s workflow stage, a summary using the register’s labels, and a timeline with recorded names, remarks and verification history.
 - Audit plan notifications include the submitted plan ID. The mobile client can send authorization evidence and publication requests for a specific plan version.
 
 ### Changed
+
+- All four mobile roles now keep the header fixed while tab content slides with the navigation indicator. Reduced motion disables the transition.
+- Visible mobile screens refresh on live updates and periodic checks. The Auditee dashboard shares its summary calculations with the web portal.
 
 - Updated the mobile landing and login layouts for small screens. Local preview tabs keep separate sign-in sessions so different roles can be tested side by side.
 - Batched evidence lookups for the audit plan register and extended the mobile request timeout for larger plans.

@@ -48,6 +48,14 @@ class AuditeeController extends Controller
         $notifications = $notifications->orderBy('createdAt', 'desc')->limit(4)->get();
         $published = $this->visibleResults($request->user(), $audits);
         $oversight = app(\App\Services\QmsOversightService::class)->summary($request->user());
+        if ($request->is('api/*')) {
+            $summary = \App\Support\AuditeeDashboard::summary($checks, $published, $requests, $notifications);
+            return response()->json([
+                'auditFilter' => $auditFilter,
+                'data' => \App\Support\AuditeeDashboard::mobile($summary),
+                'oversight' => $oversight,
+            ]);
+        }
         return view('auditee.dashboard', compact('checks', 'requests', 'notifications', 'published', 'oversight', 'auditFilter'));
     }
 
@@ -58,7 +66,7 @@ class AuditeeController extends Controller
             'auditStatus' => 'nullable|in:draft,ready,returned,submitted,accepted',
             'requestStatus' => 'nullable|in:requested,response_submitted,reviewed,needs_information,under_review',
             'requestId' => 'nullable|uuid', 'auditId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i', 'page' => 'nullable|integer|min:1']);
-        if ($request->ajax() && $request->filled('requestId')) {
+        if (!$request->is('api/*') && $request->ajax() && $request->filled('requestId')) {
             return view('auditee.evidence-request-detail', $this->evidence->requestDetail($request->user(), $request->query('requestId'), $request->query('auditId')));
         }
         $audits = $this->evidence->addressedAudits($request->user())->orderBy('updatedAt', 'desc')
@@ -67,6 +75,9 @@ class AuditeeController extends Controller
         $records = $audits->flatMap(fn ($audit) => collect($audit->evidenceRequests ?? [])
             ->filter(fn ($entry) => $entry['auditeeId'] === (string) $request->user()->getKey())
             ->map(fn ($entry) => $this->evidence->requestCard($audit, $entry, $auditors->get((string) $audit->auditorId)?->fullName)))->values();
+        if ($request->is('api/*') && $request->filled('requestId')) {
+            $records = $records->where('id', $request->query('requestId'))->where('auditId', $request->query('auditId'))->values();
+        }
         $summary = ['active' => $records->where('status', '!=', 'reviewed')->count(),
             'awaiting' => $records->whereIn('status', ['requested', 'needs_information'])->count(),
             'submitted' => $records->where('status', 'response_submitted')->count(),
@@ -83,7 +94,34 @@ class AuditeeController extends Controller
         $perPage = min(max($request->integer('perPage', 4), 1), 100);
         $requests = new \Illuminate\Pagination\LengthAwarePaginator($filtered->forPage($request->integer('page', 1), $perPage)->values(), $filtered->count(), $perPage,
             $request->integer('page', 1), ['path' => $request->url(), 'query' => $request->except(['page', 'auditId', 'requestId'])]);
+        if ($request->is('api/*')) {
+            return response()->json($requests->toArray() + ['summary' => $summary])->header('Cache-Control', 'private, no-store');
+        }
         return view('auditee.evidence-requests', compact('requests', 'summary'));
+    }
+
+    public function requestDetails(Request $request, string $id, string $requestId)
+    {
+        $detail = $this->evidence->requestDetail($request->user(), $requestId, $id);
+        $entry = $detail['entry'];
+        $entry['history'] = collect($entry['history'] ?? [])->map(fn ($event) => [
+            'label' => \App\Support\EvidenceRequestStatus::label($event['status'] ?? '', $detail['record']['auditStatus']),
+            'date' => \App\Support\PortalDate::format($event['at'] ?? null),
+        ])->values();
+        $entry['responses'] = collect($entry['responses'])->map(function ($response) {
+            $response['date'] = \App\Support\PortalDate::format($response['at'] ?? null);
+            if (isset($response['review'])) {
+                $response['review']['date'] = \App\Support\PortalDate::format($response['review']['at'] ?? null);
+            }
+            return $response;
+        })->values();
+        $detail['entry'] = $entry;
+        if ($detail['record']['canRespond']) {
+            $detail['submissionKey'] = (string) Str::uuid();
+        } else {
+            unset($detail['eligibleDocuments'], $detail['entry']['draft']);
+        }
+        return response()->json($detail)->header('Cache-Control', 'private, no-store');
     }
 
     public function createRequest(Request $request, string $id)
@@ -518,11 +556,21 @@ class AuditeeController extends Controller
             $resultRows = new \Illuminate\Pagination\LengthAwarePaginator(
                 $items, $total, $perPage, $page,
                 ['path' => $request->url(), 'query' => $request->except('page')]);
+            if ($request->is('api/*')) {
+                return response()->json([
+                    'summary' => $summary,
+                    'items' => $items->map([\App\Support\AuditeeResult::class, 'present'])->values(),
+                    'total' => $total, 'page' => $page, 'pages' => $resultRows->lastPage(),
+                ])->header('Cache-Control', 'private, no-store');
+            }
             $checks = $resultRows;
             return response()->view('auditee.my-findings', compact('checks', 'resultRows', 'summary'))
                 ->header('Cache-Control', 'private, no-store');
         } catch (\MongoDB\Driver\Exception\Exception $exception) {
             report($exception);
+            if ($request->is('api/*')) {
+                return response()->json(['message' => 'Could not load audit results.'], 503);
+            }
             return response()->view('auditee.my-findings', ['summary' => null,
                 'checks' => new \Illuminate\Pagination\LengthAwarePaginator([], 0, 5),
                 'resultRows' => new \Illuminate\Pagination\LengthAwarePaginator([], 0, 5), 'loadError' => true], 503)

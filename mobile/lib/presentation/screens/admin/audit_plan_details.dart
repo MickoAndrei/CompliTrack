@@ -44,9 +44,17 @@ class _PlanDetails extends StatelessWidget {
         ),
         body: TabBarView(
           children: [
-            _PlanOverview(plan: plan, register: register),
+            _PlanOverview(
+                plan: plan, register: register, repository: repository),
             _PlanSchedule(plan: plan, register: register),
-            _AssignmentRegister(repository: repository, planId: plan.id),
+            if (register.canViewAssignments)
+              _AssignmentRegister(repository: repository, planId: plan.id)
+            else
+              const Center(
+                  child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text(
+                          'Viewing assignments requires plan approval permission.'))),
             _DetailList(children: [
               const _Heading('Plan history', large: true),
               if (plan.plan.records('history').isEmpty)
@@ -69,7 +77,10 @@ class _PlanDetails extends StatelessWidget {
 }
 
 class _PlanOverview extends StatelessWidget {
-  const _PlanOverview({required this.plan, required this.register});
+  const _PlanOverview(
+      {required this.plan, required this.register, required this.repository});
+
+  final AuditPlanRepository repository;
 
   final AuditPlan plan;
   final AuditPlanRegister register;
@@ -149,6 +160,8 @@ class _PlanOverview extends StatelessWidget {
       ]),
       _Surface(children: [
         const _Heading('External authorization evidence'),
+        if (plan.plan.text('version').isNotEmpty)
+          _Fact('Plan version', plan.plan.text('version')),
         if (evidence.isEmpty)
           const Text(
               'No authorization evidence has been recorded for this plan.'),
@@ -170,7 +183,12 @@ class _PlanOverview extends StatelessWidget {
         if (plan.row.text('publicationBlocker').isNotEmpty)
           Text(plan.row.text('publicationBlocker')),
       ]),
-      if (['canEdit', 'canRevise', 'canExport', 'canAttachEvidence']
+      if (plan.status == 'submitted' &&
+          ['canPublish', 'canAttachEvidence', 'canDecide', 'canApprove']
+              .any((key) => plan.row[key] == true))
+        _ReviewActions(
+            plan: plan, repository: repository, today: register.today),
+      if (['canEdit', 'canRevise', 'canExport']
           .any((flag) => plan.row[flag] == true))
         OutlinedButton.icon(
           onPressed: () => openAdminPortal(

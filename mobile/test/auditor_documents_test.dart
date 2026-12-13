@@ -63,7 +63,7 @@ void main() {
         },
       ]
     };
-    final dir = QmsDirectory(tree, auditor: true);
+    final dir = QmsDirectory(tree, role: QmsRole.auditor);
     expect(dir.views.containsKey('references'), isFalse);
     expect(dir.views.containsKey('auditors'), isFalse);
     expect(dir.noteAssignments.single.id, 'a');

@@ -9,7 +9,11 @@ class _ReviewDetail extends StatefulWidget {
   State<_ReviewDetail> createState() => _ReviewDetailState();
 }
 
-class _ReviewDetailState extends State<_ReviewDetail> {
+class _ReviewDetailState extends State<_ReviewDetail>
+    with LiveScreen<_ReviewDetail> {
+  @override
+  Future<void> refreshVisible() => refreshFuture(() => _detail,
+      () => widget.repository.detail(widget.id), (next) => _detail = next);
   late Future<_ReviewData> _detail = widget.repository.detail(widget.id);
 
   Future<void> _refresh() async {

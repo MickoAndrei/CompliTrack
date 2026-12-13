@@ -1,3 +1,4 @@
+import '../../core/services/mobile_telemetry.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -10,6 +11,17 @@ import '../providers/auth_provider.dart';
 import '../screens/admin/admin_notifications_screen.dart';
 import 'current_user_avatar.dart';
 import 'ustp_logo.dart';
+
+/// Keeps one live notification badge above the role's sliding tab navigators.
+class PinnedAppBarScope extends InheritedWidget {
+  const PinnedAppBarScope(
+      {super.key, required this.enabled, required super.child});
+  final bool enabled;
+
+  @override
+  bool updateShouldNotify(PinnedAppBarScope oldWidget) =>
+      enabled != oldWidget.enabled;
+}
 
 class UstpAppBar extends StatefulWidget implements PreferredSizeWidget {
   final String title;
@@ -35,12 +47,21 @@ class UstpAppBar extends StatefulWidget implements PreferredSizeWidget {
 class _UstpAppBarState extends State<UstpAppBar> {
   @override
   Widget build(BuildContext context) {
+    if (widget.title == 'CompliTrack' &&
+        context
+                .dependOnInheritedWidgetOfExactType<PinnedAppBarScope>()
+                ?.enabled ==
+            true) {
+      return const SizedBox.shrink();
+    }
     final auth = context.watch<AuthProvider>();
 
     return Container(
       color: AppColors.ustpNavy,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: SafeArea(
+        // The shell body can include space reserved for the floating bottom bar.
+        bottom: false,
         child: Row(
           children: [
             Expanded(
@@ -79,11 +100,7 @@ class _UstpAppBarState extends State<UstpAppBar> {
                   await widget.onNotificationTap!.call();
                   return;
                 }
-                if (auth.roleId == 0 || auth.roleId == 1 || auth.roleId == 2) {
-                  await AdminNotificationsScreen.showOverlay(context);
-                } else {
-                  await context.push('/auditee/notifications');
-                }
+                await AdminNotificationsScreen.showOverlay(context);
               },
             ),
             const SizedBox(width: 8),
@@ -127,10 +144,15 @@ class UstpNotificationButton extends StatefulWidget {
 }
 
 class _UstpNotificationButtonState extends State<UstpNotificationButton>
-    with WidgetsBindingObserver {
+    with LiveScreen<UstpNotificationButton> {
+  @override
+  Future<void> refreshVisible() async {
+    await _refreshUnread();
+  }
+
   late final NotificationRepository _repository =
       widget.repository ?? NotificationRepository();
-  Timer? _refreshTimer;
+
   int _unreadCount = 0;
   bool _loading = false;
   bool _refreshQueued = false;
@@ -138,14 +160,9 @@ class _UstpNotificationButtonState extends State<UstpNotificationButton>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
+
     NotificationRepository.changes.addListener(_refreshUnread);
     _refreshUnread();
-    _refreshTimer = Timer.periodic(const Duration(seconds: 20), (_) {
-      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
-        _refreshUnread();
-      }
-    });
   }
 
   @override
@@ -155,14 +172,7 @@ class _UstpNotificationButtonState extends State<UstpNotificationButton>
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refreshUnread();
-  }
-
-  @override
   void dispose() {
-    _refreshTimer?.cancel();
-    WidgetsBinding.instance.removeObserver(this);
     NotificationRepository.changes.removeListener(_refreshUnread);
     super.dispose();
   }

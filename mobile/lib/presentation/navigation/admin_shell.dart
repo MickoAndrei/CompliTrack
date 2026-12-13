@@ -43,8 +43,16 @@ class AdminShell extends StatelessWidget {
         floating: true,
         destinations: [
           for (final section in AdminSection.values)
-            MobileNavigationDestination(section.label, section.icon,
-                accessibilityLabel: section.accessibilityLabel),
+            MobileNavigationDestination(
+              switch (section) {
+                AdminSection.plans => 'Audit\nPlans',
+                AdminSection.reviews => 'Audit\nReviews',
+                _ => section.label,
+              },
+              section.icon,
+              fitLabel: true,
+              accessibilityLabel: section.accessibilityLabel ?? section.label,
+            ),
         ],
         selectedIndex: navigationShell.currentIndex,
         onDestinationSelected: (index) => navigationShell.goBranch(

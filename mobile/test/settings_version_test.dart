@@ -20,7 +20,7 @@ class _Auth extends AuthRepository {
 }
 
 void main() {
-  for (final role in [0, 1]) {
+  for (final role in [0, 1, 2, 3]) {
     testWidgets('Settings shows the installed app build for role $role',
         (tester) async {
       dotenv.loadFromString(envString: 'COMPLITRACK_API_URL=http://localhost');
@@ -40,6 +40,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(role == 0 ? 'System Settings' : 'Settings'),
           findsOneWidget);
+      if (role != 0) {
+        expect(find.text('Automated Backup'), findsNothing);
+        expect(find.text('Open Notifications'), findsOneWidget);
+      }
       await tester.drag(find.byType(ListView).first, const Offset(0, -1000));
       await tester.pumpAndSettle();
       expect(find.text('App Version'), findsOneWidget);

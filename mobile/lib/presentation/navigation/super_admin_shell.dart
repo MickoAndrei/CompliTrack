@@ -8,6 +8,7 @@ enum SuperAdminSection {
   organizations(
       'Organizations', Icons.account_tree_outlined, '/super-admin/departments'),
   documents('Documents', Icons.inventory_2_outlined, '/super-admin/documents'),
+  plans('Audit Plans', Icons.assignment_outlined, '/super-admin/audit-plans'),
   roles('Roles', Icons.admin_panel_settings_outlined, '/super-admin/roles'),
   notifications(
       'Notifications', Icons.notifications_none, '/super-admin/notifications'),
@@ -32,8 +33,11 @@ class SuperAdminShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      extendBody:
+          navigationShell.currentIndex == SuperAdminSection.dashboard.index,
       body: navigationShell,
       bottomNavigationBar: MobileNavigationWithMore(
+        floating: true,
         destinations: [
           for (final section in SuperAdminSection.values)
             MobileNavigationDestination(
@@ -41,6 +45,7 @@ class SuperAdminShell extends StatelessWidget {
                   ? 'Org'
                   : section.label,
               section.icon,
+              fitLabel: true,
               accessibilityLabel: section.label,
             ),
         ],

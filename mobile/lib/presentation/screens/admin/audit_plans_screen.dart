@@ -1,3 +1,4 @@
+import '../../../core/services/mobile_telemetry.dart';
 import '../../widgets/register_search.dart';
 import '../../widgets/back_to_top.dart';
 import '../../widgets/admin_totals.dart';
@@ -18,6 +19,7 @@ import '../../widgets/ustp_app_bar.dart';
 import 'admin_portal_section_screen.dart';
 
 part 'audit_plan_details.dart';
+part 'audit_plan_review.dart';
 part 'audit_plan_editor.dart';
 
 const _planStatus = {
@@ -29,7 +31,9 @@ const _planStatus = {
 };
 
 class AuditPlansScreen extends StatefulWidget {
-  const AuditPlansScreen({super.key, this.repository});
+  const AuditPlansScreen({super.key, this.repository, this.initialPlanId});
+
+  final String? initialPlanId;
 
   final AuditPlanRepository? repository;
 
@@ -37,7 +41,14 @@ class AuditPlansScreen extends StatefulWidget {
   State<AuditPlansScreen> createState() => _AuditPlansScreenState();
 }
 
-class _AuditPlansScreenState extends State<AuditPlansScreen> {
+class _AuditPlansScreenState extends State<AuditPlansScreen>
+    with LiveScreen<AuditPlansScreen> {
+  @override
+  Future<void> refreshVisible() async {
+    await refreshFuture(
+        () => _plans, _repository.getPlans, (next) => _plans = next);
+  }
+
   final _top = BackToTopController();
   @override
   void dispose() {
@@ -101,6 +112,22 @@ class _AuditPlansScreenState extends State<AuditPlansScreen> {
     await _refresh();
   }
 
+  bool _handledLink = false;
+
+  Future<void> _details(AuditPlanRegister register, AuditPlan plan) async {
+    final result = await Navigator.of(context, rootNavigator: true)
+        .push<Object>(MaterialPageRoute(
+            builder: (_) => _PlanDetails(
+                plan: plan, register: register, repository: _repository)));
+    if (!mounted) return;
+    if (result == true) await _prepare(register, plan);
+    if (result is String) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(result)));
+      await _refresh();
+    }
+  }
+
   final _search = TextEditingController();
   void _open(Widget page) {
     Navigator.of(context, rootNavigator: true).push<void>(
@@ -121,6 +148,24 @@ class _AuditPlansScreenState extends State<AuditPlansScreen> {
         future: _plans,
         builder: (context, snapshot) {
           final register = snapshot.data;
+          final linked = widget.initialPlanId;
+          if (register != null && linked != null && !_handledLink) {
+            _handledLink = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted ||
+                  ModalRoute.of(context)?.isCurrent != true ||
+                  !TickerMode.valuesOf(context).enabled) return;
+              final match =
+                  register.plans.where((p) => p.id == linked).firstOrNull;
+              if (match != null) {
+                _details(register, match);
+              } else {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                    content: Text(
+                        'This plan is no longer available in your register.')));
+              }
+            });
+          }
           final waiting = snapshot.connectionState == ConnectionState.waiting;
           final plans = register == null
               ? <AuditPlan>[]
@@ -169,7 +214,7 @@ class _AuditPlansScreenState extends State<AuditPlansScreen> {
                     if (waiting)
                       const LinearProgressIndicator(
                           semanticsLabel: 'Loading audit plans'),
-                    if (snapshot.hasError)
+                    if (!waiting && snapshot.hasError)
                       _LoadFailure(error: snapshot.error!, retry: _refresh),
                     if (register != null) ...[
                       AdminTotals(children: [
@@ -237,17 +282,7 @@ class _AuditPlansScreenState extends State<AuditPlansScreen> {
                                     plan.row['inlinePreparation'] == true
                                 ? () => _prepare(register, plan)
                                 : null,
-                            onTap: () async {
-                              final edit = await Navigator.of(context,
-                                      rootNavigator: true)
-                                  .push<bool>(MaterialPageRoute(
-                                      builder: (_) => _PlanDetails(
-                                          plan: plan,
-                                          register: register,
-                                          repository: _repository)));
-                              if (mounted && edit == true)
-                                await _prepare(register, plan);
-                            },
+                            onTap: () => _details(register, plan),
                           ),
                         ),
                     ],
@@ -461,6 +496,13 @@ class _LoadFailure extends StatelessWidget {
       401 => 'Your session expired. Sign in again to continue.',
       403 => 'This register is outside your authorized scope.',
       404 => 'This audit plan is no longer available.',
+      _
+          when error is DioException &&
+              ((error as DioException).type ==
+                      DioExceptionType.connectionTimeout ||
+                  (error as DioException).type ==
+                      DioExceptionType.receiveTimeout) =>
+        'Loading audit plans timed out. Please retry.',
       _ => 'The register could not be loaded.',
     };
     return _Surface(children: [

@@ -1,9 +1,11 @@
+import '../../../core/services/mobile_telemetry.dart';
+import '../auditee/notifications_screen.dart' as auditee;
 import '../auditor/auditor_notifications_screen.dart';
 import '../../navigation/auditor_shell.dart';
 import '../../widgets/dashboard_heading.dart';
 import '../../navigation/admin_shell.dart';
 import '../../navigation/super_admin_shell.dart';
-import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -25,13 +27,21 @@ class AdminNotificationsScreen extends StatefulWidget {
 
   static String _destination(NotificationModel item, bool superAdmin) {
     final type = item.type;
+    if (type.contains('audit_plan')) {
+      final path =
+          superAdmin ? SuperAdminSection.plans.path : AdminSection.plans.path;
+      final id = item.auditPlanId ??
+          Uri.tryParse(item.destination ?? '')?.queryParameters['plan'];
+      return id != null && RegExp(r'^[a-fA-F0-9]{24}$').hasMatch(id)
+          ? '$path?plan=$id'
+          : path;
+    }
     if (superAdmin) {
       return item.relatedCheckId != null
           ? SuperAdminSection.documents.path
           : SuperAdminSection.notifications.path;
     }
-    if (type.contains('audit_plan') || type == 'audit_assigned')
-      return AdminSection.plans.path;
+    if (type == 'audit_assigned') return AdminSection.plans.path;
     if (type.startsWith('car_') ||
         type.contains('corrective') ||
         type.contains('evidence') ||
@@ -47,6 +57,13 @@ class AdminNotificationsScreen extends StatefulWidget {
       {NotificationRepository? repository}) {
     final router = GoRouter.of(context);
     final role = context.read<AuthProvider>().roleId;
+    final inbox = switch (role) {
+      0 => SuperAdminSection.notifications.path,
+      1 => AdminSection.notifications.path,
+      2 => AuditorSection.notifications.path,
+      3 => '/auditee/notifications',
+      _ => null,
+    };
     final caller = context;
     return showModalBottomSheet<void>(
       useRootNavigator: true,
@@ -61,17 +78,22 @@ class AdminNotificationsScreen extends StatefulWidget {
       context: context,
       builder: (context) => AdminNotificationsOverlay(
         repository: repository,
-        onViewAll: role == 2 &&
-                router.routeInformationProvider.value.uri.path !=
-                    AuditorSection.notifications.path
-            ? () {
+        onViewAll: inbox == null ||
+                router.routeInformationProvider.value.uri.path == inbox
+            ? null
+            : () {
                 Navigator.of(context).pop();
-                router.go(AuditorSection.notifications.path);
-              }
-            : null,
+                if (role == 3) {
+                  router.push(inbox);
+                } else {
+                  router.go(inbox);
+                }
+              },
         onOpen: (item) {
           Navigator.of(context).pop();
-          if (item.type == 'admin_broadcast') {
+          if (role == 3) {
+            if (caller.mounted) auditee.NotificationsScreen.open(caller, item);
+          } else if (item.type == 'admin_broadcast') {
             if (caller.mounted) showNotificationDetail(caller, item);
           } else if (role == 2) {
             if (caller.mounted) AuditorNotificationsScreen.open(caller, item);
@@ -88,27 +110,23 @@ class AdminNotificationsScreen extends StatefulWidget {
       _AdminNotificationsScreenState();
 }
 
-class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
+class _AdminNotificationsScreenState extends State<AdminNotificationsScreen>
+    with LiveScreen<AdminNotificationsScreen> {
+  @override
+  Future<void> refreshVisible() async {
+    if (!_isLoading && !_isMarkingRead) await _loadNotifications();
+  }
+
   late final _repository = widget.repository ?? NotificationRepository();
   bool _isLoading = true;
   bool _isMarkingRead = false;
   String? _error;
   List<NotificationModel> _notifications = [];
-  Timer? _refreshTimer;
 
   @override
   void initState() {
     super.initState();
     _loadNotifications();
-    _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) _loadNotifications();
-    });
-  }
-
-  @override
-  void dispose() {
-    _refreshTimer?.cancel();
-    super.dispose();
   }
 
   Future<void> _loadNotifications() async {
@@ -196,6 +214,7 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
         relatedCheckId: item.relatedCheckId,
         relatedUserCode: item.relatedUserCode,
         destination: item.destination,
+        auditPlanId: item.auditPlanId,
         announcement: item.announcement,
         isRead: true,
         createdAt: item.createdAt,
@@ -414,11 +433,13 @@ class AdminNotificationsOverlay extends StatefulWidget {
     super.key,
     required this.onOpen,
     this.fullScreen = false,
+    this.showHeading = true,
     this.onViewAll,
     this.repository,
   });
 
   final bool fullScreen;
+  final bool showHeading;
   final VoidCallback? onViewAll;
   final ValueChanged<NotificationModel> onOpen;
   final NotificationRepository? repository;
@@ -428,7 +449,13 @@ class AdminNotificationsOverlay extends StatefulWidget {
       _AdminNotificationsOverlayState();
 }
 
-class _AdminNotificationsOverlayState extends State<AdminNotificationsOverlay> {
+class _AdminNotificationsOverlayState extends State<AdminNotificationsOverlay>
+    with LiveScreen<AdminNotificationsOverlay> {
+  @override
+  Future<void> refreshVisible() async {
+    if (_page == 1) await _loadNotifications();
+  }
+
   late final _repository = widget.repository ?? NotificationRepository();
   bool _isLoading = false;
   bool _isMarkingRead = false;
@@ -436,7 +463,6 @@ class _AdminNotificationsOverlayState extends State<AdminNotificationsOverlay> {
   int _page = 1, _lastPage = 1, _unread = 0;
   String? _error;
   List<NotificationModel> _notifications = [];
-  Timer? _refreshTimer;
 
   @override
   void initState() {
@@ -444,16 +470,13 @@ class _AdminNotificationsOverlayState extends State<AdminNotificationsOverlay> {
     if (widget.fullScreen)
       NotificationRepository.changes.addListener(_loadNotifications);
     _loadNotifications();
-    _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted && _page == 1) _loadNotifications();
-    });
   }
 
   @override
   void dispose() {
     if (widget.fullScreen)
       NotificationRepository.changes.removeListener(_loadNotifications);
-    _refreshTimer?.cancel();
+
     super.dispose();
   }
 
@@ -543,6 +566,7 @@ class _AdminNotificationsOverlayState extends State<AdminNotificationsOverlay> {
         relatedCheckId: item.relatedCheckId,
         relatedUserCode: item.relatedUserCode,
         destination: item.destination,
+        auditPlanId: item.auditPlanId,
         announcement: item.announcement,
         isRead: true,
         createdAt: item.createdAt,
@@ -585,30 +609,34 @@ class _AdminNotificationsOverlayState extends State<AdminNotificationsOverlay> {
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Padding(
-                      padding: widget.fullScreen
-                          ? EdgeInsets.fromLTRB(16, 16, 16, empty ? 16 : 4)
-                          : const EdgeInsets.fromLTRB(20, 0, 10, 0),
-                      child: Row(children: [
-                        const Expanded(
-                            child: DashboardHeading.workspace('Notifications')),
-                        if (!widget.fullScreen)
-                          IconButton.filledTonal(
-                              tooltip: 'Close notifications',
-                              onPressed: () => Navigator.pop(context),
-                              style: IconButton.styleFrom(
-                                  backgroundColor: const Color(0xffedf1f6),
-                                  foregroundColor: AppColors.ustpNavy),
-                              icon: const Icon(Icons.close_rounded, size: 20))
-                      ])),
+                  if (widget.showHeading)
+                    Padding(
+                        padding: widget.fullScreen
+                            ? EdgeInsets.fromLTRB(16, 16, 16, empty ? 16 : 4)
+                            : const EdgeInsets.fromLTRB(16, 0, 16, 0),
+                        child: Row(children: [
+                          const Expanded(
+                              child:
+                                  DashboardHeading.workspace('Notifications')),
+                          if (!widget.fullScreen)
+                            IconButton.filledTonal(
+                                tooltip: 'Close notifications',
+                                onPressed: () => Navigator.pop(context),
+                                style: IconButton.styleFrom(
+                                    backgroundColor: const Color(0xffedf1f6),
+                                    foregroundColor: AppColors.ustpNavy),
+                                icon: const Icon(Icons.close_rounded, size: 20))
+                        ])),
                   if (!empty)
                     Padding(
                         padding: widget.fullScreen
-                            ? const EdgeInsets.fromLTRB(16, 0, 16, 6)
-                            : const EdgeInsets.symmetric(horizontal: 20),
+                            ? EdgeInsets.fromLTRB(
+                                16, widget.showHeading ? 0 : 6, 16, 6)
+                            : const EdgeInsets.symmetric(horizontal: 16),
                         child: ConstrainedBox(
-                            constraints: const BoxConstraints(minHeight: 44),
+                            constraints: const BoxConstraints(minHeight: 48),
                             child: Wrap(
+                                runAlignment: WrapAlignment.center,
                                 spacing: 8,
                                 alignment: WrapAlignment.spaceBetween,
                                 crossAxisAlignment: WrapCrossAlignment.center,
@@ -658,6 +686,16 @@ class _AdminNotificationsOverlayState extends State<AdminNotificationsOverlay> {
                       child: RefreshIndicator.adaptive(
                           onRefresh: _loadNotifications,
                           child: BackToTopList(
+                              footer: widget.onViewAll == null
+                                  ? null
+                                  : TextButton.icon(
+                                      onPressed: widget.onViewAll,
+                                      style: TextButton.styleFrom(
+                                          minimumSize: const Size(0, 48)),
+                                      icon: const Icon(Icons.inbox_outlined),
+                                      label: const Text(
+                                          'View all notifications',
+                                          textAlign: TextAlign.center)),
                               builder: (controller) => Scrollbar(
                                   controller: controller,
                                   child: ListView.separated(
@@ -728,13 +766,6 @@ class _AdminNotificationsOverlayState extends State<AdminNotificationsOverlay> {
                                             _notifications[itemIndex],
                                             enabled: !busy);
                                       }))))),
-                  if (widget.onViewAll != null) ...[
-                    const Divider(height: 1),
-                    TextButton.icon(
-                        onPressed: widget.onViewAll,
-                        icon: const Icon(Icons.inbox_outlined),
-                        label: const Text('View all notifications'))
-                  ]
                 ])));
   }
 
@@ -753,9 +784,17 @@ class _AdminNotificationsOverlayState extends State<AdminNotificationsOverlay> {
       'admin_broadcast' => (Icons.campaign_outlined, const Color(0xff6941ac)),
       _ => (Icons.notifications_none_rounded, AppColors.ustpNavy)
     };
+    final fields = item.announcement?['details'];
+    final summary = fields is Map ? fields['what']?.toString().trim() : null;
+    final broadcast =
+        item.type == 'admin_broadcast' || item.announcement != null;
+    final message =
+        summary?.isNotEmpty == true ? summary! : item.message.trim();
     final details = [
       _timeAgo(item.createdAt),
-      if (item.relatedUserCode?.isNotEmpty == true) item.relatedUserCode!
+      if (item.relatedUserCode?.isNotEmpty == true &&
+          !RegExp(r'^[a-fA-F0-9]{24}$').hasMatch(item.relatedUserCode!))
+        item.relatedUserCode!
     ].join(' · ');
     return InkWell(
         key: ValueKey(item.id),
@@ -795,10 +834,14 @@ class _AdminNotificationsOverlayState extends State<AdminNotificationsOverlay> {
                             color: AppColors.ustpNavy,
                             fontWeight:
                                 unread ? FontWeight.w700 : FontWeight.w500)),
-                    if (item.message.trim().isNotEmpty)
-                      Text(item.message,
-                          maxLines: widget.fullScreen ? null : 3,
-                          overflow: widget.fullScreen
+                    if (message.isNotEmpty && message != item.title.trim())
+                      Text(message,
+                          maxLines: broadcast
+                              ? 2
+                              : widget.fullScreen
+                                  ? null
+                                  : 3,
+                          overflow: widget.fullScreen && !broadcast
                               ? TextOverflow.visible
                               : TextOverflow.ellipsis,
                           style: text.bodyMedium?.copyWith(

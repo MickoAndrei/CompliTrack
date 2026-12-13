@@ -1,3 +1,5 @@
+import '../../widgets/review_confirmation.dart';
+import '../../../core/services/mobile_telemetry.dart';
 import '../../widgets/audit_badge.dart';
 import 'audit_file_preview.dart';
 import 'evidence_review.dart';
@@ -25,7 +27,23 @@ class AuditWorkspace extends StatefulWidget {
   State<AuditWorkspace> createState() => _AuditWorkspaceState();
 }
 
-class _AuditWorkspaceState extends State<AuditWorkspace> {
+class _AuditWorkspaceState extends State<AuditWorkspace>
+    with LiveScreen<AuditWorkspace> {
+  @override
+  Future<void> refreshVisible() async {
+    if (_busy) return;
+    final previous = _data;
+    final next = await widget.repository.workspace(widget.id);
+    if (!mounted ||
+        _busy ||
+        !identical(previous, _data) ||
+        ModalRoute.of(context)?.isCurrent != true) return;
+    setState(() {
+      _data = next;
+      _error = null;
+    });
+  }
+
   Map<String, dynamic>? _data;
   bool _busy = false;
   String? _error;
@@ -103,18 +121,39 @@ class _AuditWorkspaceState extends State<AuditWorkspace> {
     const label = 'Submit for review';
     final yes = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-                title: Text('$label?'),
-                content: const Text(
-                    'Your results will go to the Audit Team Leader. Editing will be locked until the audit is returned.'),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: const Text('Cancel')),
-                  FilledButton(
-                      onPressed: () => Navigator.pop(ctx, true),
-                      child: Text(label))
-                ]));
+        builder: (_) => const ReviewConfirmation(
+            title: label,
+            action: label,
+            icon: Icons.send_rounded,
+            content: Column(children: [
+              Text('Your checklist results will go to the Audit Team Leader.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      color: Color(0xff516480), fontSize: 15, height: 1.4)),
+              SizedBox(height: 16),
+              DecoratedBox(
+                  decoration: BoxDecoration(
+                      color: Color(0xffeff4fd),
+                      borderRadius: BorderRadius.all(Radius.circular(14))),
+                  child: Padding(
+                      padding: EdgeInsets.all(14),
+                      child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(Icons.lock_outline_rounded,
+                                size: 20, color: AppColors.ustpNavy),
+                            SizedBox(width: 10),
+                            Expanded(
+                                child: Text(
+                                    'Editing will be locked until the audit is returned.',
+                                    style: TextStyle(
+                                        fontSize: 14,
+                                        height: 1.4,
+                                        color: AppColors.ustpNavy,
+                                        fontWeight: FontWeight.w500)))
+                          ])))
+            ])));
+
     if (yes == true && mounted) await _save({'action': 'submit'});
   }
 

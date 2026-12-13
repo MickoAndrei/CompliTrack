@@ -36,6 +36,67 @@ void main() {
         })),
         ['Sheet 1', 'A1  Score   ·   D1  100']);
   });
+  testWidgets('Other files uses the shared rows and filters previews at 320px',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 680));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final dio = Dio();
+    addTearDown(dio.close);
+    final downloads = <String>[];
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (r, h) {
+      if (r.path.endsWith('/download')) {
+        downloads.add(r.path);
+        h.resolve(Response<List<int>>(
+            requestOptions: r,
+            data: sample({'word/document.xml': '<p><t>Review copy</t></p>'})));
+        return;
+      }
+      h.resolve(Response(requestOptions: r, data: {
+        'data': {'files': []}
+      }));
+    }));
+    await tester.pumpWidget(MaterialApp(
+        home: EvidenceReview(ComplianceRepository(dio: dio), 'a', 'b', {
+      'state': 'submitted',
+      'items': [
+        {
+          'id': 'b',
+          'question': 'Check',
+          'requests': [],
+          'evidence': [
+            {'archiveId': 'a1'}
+          ]
+        }
+      ],
+      'documents': [
+        {'id': 'a1', 'filename': 'proof.pdf'},
+        {'id': 'a2', 'filename': 'page.png', 'available': false},
+        {
+          'id': 'a3',
+          'filename': 'supporting-copy.docx',
+          'title': 'Report',
+          'revision': 1
+        },
+      ]
+    })));
+    await tester.pumpAndSettle();
+    expect(find.text('3 files'), findsOneWidget);
+    expect(find.byIcon(Icons.picture_as_pdf_outlined), findsOneWidget);
+    expect(find.text('Reviewed'), findsOneWidget);
+    expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+    await tester.tap(find.text('page.png'));
+    expect(downloads, isEmpty);
+    await tester.enterText(find.byType(TextField), 'report');
+    await tester.pumpAndSettle();
+    expect(find.text('1 file'), findsOneWidget);
+    expect(find.text('Word document · Report · R1'), findsOneWidget);
+    expect(find.text('proof.pdf'), findsNothing);
+    await tester.tap(find.byTooltip('Preview supporting-copy.docx'));
+    await tester.pumpAndSettle();
+    expect(find.text('Review copy'), findsOneWidget);
+    expect(find.text('I reviewed this evidence'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets(
       'review requires explicit confirmation and refreshes server eligibility',
       (tester) async {
