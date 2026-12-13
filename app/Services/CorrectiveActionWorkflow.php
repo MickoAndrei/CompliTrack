@@ -147,6 +147,26 @@ class CorrectiveActionWorkflow
         });
     }
 
+    public static function auditeeStage(User $actor, ComplianceCheck $check): string
+    {
+        if (!$actor->isActive || (int) $actor->roleId !== 3 || !$check->auditeeId || !$check->departmentId
+            || (string) $actor->getKey() !== (string) $check->auditeeId
+            || (string) $actor->departmentId !== (string) $check->departmentId
+            || $check->result !== 'non_compliant' || !in_array($check->correctiveStatus, self::ACTIVE, true)
+            || ((int) $check->workflowVersion >= 2 && blank($check->issuedAt))) {
+            return 'read_only';
+        }
+        if (self::awaitsAcknowledgment($check)) { return 'acknowledge'; }
+        if (!self::requiresPlanReview($check)) { return 'legacy'; }
+
+        return match ($check->planReview['decision'] ?? null) {
+            'approved' => self::acceptsEvidence($check) ? 'approved' : 'read_only',
+            'pending' => 'pending',
+            'returned', null => 'plan',
+            default => 'read_only',
+        };
+    }
+
     public static function acceptsEvidence(ComplianceCheck $check, bool $immediateCorrection = false): bool
     {
         if ($check->result !== 'non_compliant' || !in_array($check->correctiveStatus, self::ACTIVE, true)) {

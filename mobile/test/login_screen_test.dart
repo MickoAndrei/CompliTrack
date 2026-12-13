@@ -3,6 +3,27 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  for (final size in [
+    const Size(320, 568),
+    const Size(390, 686),
+    const Size(390, 844)
+  ]) {
+    testWidgets('Login stays fixed at $size', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(const MaterialApp(home: LoginScreen()));
+      final heading = find.text('USTP Claveria Campus');
+      final start = tester.getTopLeft(heading);
+      await tester.drag(heading, const Offset(0, -120));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(heading), start);
+      expect(find.text('Log In').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('login requires both fields for button and keyboard submission',
       (tester) async {
     await tester.pumpWidget(const MaterialApp(home: LoginScreen()));

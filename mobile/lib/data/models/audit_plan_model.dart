@@ -71,6 +71,9 @@ class AuditPlanRegister {
         },
         earliestStart = json.text('earliestStartDate'),
         attachmentPolicy = json.object('attachmentPolicy'),
+        today = DateTime.tryParse(json.text('today')),
+        canViewAssignments =
+            json['canPrepare'] == true || json['canApprove'] == true,
         canPrepare = json['canPrepare'] == true;
 
   final List<AuditPlan> plans;
@@ -82,6 +85,8 @@ class AuditPlanRegister {
   final PlanJson preparer, attachmentPolicy;
   final Map<String, String> unitCampuses;
   final String earliestStart;
+  final DateTime? today;
+  final bool canViewAssignments;
   final bool canPrepare;
 }
 

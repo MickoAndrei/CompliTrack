@@ -84,6 +84,8 @@ class PickerField<T> extends FormField<T> {
       required T? value,
       required ValueChanged<T> onChanged,
       required InputDecoration decoration,
+      String? placeholder,
+      super.autovalidateMode,
       Widget Function(T, String)? optionBuilder,
       super.validator})
       : super(
@@ -105,7 +107,13 @@ class PickerField<T> extends FormField<T> {
                     child: optionBuilder != null &&
                             options.containsKey(state.value)
                         ? optionBuilder(state.value as T, options[state.value]!)
-                        : Text(options[state.value] ?? 'Select an option',
+                        : Text(
+                            options[state.value] ??
+                                placeholder ??
+                                'Select an option',
+                            style: state.value == null && placeholder != null
+                                ? decoration.hintStyle
+                                : null,
                             overflow: TextOverflow.ellipsis))));
 }
 

@@ -9,7 +9,12 @@ class AuditPlanRepository {
   final Dio _dio;
 
   Future<AuditPlanRegister> getPlans() async {
-    final response = await _dio.get<PlanJson>('/api/v1/audit-plans');
+    // Dio web counts the wait for response headers against connectTimeout.
+    const timeout = Duration(seconds: 45);
+    final response = await _dio.get<PlanJson>(
+      '/api/v1/audit-plans',
+      options: Options(connectTimeout: timeout, receiveTimeout: timeout),
+    );
     return AuditPlanRegister(response.data!);
   }
 
@@ -17,6 +22,32 @@ class AuditPlanRepository {
     final response = await _dio.post<PlanJson>(
         '/api/v1/audit-plans${id == null ? '' : '/${Uri.encodeComponent(id)}'}',
         data: payload);
+    return response.data!;
+  }
+
+  Future<PlanJson> recordAuthorization(AuditPlan plan, PlanJson evidence) =>
+      _authorization(plan, 'authorization-evidence', evidence);
+
+  Future<PlanJson> publish(AuditPlan plan, String evidenceId, String remarks) =>
+      _authorization(plan, 'publish', {
+        'evidenceId': evidenceId,
+        'remarks': remarks,
+        'confirmed': true,
+      });
+
+  Future<PlanJson> _authorization(
+      AuditPlan plan, String action, PlanJson data) async {
+    final response = await _dio.post<PlanJson>(
+      '/api/v1/audit-plans/${Uri.encodeComponent(plan.id)}/$action',
+      data: {
+        ...data,
+        'planVersion': plan.plan['version'],
+        'snapshotHash': plan.row.text('preparationSnapshotHash')
+      },
+      options: Options(
+          connectTimeout: const Duration(seconds: 45),
+          receiveTimeout: const Duration(seconds: 45)),
+    );
     return response.data!;
   }
 

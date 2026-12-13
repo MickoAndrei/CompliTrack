@@ -35,91 +35,95 @@ class LandingScreen extends StatelessWidget {
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final compact = constraints.maxHeight < 650;
-                  return SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(20, 74, 20, 16),
-                    child: ConstrainedBox(
-                      constraints:
-                          BoxConstraints(minHeight: constraints.maxHeight - 64),
-                      child: IntrinsicHeight(
-                        child: Column(
-                          children: [
-                            const FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: UstpLogo(width: 232),
-                            ),
-                            SizedBox(height: compact ? 24 : 34),
-                            const Text(
-                              'Regulatory Compliance &\nAccountability, in one place',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                  fontFamily: 'Poppins',
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.ustpWhite,
-                                  height: 1.5),
-                            ),
-                            SizedBox(height: compact ? 20 : 24),
-                            const _FeatureRow('Real-Time Audit Tracking',
-                                'Instantly see active, open, and closed audit items.'),
-                            const SizedBox(height: 16),
-                            const _FeatureRow('Departmental Status Reports',
-                                'Get detailed compliance overview maps of your departments.'),
-                            const SizedBox(height: 16),
-                            const _FeatureRow('End-to-End Encryption',
-                                'Highly secure file vaults for critical government documentation.'),
-                            const Spacer(),
-                            const SizedBox(height: 26),
-                            SizedBox(
-                              width: double.infinity,
-                              height: 44,
-                              child: ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.ustpGold,
-                                  foregroundColor: AppColors.ustpWhite,
-                                  elevation: 0,
-                                  padding: EdgeInsets.zero,
-                                  shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(10)),
+                  return Padding(
+                    padding: EdgeInsets.fromLTRB(
+                        20, compact ? 20 : 50, 20, compact ? 20 : 48),
+                    child: Column(children: [
+                      Expanded(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.topCenter,
+                          child: SizedBox(
+                            width: constraints.maxWidth - 40,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: UstpLogo(width: 232),
                                 ),
-                                onPressed: () => context.go('/login'),
-                                child: const Text('Log In to Portal',
-                                    style: TextStyle(
-                                        fontFamily: 'Inter',
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w700)),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            SizedBox(
-                              width: double.infinity,
-                              height: 44,
-                              child: OutlinedButton(
-                                style: OutlinedButton.styleFrom(
-                                  padding: EdgeInsets.zero,
-                                  side: const BorderSide(
-                                      color: AppColors.ustpWhite, width: 1),
-                                  shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(10)),
+                                SizedBox(height: compact ? 24 : 34),
+                                const Text(
+                                  'Regulatory Compliance &\nAccountability, in one place',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                      fontFamily: 'Poppins',
+                                      fontSize: 22,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.ustpWhite,
+                                      height: 1.5),
                                 ),
-                                onPressed: () =>
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                      content:
-                                          Text('Waitlist request submitted')),
-                                ),
-                                child: const Text('Join Waitlist',
-                                    style: TextStyle(
-                                        fontFamily: 'Inter',
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.ustpWhite)),
-                              ),
+                                SizedBox(height: compact ? 20 : 24),
+                                const _FeatureRow('Real-Time Audit Tracking',
+                                    'Instantly see active, open, and closed audit items.'),
+                                const SizedBox(height: 16),
+                                const _FeatureRow('Departmental Status Reports',
+                                    'Get detailed compliance overview maps of your departments.'),
+                                const SizedBox(height: 16),
+                                const _FeatureRow('End-to-End Encryption',
+                                    'Highly secure file vaults for critical government documentation.'),
+                              ],
                             ),
-                            const SizedBox(height: 84),
-                          ],
+                          ),
                         ),
                       ),
-                    ),
+                      SizedBox(height: compact ? 14 : 26),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 44,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.ustpGold,
+                            foregroundColor: AppColors.ustpWhite,
+                            elevation: 0,
+                            padding: EdgeInsets.zero,
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10)),
+                          ),
+                          onPressed: () => context.go('/login'),
+                          child: const Text('Log In to Portal',
+                              style: TextStyle(
+                                  fontFamily: 'Inter',
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700)),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 44,
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                            side: const BorderSide(
+                                color: AppColors.ustpWhite, width: 1),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10)),
+                          ),
+                          onPressed: () =>
+                              ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                                content: Text('Waitlist request submitted')),
+                          ),
+                          child: const Text('Join Waitlist',
+                              style: TextStyle(
+                                  fontFamily: 'Inter',
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.ustpWhite)),
+                        ),
+                      ),
+                    ]),
                   );
                 },
               ),

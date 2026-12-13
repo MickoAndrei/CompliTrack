@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
 import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
@@ -32,22 +33,48 @@ class DpmHeading extends StatelessWidget {
 }
 
 Future<bool?> previewFile(BuildContext context, ComplianceRepository repo,
-        String id, String title, {bool review = false}) =>
+        String id, String title,
+        {bool review = false}) =>
+    previewBytes(context, () => repo.auditFile(id), id, title, review: review);
+
+Future<bool?> previewBytes(BuildContext context,
+        Future<Uint8List> Function() load, String id, String title,
+        {bool review = false, bool allowSave = false}) =>
     Navigator.of(context, rootNavigator: true).push<bool>(MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => _Preview(repo, id, title, review)));
+        builder: (_) => _Preview(load, id, title, review, allowSave)));
 
 class _Preview extends StatefulWidget {
-  const _Preview(this.repo, this.id, this.title, this.review);
-  final ComplianceRepository repo;
+  const _Preview(this.load, this.id, this.title, this.review, this.allowSave);
+  final Future<Uint8List> Function() load;
   final String id, title;
-  final bool review;
+  final bool review, allowSave;
   @override
   State<_Preview> createState() => _PreviewState();
 }
 
 class _PreviewState extends State<_Preview> {
-  late final file = widget.repo.auditFile(widget.id).then(_render);
+  late final bytes = widget.load();
+  late final file = bytes.then(_render);
+  bool saving = false;
+  Future<void> _save() async {
+    if (saving) return;
+    setState(() => saving = true);
+    try {
+      final data = await bytes;
+      if (mounted)
+        await FilePicker.saveFile(
+            fileName: widget.title.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_'),
+            bytes: data);
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Could not save this evidence file.')));
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
   bool ready = false;
   void loaded() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -88,14 +115,29 @@ class _PreviewState extends State<_Preview> {
                 errorBuilder: (_, __, ___) => failure)));
   }
 
-  static const failure = Center(
+  Widget get failure => Center(
       child: Padding(
           padding: EdgeInsets.all(24),
-          child: Text(
-              'Preview unavailable. Check file access and format. No review was recorded.')));
+          child: Text(widget.review
+              ? 'Preview unavailable. Check file access and format. No review was recorded.'
+              : 'Preview unavailable. Check file access and format.')));
   @override
   Widget build(BuildContext context) => Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
+      appBar: AppBar(
+          backgroundColor: AppColors.ustpNavy,
+          foregroundColor: Colors.white,
+          actions: [
+            if (widget.allowSave)
+              IconButton(
+                  tooltip: 'Save evidence',
+                  onPressed: saving ? null : _save,
+                  icon: const Icon(Icons.download_outlined))
+          ],
+          title: Text(widget.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style:
+                  const TextStyle(fontSize: 18, fontWeight: FontWeight.w600))),
       body: SafeArea(
           child: FutureBuilder<Widget>(
               future: file,

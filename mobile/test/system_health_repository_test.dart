@@ -1,8 +1,44 @@
+import 'package:complitrack/core/services/secure_storage_service.dart';
 import 'package:complitrack/data/repositories/system_health_repository.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('local Flutter previews isolate credentials by browser tab', () {
+    for (final origin in [
+      'http://localhost:8080',
+      'http://127.0.0.1:8080',
+      'http://[::1]:8080'
+    ]) {
+      expect(
+          SecureStorageService.webOptionsFor(Uri.parse(origin))
+              .useSessionStorage,
+          isTrue);
+    }
+    expect(
+        SecureStorageService.webOptionsFor(
+                Uri.parse('https://portal.example.org'))
+            .useSessionStorage,
+        isFalse);
+  });
+
+  test(
+      'a role mismatch explains the required sign-in without reporting an outage',
+      () async {
+    final dio = Dio();
+    addTearDown(dio.close);
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (req, h) {
+      h.reject(DioException(
+          requestOptions: req,
+          response: Response(requestOptions: req, statusCode: 403, data: {
+            'message': 'You do not have permission (roleId mismatch).'
+          })));
+    }));
+    final status = await SystemHealthRepository(dio: dio).check();
+    expect(status.error, contains('Sign in as Super Admin'));
+    expect(status.components.values, everyElement('Unknown'));
+    expect(status.database, isNull);
+  });
   test('reads all service states from the authenticated dashboard endpoint',
       () async {
     final dio = Dio();

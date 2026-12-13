@@ -70,7 +70,12 @@ class ComplianceCheckController extends Controller
             ->where('_id', MongoId::parse($id))
             ->firstOrFail();
 
-        return response()->json(['data' => $this->serialize($check)]);
+        $data = $this->serialize($check);
+        if ((int) $request->user()->roleId === 3 && $check->result === 'non_compliant' && $check->correctiveStatus) {
+            $data += app(\App\Services\CorrectiveActionPresenter::class)->auditeePresentation($request->user(), $check);
+        }
+
+        return response()->json(['data' => $data])->header('Cache-Control', 'no-store, private');
     }
 
     public function store(Request $request)
@@ -182,6 +187,7 @@ class ComplianceCheckController extends Controller
         $data['statusLabel'] = \App\Support\CarTimeline::label($check->correctiveStatus);
         $data['nextAction'] = \App\Support\CarStatus::nextAction($check->correctiveStatus);
         $actor = request()->user();
+        $data['auditeeStage'] = \App\Services\CorrectiveActionWorkflow::auditeeStage($actor, $check);
         $canAct = (int) $actor->roleId === 2
             && preg_match('/^[a-f0-9]{24}$/i', (string) $check->departmentId)
             && $this->scopes->canAccessDepartment($actor, MongoId::parse((string) $check->departmentId));

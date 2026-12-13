@@ -2,6 +2,24 @@
 
 All notable changes to CompliTrack are documented here.
 
+## [Unreleased] - 2026-12-14
+
+### Added
+
+- The mobile CAR API now returns the assigned auditee’s workflow stage, a summary using the register’s labels, and a timeline with recorded names, remarks and verification history.
+- Audit plan notifications include the submitted plan ID. The mobile client can send authorization evidence and publication requests for a specific plan version.
+
+### Changed
+
+- Updated the mobile landing and login layouts for small screens. Local preview tabs keep separate sign-in sessions so different roles can be tested side by side.
+- Batched evidence lookups for the audit plan register and extended the mobile request timeout for larger plans.
+- Allowed camera access for the local Flutter preview and added clearer messages for system health and connection errors.
+
+### Fixed
+
+- Evidence uploads for a finding can use its recorded audit criterion even when it falls outside the standard checklist options.
+- A delayed socket connection can no longer reconnect a previous session after sign-out.
+
 ## [Unreleased] - 2026-12-13
 
 ### Added

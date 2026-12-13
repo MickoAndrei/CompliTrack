@@ -1,4 +1,6 @@
 import 'package:dio/dio.dart';
+import 'dart:typed_data';
+import 'archive_repository.dart';
 import '../models/car_log.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/api_response.dart';
@@ -23,6 +25,9 @@ class CarRegisterRepository {
     final response = await _dio.get('$_path/${Uri.encodeComponent(id)}');
     return ApiResponse.object(response.data);
   }
+
+  Future<Uint8List> evidenceFile(String id) =>
+      ArchiveRepository(dio: _dio).downloadArchive(id);
 
   Future<CarLog> exportLog(Map<String, String> filters) async {
     final response = await _dio.get('$_path/export', queryParameters: filters);
