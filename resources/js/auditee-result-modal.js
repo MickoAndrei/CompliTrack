@@ -18,15 +18,17 @@ function selectTab(root, key) {
 
 function dialogElement() { return document.querySelector('#audit-result-modal'); }
 
-async function loadDetail(selectedTab = 'overview') {
+async function loadDetail(selectedTab = 'overview', refreshEvidence = false) {
     const dialog = dialogElement();
     detailRequest?.abort();
     const controller = new AbortController();
     detailRequest = controller;
     const body = dialog.querySelector('[data-result-modal-body]');
-    dialog.querySelector('[data-result-modal-tabs]').replaceChildren();
-    body.setAttribute('aria-busy', 'true');
-    body.replaceChildren(dialog.querySelector('[data-result-modal-skeleton]').content.cloneNode(true));
+    if (!refreshEvidence) {
+        dialog.querySelector('[data-result-modal-tabs]').replaceChildren();
+        body.setAttribute('aria-busy', 'true');
+        body.replaceChildren(dialog.querySelector('[data-result-modal-skeleton]').content.cloneNode(true));
+    }
     try {
         const response = await fetch(detailUrl, { credentials: 'same-origin', signal: controller.signal,
             headers: { Accept: 'text/html', 'X-Requested-With': 'XMLHttpRequest' } });
@@ -36,6 +38,21 @@ async function loadDetail(selectedTab = 'overview') {
         const header = detail?.querySelector('[data-result-detail-header]');
         if (!detail || !header) throw new Error('Details missing');
         if (controller.signal.aborted || !dialog.open) return;
+        if (refreshEvidence) {
+            const currentPanel = body.querySelector('#result-panel-evidence');
+            const nextPanel = detail.querySelector('#result-panel-evidence');
+            nextPanel.hidden = currentPanel.hidden;
+            currentPanel.replaceWith(nextPanel);
+            const currentAttachments = body.querySelector('[data-corrective-attachments]');
+            const nextAttachments = detail.querySelector('[data-corrective-attachments]');
+            if (nextAttachments) currentAttachments?.replaceWith(nextAttachments);
+            else currentAttachments?.remove();
+            const currentUpload = body.querySelector('#corrective-evidence');
+            const nextUpload = detail.querySelector('#corrective-evidence');
+            if (nextUpload) currentUpload.replaceWith(nextUpload);
+            else currentUpload.remove();
+            return;
+        }
         header.querySelector('[data-result-title]').id = 'audit-result-modal-title';
         dialog.querySelector('[data-result-modal-heading]').replaceChildren(...header.childNodes);
         header.remove();
@@ -47,6 +64,10 @@ async function loadDetail(selectedTab = 'overview') {
         }
     } catch (error) {
         if (error.name === 'AbortError' || !dialog.open) return;
+        if (refreshEvidence) {
+            dialog.querySelector('[data-result-modal-message]').textContent = 'Evidence attached. Reopen this result to refresh the file list.';
+            return;
+        }
         body.innerHTML = '<div x-page-notice role="alert"><p>This audit result could not be loaded. It may no longer be available to you.</p><button type="button" class="workflow-secondary" data-result-modal-retry>Retry</button></div>';
     } finally {
         if (detailRequest === controller) body.setAttribute('aria-busy', 'false');
@@ -58,7 +79,7 @@ function openDetail(control, tabOverride) {
     originatingControl = control;
     modalSession += 1;
     detailUrl = control.href;
-    const tab = tabOverride || control.dataset?.resultModalTab || new URL(control.href, window.location.href).hash.slice(1);
+    const tab = tabOverride || control.dataset?.resultModalTab || (detailUrl && new URL(detailUrl, window.location.href).hash.slice(1));
     requestedTab = ['overview', 'evidence', 'corrective'].includes(tab) ? tab : 'overview';
     dialog.querySelector('[data-result-modal-heading]').innerHTML = '<h2 id="audit-result-modal-title">Audit Result Details</h2>';
     dialog.querySelector('[data-result-modal-message]').textContent = '';
@@ -69,7 +90,16 @@ function openDetail(control, tabOverride) {
     scrollLocks.forEach(({ element }) => { element.style.overflow = 'hidden'; });
     dialog.showModal();
     dialog.querySelector('[data-result-modal-close]').focus({ preventScroll: true });
-    loadDetail(requestedTab);
+    if (control.dataset?.resultModalOpen === 'inline') {
+        detailRequest?.abort();
+        dialog.querySelector('[data-result-modal-tabs]').replaceChildren();
+        const body = dialog.querySelector('[data-result-modal-body]');
+        const template = control.parentElement.querySelector('template[data-result-modal-content]');
+        body.setAttribute('aria-busy', 'false');
+        body.replaceChildren(template.content.cloneNode(true));
+    } else {
+        loadDetail(requestedTab);
+    }
 }
 
 document.addEventListener('click', event => {
@@ -121,7 +151,7 @@ if (dialog) {
     });
     const requestedDetail = new URL(window.location.href).searchParams.get('detail');
     if (/^[a-f\d]{24}$/i.test(requestedDetail || '')) {
-        const control = [...document.querySelectorAll('[data-result-modal-open]')]
+        const control = [...document.querySelectorAll('a[data-result-modal-open][href]')]
             .find(element => new URL(element.href).pathname === `/auditee/finding-details/${requestedDetail}`);
         openDetail(control || { href: `/auditee/finding-details/${requestedDetail}` }, window.location.hash.slice(1));
         const url = new URL(window.location.href);
@@ -148,12 +178,14 @@ document.addEventListener('submit', async event => {
         const result = await response.json();
         if (session !== modalSession || !dialog.open) return;
         if (!response.ok) {
-            message.textContent = result.errors ? Object.values(result.errors).flat().join(' ') : 'Evidence could not be submitted. Please try again.';
+            message.textContent = result.errors ? Object.values(result.errors).flat().join(' ') : (result.message || 'Evidence could not be submitted. Please try again.');
             return;
         }
         if (!dialog.open) return;
         message.textContent = result.message;
-        await loadDetail('corrective');
+        const immediateUpload = form.hasAttribute('data-immediate-correction-upload');
+        if (immediateUpload) form.reset();
+        await loadDetail('corrective', immediateUpload);
     } catch {
         if (session === modalSession && dialog.open) message.textContent = 'Evidence could not be submitted. Check your connection and retry.';
     } finally {

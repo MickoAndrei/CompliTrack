@@ -4,6 +4,7 @@ import { onDocumentReady } from './dom-ready';
 document.addEventListener('alpine:init', () => {
     Alpine.data('atlWorkspace', () => ({
         data: null, loading: true, error: '', page: 1, perPage: 5, attentionPage: 1, attentionPerPage: 5,
+        get initialLoading() { return this.loading && !this.data && !this.error; },
         get meta() { return { total: this.data?.assignmentTotal || 0, lastPage: this.data?.assignmentPages || 1 }; },
         get attentionPages() { return Math.max(1, Math.ceil((this.data?.attention.length || 0) / this.attentionPerPage)); },
         get visibleAttention() { return (this.data?.attention || []).slice((this.attentionPage - 1) * this.attentionPerPage, this.attentionPage * this.attentionPerPage); },
@@ -13,12 +14,17 @@ document.addEventListener('alpine:init', () => {
             if (this.requesting) return;
             this.requesting = true; this.loading = true; this.error = '';
             try {
-                const response = await window.axios.get('/api/v1/admin/workspace', { params: { page, perPage: this.perPage } });
+                const cycle = new URLSearchParams(window.location?.search).get('cycle') || 'latest';
+                const response = await window.axios.get('/api/v1/admin/workspace', { params: { page, perPage: this.perPage, cycle } });
                 this.data = response.data.data;
+                if (this.data.auditFilter) this.$dispatch('dashboard-audit-filter', this.data.auditFilter);
                 this.page = this.data.assignmentPage || page;
                 this.attentionPage = Math.min(this.attentionPage, this.attentionPages);
                 this.$nextTick(() => window.renderIcons?.());
-            } catch (error) { this.error = error.response?.data?.message || 'Unable to load your ATL workspace. Reload the page to retry.'; }
+            } catch (error) {
+                if (!this.data) this.$dispatch('dashboard-audit-filter', null);
+                this.error = error.response?.data?.message || 'Unable to load your ATL workspace. Reload the page to retry.';
+            }
             finally { this.loading = false; this.requesting = false; }
         },
     }));
@@ -29,7 +35,6 @@ onDocumentReady(() => {
     if (!form) return;
     const results = document.querySelector('[data-review-results]');
     const error = document.querySelector('[data-review-filter-error]');
-    const skeleton = document.querySelector('[data-review-skeleton]');
     let controller, timer, previousResults = results.innerHTML;
     const syncForm = url => {
         for (const control of form.querySelectorAll('input:not([type=hidden]),select')) {
@@ -40,7 +45,6 @@ onDocumentReady(() => {
         clearTimeout(timer); controller?.abort();
         const request = new AbortController(); controller = request;
         results.setAttribute('aria-busy', 'true'); error.hidden = true;
-        results.replaceChildren(skeleton.content.cloneNode(true));
         try {
             const response = await fetch(url, { signal: request.signal, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'text/html' } });
             if (!response.ok || response.redirected) throw Error('Unable to load audit reviews. Change a filter or use Reset Filter to retry.');
@@ -75,6 +79,11 @@ onDocumentReady(() => {
         syncForm(url); load(url, true, link.closest('.review-pagination') !== null);
     });
     window.addEventListener('popstate', () => { const url = new URL(location.href); syncForm(url); load(url, false); });
+    const refreshTimer = window.setInterval(() => {
+        if (!document.hidden && !document.querySelector('dialog[open]') &&
+            !document.activeElement?.matches('input, textarea, select') && results.getAttribute('aria-busy') !== 'true') load(new URL(location.href), false);
+    }, 30000);
+    window.addEventListener('pagehide', () => { clearInterval(refreshTimer); controller?.abort(); }, { once: true });
 });
 
 onDocumentReady(() => {
@@ -94,17 +103,22 @@ onDocumentReady(() => {
         const tabs = [...dialog.querySelectorAll('.atl-review-tabs [role="tab"]')];
         const panelId = selected.getAttribute('aria-controls');
         if (!body.querySelector(`#${panelId}`)) return;
+        const previousTop = selected.getBoundingClientRect().top;
         tabs.forEach(tab => {
             const active = tab === selected;
             tab.setAttribute('aria-selected', String(active));
             tab.tabIndex = active ? 0 : -1;
         });
         body.querySelectorAll('[role="tabpanel"]').forEach(panel => { panel.hidden = panel.id !== panelId; });
-        if (focus) selected.focus();
+        if (focus) selected.focus({ preventScroll: true });
+        body.scrollTop += selected.getBoundingClientRect().top - previousTop;
     };
+    dialog.addEventListener('pointerdown', event => {
+        if (event.target.closest('.atl-review-tabs [role="tab"]')) event.preventDefault();
+    });
     dialog.addEventListener('click', event => {
         const tab = event.target.closest('.atl-review-tabs [role="tab"]');
-        if (tab) selectReviewTab(tab);
+        if (tab) selectReviewTab(tab, true);
     });
     dialog.addEventListener('keydown', event => {
         const tab = event.target.closest('.atl-review-tabs [role="tab"]');
@@ -158,6 +172,23 @@ onDocumentReady(() => {
         if (changed && location.pathname === '/audits') window.location.reload();
     });
     dialog.addEventListener('submit', async event => {
+        const workflowForm = event.target.closest('[data-workflow-form]');
+        if (workflowForm) {
+            event.preventDefault(); if (saving) return;
+            if (!workflowForm.reportValidity()) return;
+            const workflowPayload = new FormData(workflowForm);
+            saving = true; close.disabled = true; notice('Saving confidential workflow record…');
+            workflowForm.querySelectorAll('button,input,select,textarea').forEach(control => { control.disabled = true; });
+            try {
+                const response = await fetch(workflowForm.getAttribute('action'), { method: 'POST', credentials: 'same-origin', body: workflowPayload,
+                    headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' } });
+                const data = await response.json();
+                if (!response.ok) throw Error(Object.values(data.errors || {}).flat().join(' ') || data.message || 'The workflow record could not be saved.');
+                changed = true; await load(); notice(data.message || 'Workflow record saved.');
+            } catch (error) { notice(error.message || 'The workflow record could not be saved.', true); }
+            finally { saving = false; close.disabled = false; }
+            return;
+        }
         const form = event.target.closest('[data-atl-review-form]');
         if (!form) return;
         event.preventDefault(); if (saving || confirming) return;

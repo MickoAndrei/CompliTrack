@@ -34,7 +34,18 @@ Route::prefix('v1')->group(function () {
 
     Route::middleware(['auth:sanctum,api', EnsureUserIsActive::class, \App\Http\Middleware\SystemAccess::class])->group(function () {
         Route::get('/auth/me', [AuthController::class, 'me']);
+        Route::patch('/auth/profile', [\App\Http\Controllers\Web\ProfileController::class, 'updateProfile']);
+        Route::get('/organizations', [\App\Http\Controllers\Api\V1\OrganizationController::class, 'index']);
+        Route::middleware('role:0')->group(function () {
+            Route::get('/organizations/search', [\App\Http\Controllers\Api\V1\OrganizationController::class, 'search'])->middleware('throttle:60,1');
+            Route::get('/organizations/{level}/{id}/impact', [\App\Http\Controllers\Api\V1\OrganizationController::class, 'impact']);
+            Route::post('/organizations', [\App\Http\Controllers\Api\V1\OrganizationController::class, 'store']);
+            Route::patch('/organizations/{level}/{id}', [\App\Http\Controllers\Api\V1\OrganizationController::class, 'update']);
+            Route::patch('/users/{id}/organizational-scopes', [\App\Http\Controllers\Api\V1\OrganizationController::class, 'scopes']);
+        });
         Route::get('/auth/avatar', [AuthController::class, 'avatar']);
+        Route::put('/push-installations', [\App\Http\Controllers\Api\V1\PushInstallationController::class, 'store'])->middleware('throttle:30,1');
+        Route::delete('/push-installations', [\App\Http\Controllers\Api\V1\PushInstallationController::class, 'destroy'])->middleware('throttle:30,1');
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::patch('/auth/password', [AuthController::class, 'changePassword']);
         Route::post('/auth/avatar', [AuthController::class, 'uploadAvatar']);
@@ -45,14 +56,41 @@ Route::prefix('v1')->group(function () {
 
         // Admin/ATL directories are read-only; account and department writes belong to Super Admin.
         Route::middleware('role:1')->get('/admin/workspace', [\App\Http\Controllers\Web\AtlWorkspaceController::class, 'summary']);
+        Route::middleware('role:1')->group(function () {
+            Route::get('/admin/cars', [\App\Http\Controllers\Web\AtlWorkspaceController::class, 'carIndex']);
+            Route::get('/admin/cars/export', [\App\Http\Controllers\Web\AtlWorkspaceController::class, 'carExport']);
+            Route::post('/admin/cars/{id}/issue-part-1', [\App\Http\Controllers\Web\AtlWorkspaceController::class, 'issuePart1']);
+            Route::post('/admin/cars/{id}/concurrence', [\App\Http\Controllers\Web\AtlWorkspaceController::class, 'concur']);
+            Route::post('/admin/cars/{id}/closure', [ComplianceCheckController::class, 'recordClosure']);
+            Route::get('/admin/cars/{id}', [\App\Http\Controllers\Web\AtlWorkspaceController::class, 'carDetail'])->where('id', '[a-fA-F0-9]{24}');
+            Route::get('/admin/audit-reviews', [\App\Http\Controllers\Web\AuditController::class, 'reviewQueueJson']);
+            Route::get('/admin/audit-reviews/{id}', [\App\Http\Controllers\Web\AuditController::class, 'reviewJson']);
+        });
+        Route::middleware(['role:0', 'throttle:60,1'])->group(function () {
+            Route::get('/designation-references', [\App\Http\Controllers\Api\V1\DesignationReferenceController::class, 'index']);
+            Route::post('/designation-references', [\App\Http\Controllers\Api\V1\DesignationReferenceController::class, 'store']);
+        });
         Route::middleware('role:0')->get('/users/options', [UserController::class, 'options']);
+        Route::middleware(['role:0', 'throttle:60,1'])->post('/users/check-email', [UserController::class, 'checkEmail']);
         Route::middleware('role:0')->get('/roles', [\App\Http\Controllers\Api\V1\RolePermissionController::class, 'index']);
         Route::middleware(['role:0', 'throttle:10,1'])->patch('/roles/{id}/permissions', [\App\Http\Controllers\Api\V1\RolePermissionController::class, 'update']);
+        Route::post('/audit-plans', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'create']);
+        Route::post('/audit-plans/{id}/attachment', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'uploadAttachment']);
+        Route::delete('/audit-plans/{id}/attachment', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'removeAttachment']);
+        Route::get('/audit-plans/{id}/attachment/preview', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'previewAttachment']);
         Route::get('/audit-plans', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'index']);
+        Route::get('/audit-plans/team-options', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'teamOptions']);
+        Route::get('/audit-plans/historical-assignments', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'historicalAssignments']);
+        Route::get('/audit-plans/{id}/assignments', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'assignments']);
+        Route::get('/audit-plans/{id}/export', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'export']);
+        Route::get('/audit-plans/{id}/export/print', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'printableExport']);
+        Route::post('/audit-plans/{id}/authorization-evidence', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'attachEvidence']);
+        Route::middleware('role:0')->post('/audit-plans/{id}/publish', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'publish']);
         Route::post('/audit-plans/{id}', [\App\Http\Controllers\Api\V1\AuditPlanController::class, 'update']);
         Route::middleware('role:0,1')->group(function () {
             Route::apiResource('users', UserController::class)->only(['index', 'show'])->parameters(['users' => 'id']);
             Route::apiResource('departments', DepartmentController::class)->only(['index', 'show'])->parameters(['departments' => 'id']);
+            Route::get('/notifications/broadcast-options', [NotificationController::class, 'broadcastOptions']);
             Route::post('/notifications/broadcast', [NotificationController::class, 'broadcast']);
         });
         Route::middleware('role:0')->group(function () {
@@ -62,6 +100,8 @@ Route::prefix('v1')->group(function () {
         });
 
         // QMS Documents. The /archives namespace is reserved for future development.
+        // ICT technical administration does not grant access to repository metadata or content.
+        Route::middleware('role:1,2,3')->group(function () {
         Route::post('/documents/upload', [ArchiveController::class, 'upload']);
         Route::get('/documents', [ArchiveController::class, 'index']);
         Route::get('/documents/tree', [\App\Http\Controllers\Api\V1\QmsArchiveController::class, 'tree']);
@@ -87,16 +127,33 @@ Route::prefix('v1')->group(function () {
         Route::post('/documents/{id}/share', [\App\Http\Controllers\Api\V1\QmsArchiveController::class, 'share']);
         Route::delete('/documents/{id}/share/{auditId}', [\App\Http\Controllers\Api\V1\QmsArchiveController::class, 'revokeShare']);
         Route::get('/documents/{id}/download', [ArchiveController::class, 'download']);
+        Route::get('/documents/{id}/preview', [ArchiveController::class, 'preview']);
         Route::get('/documents/{id}/verify-checksum', [ArchiveController::class, 'verifyChecksum']);
+        });
 
-        // Compliance checks (Auditor creates, all roles can view per scope)
-        Route::middleware('role:2')->get('/auditor/metrics', [\App\Http\Controllers\Web\AuditController::class, 'metrics']);
+        // Compliance checks & Assigned Audits
+        Route::middleware('role:2')->group(function () {
+            Route::get('/auditor/metrics', [\App\Http\Controllers\Web\AuditController::class, 'metrics']);
+            Route::post('/auditor/audits/{id}/requests', [\App\Http\Controllers\Web\AuditeeController::class, 'createRequest']);
+            Route::post('/auditor/audits/{id}/requests/{requestId}/review', [\App\Http\Controllers\Web\AuditeeController::class, 'review']);
+            Route::get('/auditor/audits/{id}/items/{itemId}/auditee-evidence', [\App\Http\Controllers\Web\AuditController::class, 'itemEvidence']);
+            Route::post('/auditor/audits/{id}/items/{itemId}/auditee-evidence/review', [\App\Http\Controllers\Web\AuditController::class, 'reviewAuditeeEvidence']);
+            Route::post('/auditor/cars/{id}/plan-review', [ComplianceCheckController::class, 'reviewPlan']);
+            Route::post('/auditor/cars/{id}/release', [\App\Http\Controllers\Web\AuditController::class, 'releaseCar']);
+            Route::get('/auditor/audits', [\App\Http\Controllers\Web\AuditController::class, 'index']);
+            Route::get('/auditor/audits/{id}', [\App\Http\Controllers\Web\AuditController::class, 'auditorWorkspace']);
+            Route::post('/auditor/audits/{id}', [\App\Http\Controllers\Web\AuditController::class, 'update']);
+            Route::get('/audits', [\App\Http\Controllers\Web\AuditController::class, 'index']);
+        });
+        Route::middleware('role:1,2,3')->group(function () {
         Route::get('/compliance-checks', [ComplianceCheckController::class, 'index']);
         Route::post('/compliance-checks', [ComplianceCheckController::class, 'store']);
         Route::get('/compliance-checks/{id}', [ComplianceCheckController::class, 'show']);
         Route::patch('/compliance-checks/{id}', [ComplianceCheckController::class, 'update']);
         Route::delete('/compliance-checks/{id}', [ComplianceCheckController::class, 'destroy']);
         Route::patch('/compliance-checks/{id}/status', [ComplianceCheckController::class, 'updateStatus']);
+        Route::post('/compliance-checks/{id}/verification', [ComplianceCheckController::class, 'verify']);
+        });
 
         // Notifications
         Route::get('/notifications', [NotificationController::class, 'index']);
@@ -117,6 +174,7 @@ Route::prefix('v1')->group(function () {
             Route::get('/system/dashboard/health', [\App\Http\Controllers\Api\V1\SuperAdminDashboardController::class, 'health']);
             Route::get('/dashboard/health', [\App\Http\Controllers\Api\V1\SuperAdminDashboardController::class, 'health']);
             Route::get('/logs', [AuditLogController::class, 'index']);
+            Route::get('/logs/export', [AuditLogController::class, 'export']);
             Route::get('/logs/{id}', [AuditLogController::class, 'show']);
             Route::get('/system/database-stats', DatabaseStatsController::class);
             Route::get('/system/health', function () {
@@ -134,8 +192,43 @@ Route::prefix('v1')->group(function () {
             Route::post('/departments/{id}/reactivate', [DepartmentController::class, 'reactivate']);
         });
 
-        Route::middleware('role:0,1')->group(function () {
+        Route::middleware('role:1')->group(function () {
             Route::get('/reports', [ReportController::class, 'generate']);
+        });
+    });
+});
+
+Route::prefix('v2')->group(function () {
+    Route::get('/version', fn () => response()->json([
+        'version' => config('app.version'),
+        'api' => 'v2',
+    ]));
+
+    // Auth (public)
+    Route::post('/auth/login', [AuthController::class, 'login'])->middleware(['throttle:5,1', \App\Http\Middleware\SystemAccess::class]);
+    Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword']);
+    Route::post('/auth/reset-password', [AuthController::class, 'resetPassword']);
+    Route::post('/auth/password-reset-status', [AuthController::class, 'resetStatus'])->middleware('throttle:60,1');
+
+    Route::middleware(['auth:sanctum,api', EnsureUserIsActive::class, \App\Http\Middleware\SystemAccess::class])->group(function () {
+        Route::get('/auth/me', [AuthController::class, 'me']);
+        Route::patch('/auth/profile', [\App\Http\Controllers\Web\ProfileController::class, 'updateProfile']);
+        Route::get('/auth/avatar', [AuthController::class, 'avatar']);
+        Route::post('/auth/logout', [AuthController::class, 'logout']);
+        Route::patch('/auth/password', [AuthController::class, 'changePassword']);
+        Route::post('/auth/avatar', [AuthController::class, 'uploadAvatar']);
+
+        Route::middleware('role:0')->group(function () {
+            Route::get('/system/dashboard', [\App\Http\Controllers\Api\V1\SuperAdminDashboardController::class, 'summary']);
+            Route::get('/system/dashboard/health', [\App\Http\Controllers\Api\V1\SuperAdminDashboardController::class, 'health']);
+            Route::get('/users/options', [UserController::class, 'options']);
+            Route::get('/organizations/search', [\App\Http\Controllers\Api\V1\OrganizationController::class, 'search'])->middleware('throttle:60,1');
+            Route::post('/organizations', [\App\Http\Controllers\Api\V1\OrganizationController::class, 'store']);
+        });
+
+        Route::middleware('role:0,1')->group(function () {
+            Route::apiResource('users', UserController::class)->only(['index', 'show'])->parameters(['users' => 'id']);
+            Route::get('/organizations', [\App\Http\Controllers\Api\V1\OrganizationController::class, 'index']);
         });
     });
 });

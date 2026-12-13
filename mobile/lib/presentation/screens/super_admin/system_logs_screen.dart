@@ -1,12 +1,64 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_icons.dart';
 import '../../../data/models/audit_log_model.dart';
 import '../../../data/repositories/audit_log_repository.dart';
-import '../admin/admin_notifications_screen.dart';
+import '../../widgets/directory_filter_select.dart';
+import '../../widgets/directory_pagination.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/ustp_app_bar.dart';
+import '../admin/admin_notifications_screen.dart';
+
+enum _LogSort {
+  newest('Newest first', 'createdAt', 'desc'),
+  oldest('Oldest first', 'createdAt', 'asc'),
+  user('User name (A–Z)', 'userName', 'asc'),
+  action('Action (A–Z)', 'action', 'asc');
+
+  const _LogSort(this.label, this.field, this.direction);
+  final String label, field, direction;
+}
+
+const _activityCategories = {
+  '': 'All Activity',
+  'authentication': 'Authentication',
+  'security': 'Security',
+  'accounts': 'Accounts',
+  'organization': 'Organization',
+  'permissions': 'Permissions',
+  'system': 'System',
+};
+
+typedef _LogFilters = ({
+  String category,
+  String user,
+  String action,
+  DateTimeRange? dates,
+  _LogSort sort,
+});
+
+const _LogFilters _defaultFilters = (
+  category: '',
+  user: '',
+  action: '',
+  dates: null,
+  sort: _LogSort.newest,
+);
+
+const _tableBorder = Color(0xFFE2E8F0);
+final _logDate = DateFormat('yyyy-MM-dd');
+final _logTime = DateFormat('HH:mm');
+
+String _actionLabel(String action) => switch (action) {
+      'Reset password' => 'Password Reset',
+      'Created department' => 'Department Created',
+      'Uploaded evidence' => 'Evidence Uploaded',
+      _ => action,
+    };
 
 class SystemLogsScreen extends StatefulWidget {
   const SystemLogsScreen({super.key});
@@ -16,14 +68,25 @@ class SystemLogsScreen extends StatefulWidget {
 }
 
 class _SystemLogsScreenState extends State<SystemLogsScreen> {
-  final AuditLogRepository _repository = AuditLogRepository();
-  final TextEditingController _searchController = TextEditingController();
+  final _repository = AuditLogRepository();
+  final _searchController = TextEditingController();
+  final _actions = <String>{
+    'Reset password',
+    'Closed CAR',
+    'Created department',
+    'Uploaded evidence',
+  };
 
-  String? _selectedUser;
-  String? _selectedAction;
-  DateTimeRange? _selectedDateRange;
-  bool _isLoading = true;
+  _LogFilters _filters = _defaultFilters;
   List<AuditLogModel> _logs = [];
+  Timer? _searchDebounce;
+  int _request = 0;
+  int _page = 1;
+  int _pageSize = 20;
+  int _total = 0;
+  int _lastPage = 1;
+  bool _isLoading = true;
+  bool _hasError = false;
 
   @override
   void initState() {
@@ -33,112 +96,90 @@ class _SystemLogsScreenState extends State<SystemLogsScreen> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadLogs() async {
-    setState(() => _isLoading = true);
+  Future<void> _loadLogs({int? page}) async {
+    _searchDebounce?.cancel();
+    final request = ++_request;
+    setState(() {
+      _page = page ?? _page;
+      _isLoading = true;
+      _hasError = false;
+    });
+
     try {
-      final results = await _repository.getAuditLogs(
-        userId: _selectedUser,
-        action: _selectedAction,
-        dateRange: _selectedDateRange,
+      final result = await _repository.getAuditLogs(
+        category: _filters.category,
+        userId: _filters.user,
+        action: _filters.action,
+        dateRange: _filters.dates,
         search: _searchController.text.trim(),
+        sortBy: _filters.sort.field,
+        sortDirection: _filters.sort.direction,
+        page: _page,
+        perPage: _pageSize,
       );
-      if (mounted) {
-        setState(() {
-          _logs = results;
-          _isLoading = false;
-        });
-      }
+      if (!mounted || request != _request) return;
+      setState(() {
+        _logs = result.logs;
+        _actions.addAll(result.logs.map((log) => log.action));
+        _page = result.page;
+        _total = result.total;
+        _lastPage = result.lastPage;
+        _isLoading = false;
+      });
     } catch (_) {
-      if (mounted) {
-        setState(() {
-          _logs = [];
-          _isLoading = false;
-        });
-      }
+      if (!mounted || request != _request) return;
+      setState(() {
+        _hasError = true;
+        _isLoading = false;
+      });
     }
   }
 
-  Future<void> _pickDateRange() async {
-    final picked = await showDateRangePicker(
-      context: context,
-      firstDate: DateTime(2025),
-      lastDate: DateTime.now(),
-      initialDateRange: _selectedDateRange,
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.light(
-              primary: AppColors.ustpNavy,
-              onPrimary: AppColors.ustpWhite,
-              surface: AppColors.ustpWhite,
-              onSurface: AppColors.ustpDark,
-            ),
-          ),
-          child: child!,
-        );
-      },
-    );
+  void _searchChanged(String _) {
+    _searchDebounce?.cancel();
+    _request++;
+    _searchDebounce =
+        Timer(const Duration(milliseconds: 300), () => _loadLogs(page: 1));
+  }
 
-    if (picked != null) {
-      setState(() => _selectedDateRange = picked);
-      _loadLogs();
-    }
+  Future<void> _showFilters() async {
+    final options = _actions.toList()
+      ..sort((a, b) => _actionLabel(a).compareTo(_actionLabel(b)));
+    final filters = await showModalBottomSheet<_LogFilters>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      constraints: const BoxConstraints(maxWidth: 440),
+      builder: (context) =>
+          _LogFilterSheet(initial: _filters, actions: options),
+    );
+    if (!mounted || filters == null || filters == _filters) return;
+    setState(() => _filters = filters);
+    await _loadLogs(page: 1);
   }
 
   void _showExportDisabledNotice() {
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Icons.download_rounded, color: AppColors.ustpNavy, size: 22),
-            SizedBox(width: 8),
-            Text(
-              'Export CSV',
-              style: TextStyle(
-                fontFamily: 'Poppins',
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
+        title: const Text('Export CSV'),
         content: const Text(
           'Exporting system logs to CSV is restricted on mobile devices. Please use the Web Application to export full audit logs.',
-          style: TextStyle(fontFamily: 'Inter', fontSize: 14),
         ),
         actions: [
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.ustpNavy,
-              foregroundColor: AppColors.ustpWhite,
-            ),
+          FilledButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Got it'),
           ),
         ],
       ),
     );
-  }
-
-  String _getActionDisplayName(String action) {
-    switch (action) {
-      case 'Reset password':
-        return 'Password Reset';
-      case 'Closed CAR':
-        return 'Closed CAR';
-      case 'Created department':
-        return 'Department Created';
-      case 'Uploaded evidence':
-        return 'Evidence Uploaded';
-      default:
-        return action;
-    }
   }
 
   @override
@@ -149,404 +190,360 @@ class _SystemLogsScreenState extends State<SystemLogsScreen> {
         onNotificationTap: () => AdminNotificationsScreen.showOverlay(context),
       ),
       body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Filter & Search Controls Header Section
-          Container(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-            color: const Color(0xFFF8F9FA),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            child: Semantics(
+              header: true,
+              child: const Text(
+                'System Activity Logs',
+                style: TextStyle(
+                  fontFamily: 'Poppins',
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ustpNavy,
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
               children: [
-                // Search Input Box
-                Container(
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: TextField(
-                    controller: _searchController,
-                    onChanged: (_) => _loadLogs(),
-                    style: const TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 14,
-                      color: Color(0xFF0F172A),
-                    ),
-                    decoration: const InputDecoration(
-                      hintText: 'Search logs...',
-                      hintStyle: TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 14,
-                        color: Color(0xFF94A3B8),
-                      ),
-                      prefixIcon: Icon(
-                        Icons.search_rounded,
-                        color: Color(0xFF94A3B8),
-                        size: 20,
-                      ),
-                      border: InputBorder.none,
-                      contentPadding: EdgeInsets.symmetric(vertical: 10),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-
-                // Filters Row (All Users, All Actions, Date Range)
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      // All Users Filter Dropdown
-                      PopupMenuButton<String?>(
-                        initialValue: _selectedUser,
-                        onSelected: (val) {
-                          setState(() => _selectedUser = val);
-                          _loadLogs();
-                        },
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        color: Colors.white,
-                        elevation: 4,
-                        itemBuilder: (context) => [
-                          const PopupMenuItem<String?>(
-                            value: null,
-                            child: Text('All Users',
-                                style: TextStyle(
-                                    fontFamily: 'Inter',
-                                    fontSize: 13.5,
-                                    color: Color(0xFF0F172A))),
-                          ),
-                          const PopupMenuItem<String?>(
-                            value: 'Rafael Domingo',
-                            child: Text('Rafael Domingo',
-                                style: TextStyle(
-                                    fontFamily: 'Inter',
-                                    fontSize: 13.5,
-                                    color: Color(0xFF0F172A))),
-                          ),
-                          const PopupMenuItem<String?>(
-                            value: 'Kristine Salcedo',
-                            child: Text('Kristine Salcedo',
-                                style: TextStyle(
-                                    fontFamily: 'Inter',
-                                    fontSize: 13.5,
-                                    color: Color(0xFF0F172A))),
-                          ),
-                          const PopupMenuItem<String?>(
-                            value: 'Ma. Teresa Uy',
-                            child: Text('Ma. Teresa Uy',
-                                style: TextStyle(
-                                    fontFamily: 'Inter',
-                                    fontSize: 13.5,
-                                    color: Color(0xFF0F172A))),
-                          ),
-                          const PopupMenuItem<String?>(
-                            value: 'System',
-                            child: Text('System',
-                                style: TextStyle(
-                                    fontFamily: 'Inter',
-                                    fontSize: 13.5,
-                                    color: Color(0xFF0F172A))),
-                          ),
-                        ],
-                        child: Container(
-                          height: 38,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color(0xFFE2E8F0)),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                _selectedUser ?? 'All Users',
-                                style: const TextStyle(
-                                  fontFamily: 'Inter',
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w500,
-                                  color: Color(0xFF1E293B),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              const Icon(
-                                Icons.arrow_downward,
-                                size: 14,
-                                color: Color(0xFF64748B),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-
-                      // All Actions Filter Dropdown
-                      PopupMenuButton<String?>(
-                        initialValue: _selectedAction,
-                        onSelected: (val) {
-                          setState(() => _selectedAction = val);
-                          _loadLogs();
-                        },
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        color: Colors.white,
-                        elevation: 4,
-                        itemBuilder: (context) => [
-                          const PopupMenuItem<String?>(
-                            value: null,
-                            child: Text('All Actions',
-                                style: TextStyle(
-                                    fontFamily: 'Inter',
-                                    fontSize: 13.5,
-                                    color: Color(0xFF0F172A))),
-                          ),
-                          const PopupMenuItem<String?>(
-                            value: 'Reset password',
-                            child: Text('Password Reset',
-                                style: TextStyle(
-                                    fontFamily: 'Inter',
-                                    fontSize: 13.5,
-                                    color: Color(0xFF0F172A))),
-                          ),
-                          const PopupMenuItem<String?>(
-                            value: 'Closed CAR',
-                            child: Text('Closed CAR',
-                                style: TextStyle(
-                                    fontFamily: 'Inter',
-                                    fontSize: 13.5,
-                                    color: Color(0xFF0F172A))),
-                          ),
-                          const PopupMenuItem<String?>(
-                            value: 'Created department',
-                            child: Text('Department Created',
-                                style: TextStyle(
-                                    fontFamily: 'Inter',
-                                    fontSize: 13.5,
-                                    color: Color(0xFF0F172A))),
-                          ),
-                          const PopupMenuItem<String?>(
-                            value: 'Uploaded evidence',
-                            child: Text('Evidence Uploaded',
-                                style: TextStyle(
-                                    fontFamily: 'Inter',
-                                    fontSize: 13.5,
-                                    color: Color(0xFF0F172A))),
-                          ),
-                        ],
-                        child: Container(
-                          height: 38,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color(0xFFE2E8F0)),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                _selectedAction == null
-                                    ? 'All Actions'
-                                    : _getActionDisplayName(_selectedAction!),
-                                style: const TextStyle(
-                                  fontFamily: 'Inter',
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w500,
-                                  color: Color(0xFF1E293B),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              const Icon(
-                                Icons.arrow_downward,
-                                size: 14,
-                                color: Color(0xFF64748B),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-
-                      // Date Range Filter Button
-                      GestureDetector(
-                        onTap: _pickDateRange,
-                        child: Container(
-                          height: 38,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color(0xFFE2E8F0)),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.calendar_today_rounded,
-                                  size: 13, color: Color(0xFF64748B)),
-                              const SizedBox(width: 6),
-                              Text(
-                                _selectedDateRange == null
-                                    ? 'Date Range'
-                                    : '${DateFormat('MMM d').format(_selectedDateRange!.start)} - ${DateFormat('MMM d').format(_selectedDateRange!.end)}',
-                                style: const TextStyle(
-                                  fontFamily: 'Inter',
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w500,
-                                  color: Color(0xFF1E293B),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-
-                // Export CSV Button (Right Aligned)
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Material(
-                    color: const Color(0xFFFBBF24),
-                    borderRadius: BorderRadius.circular(10),
-                    child: InkWell(
-                      onTap: _showExportDisabledNotice,
+                TextField(
+                  controller: _searchController,
+                  onChanged: _searchChanged,
+                  decoration: InputDecoration(
+                    hintText: 'Search logs...',
+                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    filled: true,
+                    fillColor: Colors.white,
+                    isDense: true,
+                    enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(10),
-                      child: Container(
-                        height: 38,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 8),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.file_download_outlined,
-                              size: 16,
-                              color: Color(0xFF0F172A),
-                            ),
-                            SizedBox(width: 6),
-                            Text(
-                              'Export CSV',
-                              style: TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF0F172A),
-                              ),
-                            ),
-                          ],
+                      borderSide: const BorderSide(color: _tableBorder),
+                    ),
+                  ),
+                ),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _showFilters,
+                      icon: const Icon(Icons.filter_list_rounded, size: 18),
+                      label: const Text('Filters & Sort'),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: _filters == _defaultFilters
+                            ? Colors.white
+                            : const Color(0xFFE8EFFA),
+                        foregroundColor: AppColors.ustpNavy,
+                        minimumSize: const Size(0, 42),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        side: const BorderSide(color: _tableBorder),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
                         ),
                       ),
                     ),
-                  ),
+                    FilledButton.icon(
+                      onPressed: _showExportDisabledNotice,
+                      icon: const Icon(Icons.file_download_outlined, size: 18),
+                      label: const Text('Export CSV'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFFBBF24),
+                        foregroundColor: AppColors.ustpDark,
+                        minimumSize: const Size(0, 42),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
-
-          // Audit Log Cards Container
-          Expanded(
-            child: _isLoading
-                ? const Center(
-                    child: CircularProgressIndicator(
-                        color: AppColors.ustpNavy))
-                : _logs.isEmpty
-                    ? const EmptyState(
-                        title: 'No audit logs found',
-                        subtitle: 'No system logs match your filter criteria.',
-                        icon: AppIcons.settings,
-                      )
-                    : RefreshIndicator(
-                        color: AppColors.ustpNavy,
-                        onRefresh: _loadLogs,
-                        child: ListView(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          children: [
-                            Container(
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(
-                                    color: const Color(0xFFE2E8F0)),
-                              ),
-                              child: ListView.separated(
-                                shrinkWrap: true,
-                                physics:
-                                    const NeverScrollableScrollPhysics(),
-                                itemCount: _logs.length,
-                                separatorBuilder: (context, index) =>
-                                    const Divider(
-                                  height: 1,
-                                  thickness: 1,
-                                  color: Color(0xFFF1F5F9),
-                                ),
-                                itemBuilder: (context, index) {
-                                  final log = _logs[index];
-                                  return _buildAuditLogRow(log);
-                                },
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-          ),
+          Expanded(child: _buildResults()),
         ],
       ),
     );
   }
 
-  Widget _buildAuditLogRow(AuditLogModel log) {
-    final formattedTime = DateFormat('yyyy-MM-dd HH:mm').format(log.createdAt);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Top Row: User Name & Timestamp
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                log.userName,
-                style: const TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF0F172A),
-                ),
-              ),
-              Text(
-                formattedTime,
-                style: const TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 12,
-                  color: Color(0xFF64748B),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-
-          // Action Description
-          Text(
-            log.action,
-            style: const TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 13.5,
-              color: Color(0xFF64748B),
-              fontWeight: FontWeight.w400,
+  Widget _buildResults() {
+    if (_isLoading) {
+      return const Center(
+        child: CircularProgressIndicator(color: AppColors.ustpNavy),
+      );
+    }
+    if (_hasError) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 12,
+          children: [
+            const Text('Could not load system logs.'),
+            OutlinedButton.icon(
+              onPressed: _loadLogs,
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              label: const Text('Retry'),
             ),
-          ),
-        ],
+          ],
+        ),
+      );
+    }
+    if (_logs.isEmpty && _page == 1) {
+      return const EmptyState(
+        title: 'No audit logs found',
+        subtitle: 'No system logs match your filter criteria.',
+        icon: AppIcons.settings,
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Material(
+        color: Colors.white,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: const BorderSide(color: _tableBorder),
+        ),
+        child: Column(
+          children: [
+            const ColoredBox(
+              color: Color(0xFFEEF2F7),
+              child: DefaultTextStyle(
+                style: TextStyle(
+                  color: AppColors.ustpNavy,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+                child: _LogColumns(
+                  user: Text('User'),
+                  action: Text('Action'),
+                  date: Text('Date & time'),
+                ),
+              ),
+            ),
+            Expanded(
+              child: RefreshIndicator(
+                color: AppColors.ustpNavy,
+                onRefresh: _loadLogs,
+                child: ListView.separated(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: EdgeInsets.zero,
+                  itemCount: _logs.length,
+                  separatorBuilder: (context, index) =>
+                      const Divider(height: 1, color: _tableBorder),
+                  itemBuilder: (context, index) {
+                    final log = _logs[index];
+                    return DefaultTextStyle(
+                      style: const TextStyle(
+                          color: AppColors.ustpDark, fontSize: 12),
+                      child: _LogColumns(
+                        user: Text(
+                          log.userName,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        action: Text(_actionLabel(log.action)),
+                        date: Text(
+                          '${_logDate.format(log.createdAt)}\n${_logTime.format(log.createdAt)}',
+                          style: const TextStyle(
+                              color: AppColors.ustpMuted, fontSize: 11),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+            const Divider(height: 1, color: _tableBorder),
+            DirectoryPagination(
+              total: _total,
+              page: _page,
+              lastPage: _lastPage,
+              pageSize: _pageSize,
+              onPageChanged: (page) => _loadLogs(page: page),
+              onPageSizeChanged: (size) {
+                _pageSize = size;
+                _loadLogs(page: 1);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LogColumns extends StatelessWidget {
+  const _LogColumns({
+    required this.user,
+    required this.action,
+    required this.date,
+  });
+
+  final Widget user, action, date;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        child: Row(
+          spacing: 8,
+          children: [
+            Expanded(flex: 4, child: user),
+            Expanded(flex: 4, child: action),
+            Expanded(flex: 3, child: date),
+          ],
+        ),
+      );
+}
+
+class _LogFilterSheet extends StatefulWidget {
+  const _LogFilterSheet({required this.initial, required this.actions});
+
+  final _LogFilters initial;
+  final List<String> actions;
+
+  @override
+  State<_LogFilterSheet> createState() => _LogFilterSheetState();
+}
+
+class _LogFilterSheetState extends State<_LogFilterSheet> {
+  late final _user = TextEditingController(text: widget.initial.user);
+  late var _category = widget.initial.category;
+  late var _action = widget.initial.action;
+  late var _dates = widget.initial.dates;
+  late var _sort = widget.initial.sort;
+
+  @override
+  void dispose() {
+    _user.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDateRange() async {
+    final dates = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2025),
+      lastDate: DateTime.now(),
+      initialDateRange: _dates,
+    );
+    if (mounted && dates != null) setState(() => _dates = dates);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dates = _dates;
+    final dateFormat = DateFormat.yMMMd();
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          0,
+          16,
+          16 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            Text('Filters & Sort',
+                style: Theme.of(context).textTheme.titleLarge),
+            Semantics(
+              label: 'Activity category',
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  for (final entry in _activityCategories.entries)
+                    ChoiceChip(
+                      label: Text(entry.value),
+                      selected: _category == entry.key,
+                      onSelected: (_) => setState(() => _category = entry.key),
+                      showCheckmark: false,
+                      selectedColor: const Color(0xFFEAF0F7),
+                      backgroundColor: Colors.transparent,
+                      side: BorderSide.none,
+                      shape: const StadiumBorder(),
+                      labelStyle: TextStyle(
+                        color: _category == entry.key
+                            ? AppColors.ustpNavy
+                            : const Color(0xFF526580),
+                        fontWeight: _category == entry.key
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            TextField(
+              controller: _user,
+              decoration: const InputDecoration(
+                labelText: 'User',
+                hintText: 'All users',
+              ),
+            ),
+            DirectoryFilterSelect<String>(
+              label: 'Action',
+              value: _action,
+              options: {
+                '': 'All actions',
+                for (final action in widget.actions)
+                  action: _actionLabel(action),
+              },
+              onChanged: (action) => setState(() => _action = action),
+            ),
+            OutlinedButton.icon(
+              onPressed: _pickDateRange,
+              icon: const Icon(Icons.calendar_today_outlined, size: 16),
+              label: Text(dates == null
+                  ? 'Date range'
+                  : '${dateFormat.format(dates.start)} – ${dateFormat.format(dates.end)}'),
+            ),
+            if (dates != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: () => setState(() => _dates = null),
+                  child: const Text('Clear date range'),
+                ),
+              ),
+            DirectoryFilterSelect<_LogSort>(
+              label: 'Sort by',
+              value: _sort,
+              options: {for (final sort in _LogSort.values) sort: sort.label},
+              onChanged: (sort) => setState(() => _sort = sort),
+            ),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, _defaultFilters),
+                  child: const Text('Clear filters'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, (
+                    category: _category,
+                    user: _user.text.trim(),
+                    action: _action,
+                    dates: _dates,
+                    sort: _sort,
+                  )),
+                  child: const Text('Apply'),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

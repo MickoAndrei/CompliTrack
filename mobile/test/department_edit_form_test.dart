@@ -5,15 +5,29 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+// Isolated UI choices returned by a fake registry; never institutional records.
+const _catalog = {
+  'Claveria': {'CET': 'CET - College of Engineering and Technology', 'CA': 'CA - College of Agriculture'},
+  'Cagayan de Oro': {'College of Engineering and Architecture': 'CEA - College of Engineering and Architecture'},
+};
+
+class _RegistryRepository extends DepartmentRepository {
+  _RegistryRepository({Dio? dio}) : super(dio: dio ?? Dio());
+  @override
+  Future<Map<String, Map<String, String>>> getOrganizationCatalog() async => _catalog;
+}
+
 void main() {
   testWidgets('back closes the editor and legacy campus enables colleges', (tester) async {
     var cancelled = 0;
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: DepartmentEditForm(
       department: const DepartmentModel(id: 'legacy', departmentCode: 'CODE',
         departmentName: 'Original', campusName: 'USTP Claveria Campus',
-        collegeName: 'College of Engineering and Technology'),
+        collegeName: 'CET'),
+      repository: _RegistryRepository(),
       onSaved: () {}, onCancel: () => cancelled++,
     ))));
+    await tester.pumpAndSettle();
     expect(find.text('USTP Claveria'), findsOneWidget);
     await tester.tap(find.text('CET - College of Engineering and Technology'));
     await tester.pumpAndSettle();
@@ -68,7 +82,7 @@ void main() {
             departmentName: 'Original',
             campusName: 'Claveria',
             collegeName: 'CET'),
-        repository: DepartmentRepository(dio: dio),
+        repository: _RegistryRepository(dio: dio),
         onSaved: () => saved++,
         onCancel: () => cancelled++,
       ))));

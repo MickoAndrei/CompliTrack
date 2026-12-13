@@ -140,7 +140,8 @@ if (modal) {
             const response = await fetch(form.getAttribute('action'), { method: 'POST', credentials: 'same-origin',
                 headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, body: data });
             if (activeSession !== session || !modal.open) return;
-            const result = await response.json();
+            let result = {};
+            try { result = await response.json(); } catch {}
             if (activeSession !== session || !modal.open) return;
             if (!response.ok) {
                 message.setAttribute('role', 'alert');
@@ -154,8 +155,8 @@ if (modal) {
                     }
                     return;
                 }
-                message.textContent = result.errors ? Object.values(result.errors).flat().join(' ') : response.status === 403 ? 'This request is read-only or your access changed. Close and reopen it to refresh.'
-                    : 'Evidence could not be saved. Your response is still here; please retry.';
+                message.textContent = result.errors ? Object.values(result.errors).flat().join(' ') : result.message || (response.status === 403 ? 'This request is read-only or your access changed. Close and reopen it to refresh.'
+                    : 'Evidence could not be saved. Your response is still here; please retry.');
                 return;
             }
             message.textContent = result.message;

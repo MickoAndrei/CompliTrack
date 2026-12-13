@@ -18,6 +18,17 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _emailKey = GlobalKey<FormFieldState<String>>();
+  final _passwordKey = GlobalKey<FormFieldState<String>>();
+  bool get _complete =>
+      _emailController.text.trim().isNotEmpty &&
+      _passwordController.text.trim().isNotEmpty;
+
+  void _changed(FormFieldState<String>? field) {
+    if (field?.hasError == true) field!.validate();
+    setState(() {});
+  }
+
   bool _obscurePassword = true;
   bool _rememberMe = true;
   bool _isLoading = false;
@@ -30,6 +41,12 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _handleLogin() async {
+    if (_isLoading) return;
+    if (!_complete) {
+      _emailKey.currentState?.validate();
+      _passwordKey.currentState?.validate();
+      return;
+    }
     setState(() => _isLoading = true);
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
     var success = false;
@@ -111,8 +128,14 @@ class _LoginScreenState extends State<LoginScreen> {
                         const SizedBox(height: 24),
                         const _LoginFieldLabel('Email'),
                         const SizedBox(height: 4),
-                        TextField(
+                        TextFormField(
+                          key: _emailKey,
                           controller: _emailController,
+                          autovalidateMode: AutovalidateMode.onUnfocus,
+                          validator: (value) => (value ?? '').trim().isEmpty
+                              ? 'Enter your email.'
+                              : null,
+                          onChanged: (_) => _changed(_emailKey.currentState),
                           keyboardType: TextInputType.emailAddress,
                           textInputAction: TextInputAction.next,
                           style: const TextStyle(
@@ -127,11 +150,17 @@ class _LoginScreenState extends State<LoginScreen> {
                         const SizedBox(height: 16),
                         const _LoginFieldLabel('Password'),
                         const SizedBox(height: 4),
-                        TextField(
+                        TextFormField(
+                          key: _passwordKey,
                           controller: _passwordController,
+                          autovalidateMode: AutovalidateMode.onUnfocus,
+                          validator: (value) => (value ?? '').trim().isEmpty
+                              ? 'Enter your password.'
+                              : null,
+                          onChanged: (_) => _changed(_passwordKey.currentState),
                           obscureText: _obscurePassword,
                           textInputAction: TextInputAction.done,
-                          onSubmitted: (_) {
+                          onFieldSubmitted: (_) {
                             if (!_isLoading) _handleLogin();
                           },
                           style: const TextStyle(
@@ -219,7 +248,8 @@ class _LoginScreenState extends State<LoginScreen> {
                                 borderRadius: BorderRadius.circular(10),
                               ),
                             ),
-                            onPressed: _isLoading ? null : _handleLogin,
+                            onPressed:
+                                _isLoading || !_complete ? null : _handleLogin,
                             child: _isLoading
                                 ? const SizedBox(
                                     width: 17,

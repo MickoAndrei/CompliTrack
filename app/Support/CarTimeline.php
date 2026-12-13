@@ -13,7 +13,10 @@ class CarTimeline
     public static function label(?string $status): string
     {
         return match (CarStatus::canonical($status)) {
-            'open' => 'Open', 'in_progress' => 'In Progress', 'closed' => 'Closed',
+            'proposed' => 'Pending ATL Approval', 'open' => 'Issued / Open', 'in_progress' => 'Corrective Action In Progress',
+            'closed' => 'Legacy Closed', 'closure_recommended' => 'Closure Recommended',
+            'atl_endorsed' => 'ATL Endorsed — Pending Closure', 'pending_official_closure' => 'Pending Official Closure',
+            'officially_closed' => 'Officially Closed',
             'awaiting_verification' => 'Awaiting Verification',
             default => $status ? ucfirst(str_replace(['_', '-'], ' ', $status)) : 'No CAR',
         };
@@ -77,12 +80,16 @@ class CarTimeline
         $events[$current]['state'] = 'current';
         // These are expected future stages, never recorded events or proof of completion.
         $upcoming = match ($check->correctiveStatus) {
-            'open' => [['in_progress', 'In Progress'], ['closed', 'Awaiting auditor verification']],
-            'in_progress' => [['closed', 'Awaiting auditor verification']],
+            'open' => [['in_progress', 'Corrective Action In Progress'], ['awaiting_verification', 'Awaiting independent verification']],
+            'in_progress', 'returned_for_revision' => [['awaiting_verification', 'Awaiting independent verification']],
+            'awaiting_verification' => [['closure_recommended', 'Closure recommendation or further action']],
+            'closure_recommended' => [['atl_endorsed', 'ATL concurrence pending']],
+            'atl_endorsed', 'pending_official_closure' => [['officially_closed', 'Official closure pending']],
             default => [],
         };
         foreach ($upcoming as [$status, $label]) {
-            $events[] = ['kind' => 'upcoming', 'status' => $status, 'label' => $label, 'at' => null, 'role' => 'Auditor', 'state' => 'upcoming'];
+            $role = in_array($status, ['atl_endorsed', 'officially_closed'], true) ? 'ATL' : 'Auditor';
+            $events[] = ['kind' => 'upcoming', 'status' => $status, 'label' => $label, 'at' => null, 'role' => $role, 'state' => 'upcoming'];
         }
         return $events;
     }

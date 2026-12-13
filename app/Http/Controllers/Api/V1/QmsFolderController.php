@@ -25,9 +25,9 @@ class QmsFolderController extends Controller
         }
         [$folder, $unit, $permissions] = app(\App\Services\QmsBrowser::class)->folder($request->user(), $id, $request->query('unitId'));
         $metadata = app(\App\Services\QmsBrowser::class)->folderMetadata($folder, $request->user());
-        return response()->json(['data' => ['name' => $folder->name, 'type' => 'Folder', 'location' => $unit?->departmentName ?: 'CET repository',
+        return response()->json(['data' => ['name' => $folder->name, 'type' => 'Folder', 'location' => $unit?->departmentName ?: 'Organizational repository',
             'accessSummary' => match ($folder->folderPolicy) {'evidence' => 'Eligible assignment and authorized evidence only.', 'notes' => 'Assigned auditor and permitted ATL oversight.',
-                'administration' => 'Authorized CET audit administration.', default => 'Authorized organizational members; document classification still applies.'},
+                'administration' => 'Authorized organizational audit administration.', default => 'Authorized organizational members; document classification still applies.'},
             ...$metadata]])->header('Cache-Control', 'private, no-store');
     }
 
@@ -169,10 +169,10 @@ class QmsFolderController extends Controller
         return response()->json(['message' => 'Folder grants updated.'])->header('Cache-Control', 'private, no-store');
     }
 
-    private function repositoryLock(): \App\Models\College
+    private function repositoryLock(?string $collegeId = null): \App\Models\College
     {
-        $college = app(\App\Services\QmsRepositoryPolicy::class)->college();
-        abort_unless($college, 422, 'The active CET college must be configured first.');
+        $college = $collegeId ? app(\App\Services\OrganizationScope::class)->colleges()->find(MongoId::parse($collegeId)) : app(\App\Services\QmsRepositoryPolicy::class)->college();
+        abort_unless($college, 422, 'An enabled organization must be configured first.');
         $college->increment('qmsFolderRevision');
         return $college;
     }
@@ -196,11 +196,14 @@ class QmsFolderController extends Controller
         $data = $request->validate(['folderPolicy' => 'required|in:department,evidence,notes,administration',
             'parentId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i', 'unitId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i',
             'auditAssignmentId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i', 'auditorId' => 'prohibited',
-            'collegeId' => 'prohibited', 'departmentId' => 'prohibited', 'classification' => 'prohibited', 'userManaged' => 'prohibited']);
+            'collegeId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i', 'departmentId' => 'prohibited', 'classification' => 'prohibited', 'userManaged' => 'prohibited']);
         [$name, $normalized] = $this->name($request);
         return DB::connection('mongodb')->transaction(function () use ($request, $data, $name, $normalized) {
             $policy = app(\App\Services\QmsRepositoryPolicy::class); $actor = $request->user();
-            $college = $this->repositoryLock(); $parent = $this->repositoryParent($data['parentId'] ?? null);
+            $parent = $this->repositoryParent($data['parentId'] ?? null);
+            $target = !empty($data['unitId']) ? Department::find(MongoId::parse($data['unitId'])) : null;
+            if (!$target && !empty($data['auditAssignmentId'])) { $target = Department::find(\App\Models\Audit::find(MongoId::parse($data['auditAssignmentId']))?->departmentId); }
+            $college = $this->repositoryLock($parent?->collegeId ? (string) $parent->collegeId : ($target?->collegeId ? (string) $target->collegeId : ($data['collegeId'] ?? null)));
             if ($parent) {
                 abort_unless($policy->permissions($actor, $parent)['create'], 403);
                 // Only an administrative container may contain independent scope boundaries.
@@ -240,11 +243,12 @@ class QmsFolderController extends Controller
         $data = $request->validate(['operation' => 'required|in:rename,move', 'parentId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i',
             'folderPolicy' => 'prohibited', 'departmentId' => 'prohibited', 'auditAssignmentId' => 'prohibited', 'auditorId' => 'prohibited']);
         return DB::connection('mongodb')->transaction(function () use ($request, $id, $data) {
-            $college = $this->repositoryLock(); $folder = $this->repositoryParent($id); $policy = app(\App\Services\QmsRepositoryPolicy::class);
+            $folder = $this->repositoryParent($id); $college = $this->repositoryLock((string) $folder->collegeId); $policy = app(\App\Services\QmsRepositoryPolicy::class);
             abort_unless($policy->permissions($request->user(), $folder)[$data['operation']], 403);
             $parent = $this->repositoryParent($data['operation'] === 'move' ? ($data['parentId'] ?? null) : ($folder->parentId ? (string) $folder->parentId : null));
             if ($data['operation'] === 'move') {
                 if ($parent) {
+                    abort_unless((string) $parent->collegeId === (string) $folder->collegeId, 422, 'A move cannot change organizational ownership.');
                     abort_unless($policy->permissions($request->user(), $parent)['create'], 403);
                     abort_unless($parent->folderPolicy === 'administration' || ($parent->folderPolicy === $folder->folderPolicy
                         && (string) $parent->departmentId === (string) $folder->departmentId
@@ -266,7 +270,7 @@ class QmsFolderController extends Controller
     private function deleteRepositoryFolder(Request $request, string $id)
     {
         return DB::connection('mongodb')->transaction(function () use ($request, $id) {
-            $this->repositoryLock(); $folder = $this->repositoryParent($id);
+            $folder = $this->repositoryParent($id); $this->repositoryLock((string) $folder->collegeId);
             abort_unless(app(\App\Services\QmsRepositoryPolicy::class)->permissions($request->user(), $folder)['delete'], 403);
             abort_if(QmsCategory::where('parentId', MongoId::parse((string) $folder->getKey()))->where('isActive', true)->exists()
                 || ArchiveDocument::whereIn('categoryId', [MongoId::parse((string) $folder->getKey()), (string) $folder->getKey()])->exists(), 409, 'Only empty folders can be deleted.');

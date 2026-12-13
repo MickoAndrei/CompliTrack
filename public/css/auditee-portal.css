@@ -2221,3 +2221,5 @@ button.notif-item {
     transition-duration: 0.001ms !important;
   }
 }
+
+.corrective-plan-form{display:grid;gap:16px;margin-top:16px}.corrective-plan-form label{display:grid;gap:6px;font-weight:650}.corrective-plan-form :is(textarea,input){width:100%;box-sizing:border-box;border:1px solid #8793a5;border-radius:9px;padding:11px 12px;background:#fff;color:#172033;font:inherit}.corrective-plan-form label>span{color:#b42318}.corrective-plan-form .workflow-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px}.corrective-plan-form :is(input,textarea,button):focus-visible{outline:2px solid #8a6800;outline-offset:2px}@media(max-width:600px){.corrective-plan-form .workflow-actions>*{width:100%;min-height:44px}}

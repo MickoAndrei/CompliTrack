@@ -1,556 +1,428 @@
-import 'dart:typed_data';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
 import '../../../core/constants/app_colors.dart';
-import '../../../core/constants/app_icons.dart';
+import '../../../data/models/annual_report.dart';
 import '../../../data/repositories/report_repository.dart';
-import '../../widgets/admin_page_header.dart';
+import '../../widgets/admin_totals.dart';
+import '../../widgets/anchored_picker.dart';
+import '../../widgets/back_to_top.dart';
+import '../../widgets/dashboard_heading.dart';
+import '../../widgets/ustp_app_bar.dart';
+import 'annual_report_pdf.dart';
+
+const _navy = AppColors.ustpNavy;
+const _green = Color(0xff047456);
+const _red = Color(0xffbf3029);
+const _blue = Color(0xff205bbc);
+const _muted = Color(0xff516480);
 
 class ReportsViewScreen extends StatefulWidget {
-  const ReportsViewScreen({super.key});
-
+  const ReportsViewScreen({super.key, this.repository});
+  final ReportRepository? repository;
   @override
   State<ReportsViewScreen> createState() => _ReportsViewScreenState();
 }
 
 class _ReportsViewScreenState extends State<ReportsViewScreen> {
-  final _repository = ReportRepository();
-  late DateTime _startDate;
-  late DateTime _endDate;
-  late Future<Map<String, dynamic>> _reports;
-  bool _isExporting = false;
+  late final _repository = widget.repository ?? ReportRepository();
+  final _top = BackToTopController();
+  int _year = DateTime.now().year;
+  String _plan = '';
+  String _section = 'Overview';
+  bool _saving = false;
+  late Future<AnnualReport> _report = _repository.annual(_year, _plan);
 
   @override
-  void initState() {
-    super.initState();
-    _endDate = DateTime.now();
-    _startDate = DateTime(_endDate.year, _endDate.month - 1, _endDate.day);
-    _reports = _loadReports();
+  void dispose() {
+    _top.dispose();
+    super.dispose();
   }
 
-  Future<Map<String, dynamic>> _loadReports() async {
-    final report = await _repository.getReports(
-      startDate: _startDate,
-      endDate: _endDate,
-    );
-    _officeRows(report);
-    _number(report['complianceRate']);
-    _number(report['openCars']);
-    _number(report['openOverSevenDays']);
-    return report;
-  }
-
-  Future<void> _refresh() async {
-    setState(() => _reports = _loadReports());
-    await _reports;
-  }
-
-  Future<void> _chooseDate({required bool isStart}) async {
-    final selected = await showDatePicker(
-      context: context,
-      initialDate: isStart ? _startDate : _endDate,
-      firstDate: DateTime(2000),
-      lastDate: DateTime.now(),
-    );
-    if (selected == null || !mounted) return;
-
-    final start = isStart ? selected : _startDate;
-    final end = isStart
-        ? _endDate
-        : DateTime(
-            selected.year,
-            selected.month,
-            selected.day,
-            23,
-            59,
-            59,
-            999,
-          );
-    if (end.isBefore(start)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('The end date must be on or after the start date.')),
-      );
-      return;
-    }
+  Future<void> _load() async {
     setState(() {
-      _startDate = start;
-      _endDate = end;
-      _reports = _loadReports();
+      _report = _repository.annual(_year, _plan);
     });
+    await _report.then<void>((_) {}, onError: (Object _) {});
   }
 
-  Future<void> _exportPdf(Map<String, dynamic> report) async {
-    setState(() => _isExporting = true);
+  Future<void> _filters(AnnualReport? report) async {
+    var year = _year;
+    var plan = _plan;
+    final choice = await showModalBottomSheet<(int, String)>(
+        context: context,
+        useRootNavigator: true,
+        useSafeArea: true,
+        isScrollControlled: true,
+        constraints: const BoxConstraints(maxWidth: 480),
+        showDragHandle: true,
+        sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
+            ? AnimationStyle.noAnimation
+            : null,
+        builder: (ctx) => SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+                child: StatefulBuilder(
+                    builder: (ctx, update) => Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            spacing: 16,
+                            children: [
+                              Text('Filter reports',
+                                  style: Theme.of(ctx)
+                                      .textTheme
+                                      .titleLarge
+                                      ?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          color: _navy)),
+                              PickerField<int>(
+                                  value: year,
+                                  decoration: const InputDecoration(
+                                      labelText: 'Audit year'),
+                                  options: {
+                                    for (int i = 2200; i >= 2000; i--) i: '$i'
+                                  },
+                                  onChanged: (v) => update(() {
+                                        year = v;
+                                        plan = '';
+                                      })),
+                              PickerField<String>(
+                                  key: ValueKey(year),
+                                  value: plan,
+                                  decoration: const InputDecoration(
+                                      labelText: 'Audit plan'),
+                                  options: {
+                                    '': 'All authorized plans',
+                                    ...?report?.plans
+                                  },
+                                  onChanged: (v) => plan = v),
+                              Wrap(
+                                  alignment: WrapAlignment.spaceBetween,
+                                  children: [
+                                    TextButton(
+                                        onPressed: () => Navigator.pop(
+                                            ctx, (DateTime.now().year, '')),
+                                        child: const Text('Reset')),
+                                    FilledButton(
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, (year, plan)),
+                                        child: const Text('Apply filters'))
+                                  ])
+                            ])))));
+    if (!mounted || choice == null) return;
+    _year = choice.$1;
+    _plan = choice.$2;
+    await _load();
+  }
+
+  Future<void> _save(AnnualReport report, String format) async {
+    setState(() => _saving = true);
     try {
-      final offices = _officeRows(report);
-      final document = pw.Document();
-      final dateFormat = DateFormat('yyyy-MM-dd');
-      final tableRows = <List<String>>[
-        ['Office', 'Compliance rate', 'Open CAR aging'],
-        ...offices.map(
-          (office) => [
-            office.name,
-            '${office.complianceRate.toStringAsFixed(0)}%',
-            'Aging: ${office.agingDays} days',
-          ],
-        ),
-      ];
-      document.addPage(
-        pw.MultiPage(
-          pageFormat: PdfPageFormat.a4,
-          margin: const pw.EdgeInsets.all(36),
-          build: (context) => [
-            pw.Text(
-              'USTP Claveria CET · Compliance Report',
-              style: pw.TextStyle(
-                fontSize: 20,
-                fontWeight: pw.FontWeight.bold,
-                color: PdfColor.fromHex('#00205B'),
-              ),
-            ),
-            pw.SizedBox(height: 8),
-            pw.Text(
-              'Report period: ${dateFormat.format(_startDate)} to ${dateFormat.format(_endDate)}',
-            ),
-            pw.SizedBox(height: 20),
-            pw.Text(
-              'Overall compliance rate: ${_number(report['complianceRate']).toStringAsFixed(1)}%',
-            ),
-            pw.Text(
-                'Open corrective actions: ${_number(report['openCars']).round()}'),
-            pw.Text(
-              'Open over 7 days: ${_number(report['openOverSevenDays']).round()}',
-            ),
-            pw.SizedBox(height: 18),
-            pw.TableHelper.fromTextArray(
-              data: tableRows,
-              headerStyle: pw.TextStyle(
-                color: PdfColors.white,
-                fontWeight: pw.FontWeight.bold,
-              ),
-              headerDecoration: const pw.BoxDecoration(
-                color: PdfColor.fromInt(0xFF00205B),
-              ),
-              cellStyle: const pw.TextStyle(fontSize: 10),
-              cellPadding: const pw.EdgeInsets.all(8),
-              border: pw.TableBorder.all(color: PdfColors.grey300),
-            ),
-            pw.SizedBox(height: 20),
-            pw.Text(
-              'Generated ${DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now())}',
-              style: const pw.TextStyle(
-                fontSize: 9,
-                color: PdfColor.fromInt(0xFF64748B),
-              ),
-            ),
-          ],
-        ),
-      );
-      final bytes = Uint8List.fromList(await document.save());
-      final savedPath = await FilePicker.saveFile(
-        fileName:
-            'complitrack-report-${dateFormat.format(_startDate)}-${dateFormat.format(_endDate)}.pdf',
-        bytes: bytes,
-      );
-      if (savedPath != null && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Compliance report PDF exported.')),
-        );
-      }
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not export report PDF: $error')),
-        );
-      }
+      final bytes = format == 'csv'
+          ? await _repository.annualCsv(report.year, report.planId)
+          : await annualReportPdf(report);
+      if (!mounted) return;
+      await FilePicker.saveFile(
+          fileName: 'annual-iqa-${report.year}.$format', bytes: bytes);
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Could not export the report. Try again.')));
     } finally {
-      if (mounted) setState(() => _isExporting = false);
+      if (mounted) setState(() => _saving = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
+  Widget build(BuildContext context) => Scaffold(
       backgroundColor: AppColors.ustpLight,
-      body: Column(
-        children: [
-          const AdminPageHeader(
-            title: 'Reports',
-            subtitle: 'CET Admin · Generate compliance PDFs',
-          ),
-          Expanded(
-            child: FutureBuilder<Map<String, dynamic>>(
-              future: _reports,
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return _ReportError(
-                    error: snapshot.error!,
-                    onRetry: _refresh,
-                  );
-                }
-                if (!snapshot.hasData) {
-                  return const Center(
-                    child: CircularProgressIndicator(
-                      color: AppColors.ustpNavy,
-                    ),
-                  );
-                }
-                return RefreshIndicator(
-                  color: AppColors.ustpNavy,
-                  onRefresh: _refresh,
-                  child: ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
-                    children: [
-                      _ReportPanel(
-                        startDate: _startDate,
-                        endDate: _endDate,
-                        report: snapshot.data!,
-                        isExporting: _isExporting,
-                        onChooseStart: () => _chooseDate(isStart: true),
-                        onChooseEnd: () => _chooseDate(isStart: false),
-                        onExport: () => _exportPdf(snapshot.data!),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+      appBar: const UstpAppBar(),
+      floatingActionButton: Padding(
+          padding:
+              EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+          child: _top.button),
+      body: NotificationListener<Notification>(
+          onNotification: _top.trackList,
+          child: RefreshIndicator.adaptive(
+              onRefresh: _load,
+              child: FutureBuilder<AnnualReport>(
+                  future: _report,
+                  builder: (context, snapshot) {
+                    final report =
+                        snapshot.connectionState == ConnectionState.done
+                            ? snapshot.data
+                            : null;
+                    final fields = reportSections[_section];
+                    return ListView.builder(
+                        controller: _top.scroll,
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: EdgeInsets.fromLTRB(16, 16, 16,
+                            80 + MediaQuery.paddingOf(context).bottom),
+                        itemCount: 1 +
+                            (report == null || fields == null
+                                ? 0
+                                : report.rows.length),
+                        itemBuilder: (ctx, index) {
+                          if (index > 0) {
+                            final row = report!.rows[index - 1];
+                            return Padding(
+                                padding: const EdgeInsets.only(top: 12),
+                                child: _Panel(row['unit'].toString(), [
+                                  for (final entry in fields!.entries)
+                                    _Line(entry.value,
+                                        reportValue(row, entry.key))
+                                ]));
+                          }
+                          return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              spacing: 12,
+                              children: [
+                                Row(children: [
+                                  const Expanded(
+                                      child: DashboardHeading.workspace(
+                                          'Annual IQA Reports')),
+                                  if (_saving)
+                                    const SizedBox.square(
+                                        dimension: 24,
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 2))
+                                  else
+                                    PopupMenuButton<String>(
+                                        tooltip: 'Export report',
+                                        icon: const Icon(
+                                            Icons.file_download_outlined,
+                                            color: _navy),
+                                        enabled: report != null,
+                                        onSelected: (format) =>
+                                            _save(report!, format),
+                                        itemBuilder: (_) => const [
+                                              PopupMenuItem(
+                                                  value: 'csv',
+                                                  child: Text('Export CSV')),
+                                              PopupMenuItem(
+                                                  value: 'pdf',
+                                                  child: Text('Printable PDF'))
+                                            ])
+                                ]),
+                                if (report != null)
+                                  AdminTotals(children: [
+                                    AdminTotal('Planned',
+                                        report.total('planned'), _navy),
+                                    AdminTotal('Accepted',
+                                        report.total('accepted'), _blue),
+                                    AdminTotal.formatted(
+                                        'Compliance', report.rate, _green),
+                                    AdminTotal('Open CARs',
+                                        report.total('openCars'), _red),
+                                  ]),
+                                Row(children: [
+                                  Expanded(
+                                      child: Text(
+                                          '$_year · ${report?.plan ?? (_plan.isEmpty ? "All authorized plans" : "Selected plan")}',
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(ctx)
+                                              .textTheme
+                                              .titleSmall
+                                              ?.copyWith(color: _navy))),
+                                  IconButton.outlined(
+                                      tooltip: 'Filter reports',
+                                      onPressed: () => _filters(report),
+                                      icon: Icon(_plan.isNotEmpty ||
+                                              _year != DateTime.now().year
+                                          ? Icons.filter_alt
+                                          : Icons.tune_rounded))
+                                ]),
+                                if (snapshot.hasError) ...[
+                                  const Text(
+                                      'Could not load this report. Retry or reset the filters.'),
+                                  OutlinedButton(
+                                      onPressed: _load,
+                                      child: const Text('Retry'))
+                                ] else if (report == null)
+                                  const LinearProgressIndicator(
+                                      semanticsLabel: 'Loading report')
+                                else ...[
+                                  SingleChildScrollView(
+                                      scrollDirection: Axis.horizontal,
+                                      child: Row(spacing: 8, children: [
+                                        for (final section in [
+                                          'Overview',
+                                          ...reportSections.keys
+                                        ])
+                                          ChoiceChip(
+                                              label: Text(section),
+                                              selected: _section == section,
+                                              onSelected: (_) => setState(
+                                                  () => _section = section))
+                                      ])),
+                                  Text(
+                                      'Unofficial working analytics · ${DateFormat("MMM d, y · h:mm a").format(report.generatedAt.toLocal())}',
+                                      style: Theme.of(ctx)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(color: _muted)),
+                                  if (report.rows.isEmpty)
+                                    const Text(
+                                        'No authorized units match this plan and year.')
+                                  else if (fields == null)
+                                    _Overview(report),
+                                  if (fields == null || report.rows.isEmpty)
+                                    ExpansionTile(
+                                        tilePadding: EdgeInsets.zero,
+                                        title: const Text('Report methodology'),
+                                        children: [Text(report.scope)])
+                                ]
+                              ]);
+                        });
+                  }))));
 }
 
-class _OfficeReport {
-  const _OfficeReport({
-    required this.name,
-    required this.complianceRate,
-    required this.agingDays,
-  });
-
-  final String name;
-  final double complianceRate;
-  final int agingDays;
-}
-
-List<_OfficeReport> _officeRows(Map<String, dynamic> report) {
-  final raw = report['deptCompliance'];
-  if (raw is! List) {
-    throw const FormatException(
-        'The report contains no office compliance data.');
-  }
-  return raw.map((entry) {
-    if (entry is! Map ||
-        entry['departmentName'] is! String ||
-        entry['compliancePercentage'] is! num ||
-        entry['openCarAgingDays'] is! num) {
-      throw const FormatException(
-          'The report contains an invalid office entry.');
-    }
-    return _OfficeReport(
-      name: entry['departmentName'] as String,
-      complianceRate: (entry['compliancePercentage'] as num).toDouble(),
-      agingDays: (entry['openCarAgingDays'] as num).round(),
-    );
-  }).toList();
-}
-
-double _number(dynamic value) {
-  if (value is num) return value.toDouble();
-  throw const FormatException('The report contains an invalid numeric value.');
-}
-
-class _ReportPanel extends StatelessWidget {
-  const _ReportPanel({
-    required this.startDate,
-    required this.endDate,
-    required this.report,
-    required this.isExporting,
-    required this.onChooseStart,
-    required this.onChooseEnd,
-    required this.onExport,
-  });
-
-  final DateTime startDate;
-  final DateTime endDate;
-  final Map<String, dynamic> report;
-  final bool isExporting;
-  final VoidCallback onChooseStart;
-  final VoidCallback onChooseEnd;
-  final VoidCallback onExport;
-
+class _Overview extends StatelessWidget {
+  const _Overview(this.report);
+  final AnnualReport report;
   @override
   Widget build(BuildContext context) {
-    final offices = _officeRows(report);
-    return Container(
-      padding: const EdgeInsets.all(13),
-      decoration: BoxDecoration(
-        color: AppColors.ustpWhite,
-        border: Border.all(color: const Color(0xFFE5EAF1)),
-        borderRadius: BorderRadius.circular(13),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final total = report.total;
+    final results = total('N') + total('C') + total('O');
+    return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
         children: [
-          const Text(
-            'Generate Compliance Report',
-            style: TextStyle(
-              color: AppColors.ustpNavy,
-              fontFamily: 'Poppins',
-              fontSize: 13,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 3),
-          const Text(
-            'Compliance Rate per Office · Open CAR Aging',
-            style: TextStyle(color: AppColors.ustpMuted, fontSize: 9),
-          ),
-          const SizedBox(height: 10),
-          const _DateLabel('From'),
-          const SizedBox(height: 4),
-          _DateButton(date: startDate, onPressed: onChooseStart),
-          const SizedBox(height: 7),
-          const _DateLabel('To'),
-          const SizedBox(height: 4),
-          _DateButton(date: endDate, onPressed: onChooseEnd),
-          const SizedBox(height: 12),
-          Container(
-            decoration: BoxDecoration(
-              border: Border.all(color: const Color(0xFFE5EAF1)),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: [
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 9,
-                  ),
-                  color: AppColors.ustpNavy,
-                  child: const Text(
-                    'USTP Claveria CET · Report Preview',
-                    style: TextStyle(
-                      color: AppColors.ustpWhite,
-                      fontSize: 9,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                for (final office in offices) _OfficePreviewRow(office: office),
-                _SummaryPreviewRow(report: report),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            height: 38,
-            child: ElevatedButton(
-              onPressed: isExporting ? null : onExport,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.ustpGold,
-                foregroundColor: AppColors.ustpDark,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(7),
-                ),
-              ),
-              child: isExporting
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: AppColors.ustpDark,
-                      ),
-                    )
-                  : const Text(
-                      'Export PDF',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-            ),
-          ),
-        ],
-      ),
-    );
+          _Panel('Audit Completion', [
+            Row(children: [
+              SizedBox.square(
+                  dimension: 88,
+                  child: Stack(alignment: Alignment.center, children: [
+                    Positioned.fill(
+                        child: CircularProgressIndicator(
+                            value: report.completion,
+                            strokeWidth: 8,
+                            color: _green,
+                            backgroundColor: const Color(0xffe2e8f0))),
+                    FittedBox(
+                        child: Text(
+                            '${(100 * report.completion).toStringAsFixed(1)}%',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w700, color: _navy)))
+                  ])),
+              const SizedBox(width: 20),
+              Expanded(
+                  child: Column(spacing: 8, children: [
+                _Line('Accepted', '${total("accepted")}'),
+                _Line('Remaining', '${total("assigned") - total("accepted")}'),
+                _Line('Assigned', '${total("assigned")}')
+              ]))
+            ])
+          ]),
+          _Panel('N/C/O Overview', [
+            ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: SizedBox(
+                    height: 10,
+                    child: Row(children: [
+                      if (results == 0)
+                        const Expanded(
+                            child: ColoredBox(
+                                color: Color(0xffe2e8f0),
+                                child: SizedBox.expand())),
+                      for (final e in const {
+                        'N': _red,
+                        'C': _green,
+                        'O': Color(0xffd97706)
+                      }.entries)
+                        if (total(e.key) > 0)
+                          Expanded(
+                              flex: total(e.key),
+                              child: ColoredBox(
+                                  color: e.value,
+                                  child: const SizedBox.expand()))
+                    ]))),
+            _Line('Non-conformance', '${total("N")}', color: _red),
+            _Line('Compliant', '${total("C")}', color: _green),
+            _Line('Observation', '${total("O")}',
+                color: const Color(0xffac4215)),
+            Text('$results accepted checklist results',
+                style: Theme.of(context).textTheme.bodySmall)
+          ]),
+          _Panel('Compliance Overview', [
+            ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 260),
+                child: ListView.separated(
+                    shrinkWrap: true,
+                    primary: false,
+                    padding: EdgeInsets.zero,
+                    itemCount: report.rows.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 14),
+                    itemBuilder: (ctx, i) {
+                      final row = report.rows[i];
+                      return Column(spacing: 6, children: [
+                        _Line(row['unit'].toString(),
+                            reportValue(row, 'compliance'),
+                            truncate: true),
+                        LinearProgressIndicator(
+                            value: ((row['compliance'] as num?) ?? 0) / 100,
+                            color: _navy,
+                            backgroundColor: const Color(0xffe2e8f0),
+                            borderRadius: BorderRadius.circular(6),
+                            minHeight: 6)
+                      ]);
+                    }))
+          ]),
+          _Panel('Corrective Action Summary', [
+            for (final field in reportSections['Corrective Actions']!.entries)
+              if (field.key != 'linkedCars')
+                _Line(field.value, '${total(field.key)}',
+                    color: field.key == 'overdueCars' ? _red : _navy)
+          ])
+        ]);
   }
 }
 
-class _DateLabel extends StatelessWidget {
-  const _DateLabel(this.label);
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) => Text(
-        label,
-        style: const TextStyle(
-          color: AppColors.ustpDark,
-          fontSize: 9,
-          fontWeight: FontWeight.w600,
-        ),
-      );
-}
-
-class _DateButton extends StatelessWidget {
-  const _DateButton({required this.date, required this.onPressed});
-
-  final DateTime date;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-        width: double.infinity,
-        height: 34,
-        child: OutlinedButton(
-          onPressed: onPressed,
-          style: OutlinedButton.styleFrom(
-            alignment: Alignment.centerLeft,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            side: const BorderSide(color: Color(0xFFE3EAF2)),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(7),
-            ),
-          ),
-          child: Row(
-            children: [
-              const Icon(AppIcons.archive,
-                  size: 13, color: AppColors.ustpMuted),
-              const SizedBox(width: 8),
-              Text(
-                DateFormat('yyyy-MM-dd').format(date),
-                style: const TextStyle(
-                  color: AppColors.ustpDark,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-}
-
-class _OfficePreviewRow extends StatelessWidget {
-  const _OfficePreviewRow({required this.office});
-
-  final _OfficeReport office;
-
+class _Panel extends StatelessWidget {
+  const _Panel(this.title, this.children);
+  final String title;
+  final List<Widget> children;
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
-        decoration: const BoxDecoration(
-          border: Border(bottom: BorderSide(color: Color(0xFFE8EDF4))),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xffdee5ee))),
+      child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 10,
           children: [
-            Text(
-              office.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: AppColors.ustpDark,
-                fontSize: 9,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 3),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Rate: ${office.complianceRate.toStringAsFixed(0)}%',
-                  style: const TextStyle(
-                    color: AppColors.ustpMuted,
-                    fontSize: 8,
-                  ),
-                ),
-                Text(
-                  'Aging: ${office.agingDays} days',
-                  style: const TextStyle(
-                    color: AppColors.ustpMuted,
-                    fontSize: 8,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      );
+            Text(title,
+                style: Theme.of(context)
+                    .textTheme
+                    .titleMedium
+                    ?.copyWith(color: _navy, fontWeight: FontWeight.w700)),
+            ...children
+          ]));
 }
 
-class _SummaryPreviewRow extends StatelessWidget {
-  const _SummaryPreviewRow({required this.report});
-
-  final Map<String, dynamic> report;
-
+class _Line extends StatelessWidget {
+  const _Line(this.label, this.value,
+      {this.color = _navy, this.truncate = false});
+  final String label, value;
+  final Color color;
+  final bool truncate;
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'Overall rate: ${_number(report['complianceRate']).toStringAsFixed(0)}%',
-              style: const TextStyle(
-                color: AppColors.ustpNavy,
-                fontSize: 8,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            Text(
-              'Open CARs: ${_number(report['openCars']).round()}',
-              style: const TextStyle(
-                color: AppColors.error,
-                fontSize: 8,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-      );
-}
-
-class _ReportError extends StatelessWidget {
-  const _ReportError({required this.error, required this.onRetry});
-
-  final Object error;
-  final Future<void> Function() onRetry;
-
-  @override
-  Widget build(BuildContext context) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'Could not load reports.\n$error',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: AppColors.ustpMuted),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: onRetry,
-                icon: const Icon(AppIcons.refresh, size: 16),
-                label: const Text('Retry'),
-              ),
-            ],
-          ),
-        ),
-      );
+  Widget build(BuildContext context) => Row(children: [
+        Expanded(
+            child: Text(label,
+                maxLines: truncate ? 1 : null,
+                overflow: truncate ? TextOverflow.ellipsis : null)),
+        const SizedBox(width: 8),
+        if (value.length < 9)
+          Text(value,
+              style: TextStyle(color: color, fontWeight: FontWeight.w600))
+        else
+          Flexible(
+              child: Text(value,
+                  textAlign: TextAlign.end,
+                  style: TextStyle(color: color, fontWeight: FontWeight.w600)))
+      ]);
 }

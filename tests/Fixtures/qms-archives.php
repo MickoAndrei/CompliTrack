@@ -14,8 +14,11 @@ $manifest = json_decode(file_get_contents(public_path('build/manifest.json')), t
 $bundle = 'file:///'.str_replace('\\', '/', public_path('build/'.$manifest['resources/js/app.js']['file']));
 foreach ([0 => 'super-admin', 1 => 'admin', 2 => 'auditor', 3 => 'auditee'] as $role => $portal) {
 $user->roleId = $role;
+$app->instance('request', Illuminate\Http\Request::create('/'.$portal.'/archives'));
 $html = view($portal.'.archives')->render();
-$html = preg_replace('/<script\b[^>]*>.*?<\/script>/s', '', $html);
+// Keep the production shell helpers required by Alpine; replace Vite and session bootstrapping below.
+$html = preg_replace_callback('/<script\b[^>]*>.*?<\/script>/s',
+    fn ($match) => preg_match('~/js/(?:sidebar|appearance)\.js~', $match[0]) ? $match[0] : '', $html);
 $html = preg_replace('/<link[^>]+(?:fonts\.googleapis|fonts\.gstatic)[^>]*>/', '', $html);
 $html = preg_replace_callback('~((?:href|src)=")https?://[^/"]+~',
     fn ($match) => $match[1].'file:///'.str_replace('\\', '/', public_path()), $html);

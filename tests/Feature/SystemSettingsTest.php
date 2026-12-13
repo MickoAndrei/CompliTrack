@@ -98,7 +98,8 @@ class SystemSettingsTest extends TestCase
         $this->actingAs($this->user());
         app(SystemSettingsService::class)->update(fn ($s) => ['archiveKeys' => ['secret' => 'private-key-material']]);
         $this->getJson('/api/v1/settings')->assertOk()->assertDontSee('private-key-material');
-        $this->patchJson('/api/v1/settings', ['backupsEnabled' => true])->assertOk()->assertJsonPath('backupsEnabled', true);
+        $this->patchJson('/api/v1/settings', ['backupsEnabled' => true])->assertOk()
+            ->assertJsonPath('backupsEnabled', true)->assertJsonStructure(['databaseSwitch']);
         $this->assertTrue(app(SystemSettingsService::class)->read()['backupsEnabled']);
         $this->assertStringNotContainsString('private-key-material', file_get_contents(app(SystemSettingsService::class)->path('settings.enc')));
     }
@@ -171,7 +172,13 @@ class SystemSettingsTest extends TestCase
         $this->assertStringNotContainsString($user->email, file_get_contents($path));
         $target = $this->databaseName.'_restore';
         $this->restoreDatabases[] = $target;
-        $service->restore($path, $target, $this->directory.'/restored');
+        $this->artisan('complitrack:backup-restore', [
+            'file' => $path,
+            'database' => $target,
+            'directory' => $this->directory.'/restored',
+            '--drill' => true,
+        ])->assertSuccessful();
+        $this->assertNotEmpty(app(SystemSettingsService::class)->read()['lastRestoreDrillAt']);
         $restored = DB::connection('mongodb')->getMongoClient()->selectDatabase($target);
         $document = $restored->selectCollection('users')->findOne(['email' => $user->email]);
         $this->assertInstanceOf(\MongoDB\BSON\ObjectId::class, $document->_id);

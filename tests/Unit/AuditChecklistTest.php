@@ -8,6 +8,34 @@ use Tests\TestCase;
 
 class AuditChecklistTest extends TestCase
 {
+    public function test_published_assignment_preparation_requires_exact_pinned_revisions_without_recording_results(): void
+    {
+        $revision = '000000000000000000000001';
+        $items = [['question' => 'Show how the control is performed.', 'criteria' => 'DPM section 4.2',
+            'expectedEvidence' => 'Approved log and physical original', 'referenceRevisionIds' => [$revision],
+            'result' => null, 'remarks' => '', 'evidence' => []]];
+
+        $readiness = AuditChecklist::preparation($items, [$revision]);
+        $this->assertTrue($readiness['eligible']);
+        $this->assertSame(100, $readiness['percent']);
+        $this->assertNull($items[0]['result']);
+        AuditChecklist::validatePreparation($items, [$revision]);
+
+        $this->expectException(ValidationException::class);
+        AuditChecklist::validatePreparation([array_replace($items[0], ['referenceRevisionIds' => []])], [$revision]);
+    }
+
+    public function test_check_items_cannot_link_an_unpinned_revision(): void
+    {
+        $audit = new \App\Models\Audit(['referenceRevisions' => [[
+            'revisionId' => '000000000000000000000001', 'documentId' => '000000000000000000000010',
+        ]]]);
+        $this->assertSame(['000000000000000000000001'], AuditChecklist::exactRevisionIds(['000000000000000000000001'], $audit));
+
+        $this->expectException(ValidationException::class);
+        AuditChecklist::exactRevisionIds(['000000000000000000000002'], $audit);
+    }
+
     public function test_readiness_reports_each_gap_and_agrees_with_submission_validation(): void
     {
         $items = [
@@ -44,6 +72,28 @@ class AuditChecklistTest extends TestCase
         AuditChecklist::validateSubmission([['result' => 'C', 'remarks' => 'Reviewed original',
             'evidence' => [['method' => 'physical-original', 'notes' => 'Signature verified', 'signature' => 'verified']]]]);
         $this->addToAssertionCount(1);
+    }
+
+    public function test_uploaded_files_need_item_level_acknowledgements_but_digital_references_do_not(): void
+    {
+        $archiveId = '000000000000000000000001';
+        $requestId = 'd2a9a82b-c10f-4d36-a367-6bf937d5c993';
+        $item = ['id' => 'item-a', 'evidence' => [['archiveId' => $archiveId, 'requestId' => $requestId]]];
+        $fileRequest = ['id' => $requestId, 'itemId' => 'item-a', 'status' => 'reviewed', 'responses' => [
+            ['method' => 'file', 'archiveId' => $archiveId, 'review' => ['decision' => 'reviewed', 'author' => 'auditor', 'at' => '2026-12-10T00:00:00Z']],
+        ]];
+        $this->assertFalse(AuditChecklist::hasEvidenceReview($item, [$fileRequest]));
+
+        $item['auditeeEvidenceReviews'] = [['attachmentId' => $archiveId, 'reviewerId' => 'auditor']];
+        $this->assertTrue(AuditChecklist::hasEvidenceReview($item, [$fileRequest], 'auditor'));
+        $this->assertFalse(AuditChecklist::hasEvidenceReview($item, [$fileRequest], 'replacement-auditor'));
+
+        $referenceRequest = array_replace($fileRequest, ['responses' => [[
+            'method' => 'digital-reference', 'archiveId' => $archiveId,
+            'review' => ['decision' => 'reviewed', 'author' => 'auditor', 'at' => '2026-12-10T00:00:00Z'],
+        ]]]);
+        unset($item['auditeeEvidenceReviews']);
+        $this->assertTrue(AuditChecklist::hasEvidenceReview($item, [$referenceRequest]));
     }
 
     public function test_pending_items_cannot_be_submitted(): void

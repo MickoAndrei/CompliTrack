@@ -12,7 +12,8 @@ class CounterService
         $year = now()->utc()->format('Y');
         $counterId = $yearly ? "{$prefix}-{$year}" : $prefix;
 
-        $counter = DB::connection('mongodb')
+        $connection = DB::connection('mongodb');
+        $counter = $connection
             ->getMongoDB()
             ->selectCollection('counters')
             ->findOneAndUpdate(
@@ -21,6 +22,7 @@ class CounterService
                 [
                     'upsert' => true,
                     'returnDocument' => FindOneAndUpdate::RETURN_DOCUMENT_AFTER,
+                    ...($connection->getSession()?->isInTransaction() ? ['session' => $connection->getSession()] : []),
                 ],
             );
 

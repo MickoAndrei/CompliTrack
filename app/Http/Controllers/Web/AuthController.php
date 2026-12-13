@@ -3,13 +3,11 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
-use App\Models\PasswordResetToken;
 use App\Models\User;
 use App\Services\AuditLogService;
 use App\Services\PasswordResetService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
 
 class AuthController extends Controller
 {
@@ -30,15 +28,15 @@ class AuthController extends Controller
         ]);
 
         $email = strtolower(trim($validated['email']));
-        $user = User::where('email', $email)->first();
+        $user = User::where('email', $email)->where('isActive', true)->first();
 
         if ($user) {
-            $this->passwordResets->send($user);
+            $this->passwordResets->requestReset($user);
             $this->auditLogs->record($request, 'Requested password reset code', 'user', $user->getKey());
         }
 
         return redirect()->route('password.request')
-            ->with('status', 'If an active account exists for that email, a password reset link has been sent.');
+            ->with('status', 'If you already requested a reset link, check your email. Otherwise, a link will be sent if your account is active.');
     }
 
     public function showResetForm(Request $request)
@@ -73,33 +71,12 @@ class AuthController extends Controller
         $validated = $request->validate([
             'email' => ['required', 'email', 'max:255'],
             'token' => ['required', 'string', 'size:64'],
-            'password' => ['required', 'string', 'min:12', 'confirmed'],
+            'password' => ['required', 'string', 'min:'.PasswordResetService::MINIMUM_PASSWORD_LENGTH, 'confirmed'],
         ], ['token.size' => 'This reset link is invalid. Request a new password reset link.']);
 
-        $email = strtolower(trim($validated['email']));
-
-        $reset = PasswordResetToken::where('email', $email)
-            ->where('token', hash('sha256', $validated['token']))
-            ->where('createdAt', '>=', now()->subMinutes(10))
-            ->first();
-
-        if (! $reset) {
+        if (!$this->passwordResets->redeem($request, strtolower(trim($validated['email'])), $validated['token'], $validated['password'], 'Reset password via web')) {
             return back()->withErrors(['token' => 'This reset link is invalid or has expired. Request a new one.'])->withInput();
         }
-
-        $user = User::where('email', $email)->first();
-        if (! $user) {
-            $reset->delete();
-            return back()->withErrors(['email' => 'Account not found.'])->withInput();
-        }
-
-        $user->password = Hash::make($validated['password'], ['rounds' => 12]);
-        $user->isActive = true;
-        $user->save();
-
-        $reset->delete();
-        $this->passwordResets->complete($reset->token);
-        $this->auditLogs->record($request, 'Reset password via web', 'user', $user->getKey());
 
         return redirect()->route('login')->with('status', 'Password set! Login now.');
     }

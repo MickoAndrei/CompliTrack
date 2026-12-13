@@ -1,7 +1,7 @@
 <?php
 namespace App\Services;
 
-use App\Models\{ArchiveDocument, Audit, ComplianceCheck, Department, User};
+use App\Models\{ArchiveDocument, Audit, AuditPlanAuthorizationEvidence, ComplianceCheck, Department, User};
 use App\Support\MongoId;
 
 class QmsDocumentActions
@@ -14,7 +14,7 @@ class QmsDocumentActions
         $ids = app(QmsArchiveAccess::class)->ids($groups);
         $versions = ArchiveDocument::where(fn ($q) => $q->whereIn('versionGroupId', array_merge($ids, $groups))->orWhereIn('_id', $ids))
             ->orderBy('versionNumber', 'desc')->orderBy('createdAt', 'desc')
-            ->get(['_id', 'versionGroupId', 'versionNumber', 'createdAt', 'deletedAt', 'auditId', 'sharedAuditIds', 'assignmentAuthorization', 'onlyofficeWorkspace']);
+            ->get(['_id', 'versionGroupId', 'versionNumber', 'createdAt', 'deletedAt', 'auditId', 'sharedAuditIds', 'assignmentAuthorization', 'onlyofficeWorkspace', 'revisionKind']);
         $versionIds = $versions->map(fn ($d) => $d->getKey())->all();
         $values = array_merge($versionIds, array_map('strval', $versionIds));
         $referenced = [];
@@ -33,12 +33,15 @@ class QmsDocumentActions
         foreach (ComplianceCheck::whereIn('linkedArchiveIds', $values)->get(['linkedArchiveIds']) as $check) {
             foreach ($check->linkedArchiveIds ?? [] as $id) { $referenced[] = (string) $id; }
         }
+        foreach (AuditPlanAuthorizationEvidence::whereIn('evidenceRevisionId', array_map('strval', $versionIds))->get(['evidenceRevisionId']) as $evidence) {
+            $referenced[] = (string) $evidence->evidenceRevisionId;
+        }
         $references = array_fill_keys($referenced, true); $latest = []; $protected = [];
         foreach ($versions as $version) {
             $group = (string) ($version->versionGroupId ?: $version->getKey());
             if (!$version->deletedAt) { $latest[$group] ??= (string) $version->getKey(); }
             $workspace = $version->onlyofficeWorkspace ?? [];
-            if ($version->auditId || !empty($version->sharedAuditIds) || !empty($version->assignmentAuthorization)
+            if (!app(QmsDocumentIdentity::class)->ordinaryMutationAllowed($version) || $version->auditId || !empty($version->sharedAuditIds) || !empty($version->assignmentAuthorization)
                 || (!empty($workspace) && !($workspace['closed'] ?? true) && ($workspace['expires'] ?? 0) > time())
                 || isset($references[(string) $version->getKey()])) { $protected[$group] = true; }
         }
@@ -58,18 +61,19 @@ class QmsDocumentActions
     public function protected(ArchiveDocument $document): bool
     {
         $chain = $this->chain($document)->get();
-        if ($chain->contains(fn ($d) => $d->auditId || !empty($d->sharedAuditIds) || !empty($d->assignmentAuthorization)
+        if ($chain->contains(fn ($d) => !app(QmsDocumentIdentity::class)->ordinaryMutationAllowed($d) || $d->auditId || !empty($d->sharedAuditIds) || !empty($d->assignmentAuthorization)
             || (!empty($d->onlyofficeWorkspace) && !($d->onlyofficeWorkspace['closed'] ?? true) && ($d->onlyofficeWorkspace['expires'] ?? 0) > time()))) { return true; }
         $ids = $chain->map(fn ($d) => $d->getKey())->all(); $values = array_merge($ids, array_map('strval', $ids));
         return Audit::whereRaw(['$or' => [['planId' => ['$in' => $values]], ['items.evidence.archiveId' => ['$in' => $values]],
             ['evidenceRequests.responses.archiveId' => ['$in' => $values]]]])->exists()
-            || ComplianceCheck::whereIn('linkedArchiveIds', $values)->exists();
+            || ComplianceCheck::whereIn('linkedArchiveIds', $values)->exists()
+            || AuditPlanAuthorizationEvidence::whereIn('evidenceRevisionId', array_map('strval', $ids))->exists();
     }
 
     public function capabilities(User $actor, ArchiveDocument $document, ?bool $manage = null): array
     {
         $manage ??= app(QmsArchiveAccess::class)->canManage($actor, $document);
-        if (!$manage) { return ['canRename' => false, 'canMove' => false, 'canDelete' => false]; }
+        if (!$manage || !app(QmsDocumentIdentity::class)->ordinaryMutationAllowed($document)) { return ['canRename' => false, 'canMove' => false, 'canDelete' => false]; }
         $latest = (string) $this->chain($document)->whereNull('deletedAt')->orderBy('versionNumber', 'desc')->orderBy('createdAt', 'desc')->first()?->getKey() === (string) $document->getKey();
         $mutable = $manage && $latest && !$this->protected($document);
         return ['canRename' => $mutable, 'canMove' => $mutable, 'canDelete' => $mutable];

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../widgets/ustp_logo.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_colors.dart';
@@ -42,32 +43,9 @@ class LandingScreen extends StatelessWidget {
                       child: IntrinsicHeight(
                         child: Column(
                           children: [
-                            const _CampusEmblem(),
-                            const SizedBox(height: 12),
-                            const Text.rich(
-                              TextSpan(children: [
-                                TextSpan(
-                                    text: 'Compli',
-                                    style:
-                                        TextStyle(color: AppColors.ustpWhite)),
-                                TextSpan(
-                                    text: 'Track',
-                                    style:
-                                        TextStyle(color: AppColors.ustpGold)),
-                              ]),
-                              style: TextStyle(
-                                  fontFamily: 'Poppins',
-                                  fontSize: 26,
-                                  fontWeight: FontWeight.w700,
-                                  height: 1.2),
-                            ),
-                            const SizedBox(height: 3),
-                            const Text(
-                              'CLAVERIA CAMPUS',
-                              style: TextStyle(
-                                  fontFamily: 'Inter',
-                                  fontSize: 11,
-                                  color: Color(0xFFB8C6DC)),
+                            const FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: UstpLogo(width: 232),
                             ),
                             SizedBox(height: compact ? 24 : 34),
                             const Text(
@@ -163,21 +141,6 @@ class _BackdropCircle extends StatelessWidget {
         height: diameter,
         decoration: const BoxDecoration(
             color: Color(0xFF102F68), shape: BoxShape.circle),
-      );
-}
-
-class _CampusEmblem extends StatelessWidget {
-  const _CampusEmblem();
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-        width: 48,
-        height: 48,
-        child: Image.asset(
-          'assets/images/ustp-logo-mark.png',
-          fit: BoxFit.contain,
-          filterQuality: FilterQuality.high,
-        ),
       );
 }
 

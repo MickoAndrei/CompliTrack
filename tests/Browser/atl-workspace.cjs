@@ -122,19 +122,28 @@ const server = http.createServer(async (req, res) => {
                         await evaluate(`document.querySelector('.admin-resource-page')._x_dataStack[0].error='Popup regression message'`);
                         await waitFor(`!!document.querySelector('.page-notification.is-error')`);
                         const notificationStarted=Date.now();
+                        const entrance=await evaluate(`document.querySelector('.page-notification').getAnimations()[0].effect.getKeyframes().map(frame=>frame.transform)`);
+                        assert.deepEqual(entrance,['translateX(24px)','translateX(0px)'],'Notice enters from the right');
+                        await evaluate(`window.noticeAnimations=[];document.querySelector('.page-notification').addEventListener('animationstart',event=>window.noticeAnimations.push(event.animationName));`);
                         assert.equal(await evaluate(`getComputedStyle(document.querySelector('.page-notice-source')).display`),'none');
                         await evaluate(`window.notify('Popup regression message','error')`);
                         assert.equal(await evaluate(`document.querySelectorAll('.page-notification').length`),1,'Duplicate notices do not stack');
-                        await waitFor(`!document.querySelector('.page-notification')`);
-                        assert.ok(Date.now()-notificationStarted>=2700 && Date.now()-notificationStarted<4200,'Notification dismisses after three seconds');
-                        await evaluate(`document.querySelector('.admin-resource-page')._x_dataStack[0].error=null;window.notify('Manual dismissal','success')`);
+                        await new Promise(resolve=>setTimeout(resolve,3200));
+                        assert.equal(await evaluate(`document.querySelectorAll('.page-notification').length`),1,'Notice stays visible beyond three seconds');
+                        await evaluate(`window.notify('Second stacked notice','success')`);
+                        assert.equal(await evaluate(`(()=>{const [first,second]=document.querySelectorAll('.page-notification');return second.offsetTop>=first.offsetTop+first.offsetHeight})()`),true,'Notices stack without overlapping');
+                        await waitFor(`!document.querySelector('.page-notification.is-error')`);
+                        assert.ok(Date.now()-notificationStarted>=5900 && Date.now()-notificationStarted<7500,'Notification dismisses after six seconds and its exit animation');
+                        assert.ok(await evaluate(`window.noticeAnimations.includes('page-notification-exit')`),'The timed exit animation runs before removal');
+                        assert.equal(await evaluate(`document.querySelector('.page-notification').style.top`),'24px','Remaining notice moves to the top slot');
+                        await evaluate(`document.querySelector('.admin-resource-page')._x_dataStack[0].error=null`);
                         await evaluate(`document.querySelector('.page-notification-close').click()`);
                         assert.equal(await evaluate(`document.querySelectorAll('.page-notification').length`),0,'Manual dismissal works');
                         await evaluate(`(()=>{const dialog=document.createElement('dialog');dialog.id='notice-test';dialog.innerHTML='<p x-page-notice role="alert">Dialog notification</p>';document.body.append(dialog);dialog.showModal()})()`);
                         await waitFor(`!!document.querySelector('#notice-test .page-notification')`);
                         assert.ok(await evaluate(`document.querySelector('#notice-test .page-notification').matches(':popover-open')`),'Popup remains in the modal top layer');
                         await evaluate(`document.querySelector('#notice-test').close();document.querySelector('#notice-test').remove()`);
-                        console.log('Shared notices: inline removal, deduplication, three-second dismissal, close button, modal popup passed');
+                        console.log('Shared notices: right entrance, stacking, six-second dismissal with exit animation, close button, and modal popup passed');
                     }
                 }
                 if(page==='archives' && width===1440) {

@@ -9,6 +9,7 @@ const collections = [
   "compliance_checks",
   "audits",
   "archive_documents",
+  "audit_plans",
   "notifications",
   "audit_logs",
   "counters",
@@ -36,7 +37,18 @@ database.archive_documents.createIndex({ fileCode: 1 }, { unique: true, name: "a
 database.archive_documents.createIndex({ departmentId: 1, uploadedByUserId: 1 }, { name: "archives_department_uploader" });
 database.archive_documents.createIndex({ checksum: 1 }, { name: "archives_checksum" });
 database.archive_documents.createIndex({ referenceStandard: 1, createdAt: -1 }, { name: "archives_standard_created" });
+database.audit_plans.createIndex(
+  { iqaNoNormalized: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { iqaNoNormalized: { $type: "string", $gt: "" } },
+    name: "audit_plans_iqa_no_unique",
+  }
+);
+database.audit_plans.createIndex({ status: 1, updatedAt: -1 }, { name: "audit_plans_status_updated" });
+database.audit_plans.createIndex({ createdBy: 1, createdAt: -1 }, { name: "audit_plans_created_by" });
 database.compliance_checks.createIndex({ checkCode: 1 }, { unique: true, name: "checks_code_unique" });
+database.compliance_checks.createIndex({ sourceResultItemKey: 1 }, { unique: true, partialFilterExpression: { sourceResultItemKey: { $type: "string" } }, name: "checks_source_result_item_unique" });
 database.audits.createIndex({ auditCode: 1 }, { unique: true, name: "audits_code_unique" });
 database.audits.createIndex({ assignmentKey: 1 }, { unique: true, sparse: true, name: "audits_assignment_key_unique" });
 database.audits.createIndex({ auditorId: 1, departmentId: 1, createdAt: -1 }, { name: "audits_auditor_department" });
@@ -58,6 +70,6 @@ database.audit_logs.createIndex({ category: 1, outcome: 1, createdAt: -1, _id: -
 database.personal_access_tokens.createIndex({ token: 1 }, { unique: true, name: "personal_access_tokens_token_unique" });
 database.personal_access_tokens.createIndex({ tokenable_id: 1 }, { name: "personal_access_tokens_tokenable_id" });
 database.password_reset_tokens.createIndex({ email: 1 }, { unique: true, name: "password_reset_tokens_email_unique" });
-database.password_reset_tokens.createIndex({ createdAt: 1 }, { expireAfterSeconds: 600, name: "password_reset_tokens_created_ttl" });
+database.password_reset_tokens.createIndex({ createdAt: 1 }, { expireAfterSeconds: 86400, name: "password_reset_tokens_created_ttl" });
 
 print(`Initialized ${database.getName()} with ${collections.length} collections and indexes.`);

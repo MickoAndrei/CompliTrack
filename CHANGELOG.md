@@ -2,11 +2,107 @@
 
 All notable changes to CompliTrack are documented here.
 
+## [Unreleased] - 2026-12-13
+
+### Added
+
+- Super Admins can select All Users or All ATL Admins under All Departments/Offices. All Users includes active accounts across all four roles except the sender. Broadcast confirmations distinguish inbox recipients from phone alerts queued.
+- Added mobile workspaces for audit plans, audit reviews, corrective actions, reports, users, QMS documents and role-specific help. Auditors can preview DPMs and evidence, record evaluations and follow up on corrective actions.
+- System Settings shows the installed app version and build number. GitHub Actions uses the release version and APK workflow run number for Android builds.
+
+### Changed
+
+- Updated the ATL Admin and Auditor dashboards, navigation, filters, scrolling, profiles and notification views. Added CompliTrack launcher icons and an Android notification icon.
+- Android alerts now show the event title and a short preview. Switching accounts refreshes the phone registration and clears previous alerts.
+- CompliTrack startup and shutdown now manage the push queue worker, including during database switches.
+
+### Fixed
+
+- Login and password reset forms now validate missing input before submitting.
+- The APK workflow now generates the missing Android Firebase client configuration from tracked project settings. Consolidated duplicate APK builds.
+
+## [Unreleased] - 2026-12-12
+
+### Added
+
+- Android users can receive Firebase Cloud Messaging push notifications for new CompliTrack inbox activity, including evidence requests and admin broadcasts. Alerts keep audit details inside CompliTrack and open the signed-in recipient’s inbox.
+- Added Android push registration and retry status in System Settings. Device registration is tied to the signed-in account and removed on sign-out.
+
+### Fixed
+
+- Structured broadcasts now queue pushes for newly created notifications. Retrying a broadcast does not queue a duplicate push.
+
+## [Unreleased] - 2026-12-11
+
+### Changed
+
+- Set the password reset minimum to eight characters in the web and Flutter forms and in the server validation.
+- Compacted the Auditor Corrective Actions list. Search and filters sit at the top with the summary note directly underneath. Shorter rows and compact pagination make room for more records.
+
+- Refined the web audit plan, schedule, review queue, and role dashboards with denser tables, clearer actions, and responsive filters and pagination.
+- Added an approval step for new corrective action reports (CARs). The auditor drafts Part 1, the Audit Team Leader classifies and issues it, and the assigned auditee acknowledges receipt before submitting a corrective action response.
+- Updated audit workspaces, evidence requests, CAR history, and results details. Auditors can see the DPM revisions pinned to each assignment and attach immediate-correction evidence before plan approval.
+
+- Updated the Flutter Super Admin dashboard with a fixed title, compact metrics, a database overview, and current service health. Added a pill navigation bar with a More menu and shared CompliTrack branding with an unread notification badge.
+- Reworked mobile User Management and Organizational Registry into searchable, sortable tables with filters and pagination. Expanded user details and replaced Add Department with organization registration.
+- Compacted Document Storage, Roles & Permissions, and Notifications. Linked storage Help directly to Help & Standards and aligned the mobile broadcast form and review step with the web announcement workflow.
+
+### Fixed
+
+- Kept legacy account activation links working, added a branded recovery page for unavailable invitations, and allowed administrators to resend activation links while setup is pending.
+- Fixed how the Auditee dashboard and My Audit Results select, count, sort, and display scoped findings and linked CARs. Audit evidence notifications now open the relevant corrective action record when one exists.
+- Fixed notification loading and kept broadcast forms scrollable without an animated scrollbar. Kept growth chart labels inside their card.
+
+## [Unreleased] - 2026-12-05
+
+### Added
+
+- Added an IQA cluster registry, cluster membership history, cluster-based campus coverage, and supporting account, scope, and eligibility controls. Institutional governance enforcement is deferred by default; see `docs/ORGANIZATION_GOVERNANCE_DEFERRAL.md`.
+- Added multi-campus audit-plan preparation, a plan-specific audit team and secretary, and a daily schedule with audit sessions, meetings, automatic lunch, and printable tables. Schedule selectors offer hourly times from 8:00 AM to 4:00 PM and preserve existing saved times.
+- Added reusable filter popovers, compact table controls, contextual row menus, and responsive coverage for organization, user, activity-log, and audit-plan screens.
+
+### Changed
+
+- Refined the organization hierarchy and account affiliation controls, including campus and college selection, campus-level cluster relationships, and department / office units.
+- Improved audit-plan editing with numbered objectives and scope items, covered-unit selection, IQA number and title, single-auditor session selection from the current plan team, and clearer date and status display.
+- Updated the Super Admin dashboard and user management, including compact KPI cards, sticky table controls, and account setup feedback.
+- Removed the standalone audit-assignment management page; plan scheduling and existing assigned-audit workflows remain separate from authorization and publication.
+
+### Fixed
+
+- Prevented long audit-plan statuses from overlapping row actions and avoided repeating the secretary on every daily schedule.
+- Improved handling of account setup delivery, archive storage failures, organization changes, and assignment coverage while preserving existing records.
+
+### Current limitation
+
+- Submitted schema-2 audit plans can record external authorization evidence, but evidence verification and publication remain unavailable until an institutional verification procedure is established. Recording evidence does not activate assignments.
+
 ## [Unreleased] - 2026-11-26
 
 ### Fixed
 
 - Fixed **Clear all** for Super Admin, Admin, Auditor, and Auditee accounts. Read and unread notifications now stay cleared from the bell and inbox after a refresh. The Auditee dashboard also removes cleared notifications from Recent Activity immediately.
+
+## [Unreleased] - 2026-11-24
+
+### Added
+
+- Added Super Admin controls for switching between local and remote MongoDB targets, with connection checks, restart handling, and maintenance documentation.
+- Added document scanning to mobile evidence uploads, along with mobile directory and corrective-action improvements.
+- Added shared page-size controls and table sorting, with browser, backend, mobile, and database-switch regression coverage.
+
+### Changed
+
+- Refined Audit Assignments and Corrective Action Monitoring with clearer numeric date formats, compact tables and summary cards, updated pagination, and sticky register controls and column headings.
+- Matched audit review and corrective-action detail tabs to the System Activity Logs style, and reduced spacing in ATL department and user tables.
+- Added a shared Profile and Logout menu to the portal header, removed the Auditee sidebar Profile link, and aligned profile role and responsibility details.
+- Refined the Super Admin and ATL dashboards, audit-plan screens, user management, and mobile department management.
+
+### Fixed
+
+- Corrected the profile photo camera control for Auditor and Auditee accounts and improved the layout of long responsibility labels.
+- Improved audit workflow and QMS archive handling, mobile corrective-action data fetching, and logout across database targets.
+- Updated database-switch restart and connection handling, tunnel assets, and user pagination behavior.
 
 ## [Unreleased] - 2026-11-18
 
@@ -278,3 +374,14 @@ All notable changes to CompliTrack are documented here.
 - Updated sidebar and header profile images to use each signed-in user’s uploaded photo, with initials as the fallback.
 
 
+
+## [Unreleased] - 2026-12-09
+
+### Added
+
+- Added a role-aware notification Action Center with All, Requires action, and Unread filters, true workflow-backed action counts, exact record navigation, legacy evidence-request deep-link support, and an unavailable-record state when access or the target no longer exists.
+- Added Super Admin notifications when an audit plan is submitted for authorization, with deduplicated notices and a link to the submitted plan.
+
+### Fixed
+
+- Preserved tab-specific session routing when opening notifications and prevented repeated clicks from triggering duplicate navigation.

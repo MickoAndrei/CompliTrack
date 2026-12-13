@@ -1,4 +1,7 @@
-import 'dart:ui';
+import 'dart:ui' as ui;
+import '../../core/constants/app_colors.dart';
+import 'current_user_avatar.dart';
+import 'dashboard_heading.dart';
 
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
@@ -13,7 +16,16 @@ class ProfilePictureDialog extends StatefulWidget {
   const ProfilePictureDialog({super.key});
 
   static Future<bool?> show(BuildContext context) {
-    return showDialog<bool>(
+    return showModalBottomSheet<bool>(
+      useRootNavigator: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      constraints: const BoxConstraints(maxWidth: 500),
+      sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
+          ? AnimationStyle.noAnimation
+          : null,
       context: context,
       barrierColor: const Color(0x660F172A),
       builder: (_) => const ProfilePictureDialog(),
@@ -25,7 +37,7 @@ class ProfilePictureDialog extends StatefulWidget {
 }
 
 class _ProfilePictureDialogState extends State<ProfilePictureDialog> {
-  static const _navy = Color(0xFF0F172A);
+  bool _picking = false;
   static const _gold = Color(0xFFFFC72C);
   static const _maxFileSize = 2 * 1024 * 1024;
   final _authRepository = AuthRepository();
@@ -35,8 +47,11 @@ class _ProfilePictureDialogState extends State<ProfilePictureDialog> {
   bool _isSaving = false;
 
   Future<void> _choosePhoto() async {
-    if (_isSaving) return;
-    setState(() => _errorMessage = null);
+    if (_isSaving || _picking) return;
+    setState(() {
+      _errorMessage = null;
+      _picking = true;
+    });
 
     try {
       final file = await FilePicker.pickFile(
@@ -61,6 +76,15 @@ class _ProfilePictureDialogState extends State<ProfilePictureDialog> {
         setState(() => _errorMessage = 'Choose an image up to 2 MB.');
         return;
       }
+      final codec = await ui.instantiateImageCodec(bytes,
+          targetWidth: 256, allowUpscaling: false);
+      try {
+        final frame = await codec.getNextFrame();
+        frame.image.dispose();
+      } finally {
+        codec.dispose();
+      }
+      if (!mounted) return;
       setState(() {
         _photoBytes = bytes;
         _fileName = file.name;
@@ -70,11 +94,12 @@ class _ProfilePictureDialogState extends State<ProfilePictureDialog> {
         setState(
             () => _errorMessage = error.message ?? 'Unable to choose a photo.');
       }
-    } on Exception catch (error) {
-      if (mounted) {
-        setState(
-            () => _errorMessage = 'Unable to read the selected photo: $error');
-      }
+    } on Exception {
+      if (mounted)
+        setState(() => _errorMessage =
+            'Unable to read this picture. Choose another image.');
+    } finally {
+      if (mounted) setState(() => _picking = false);
     }
   }
 
@@ -114,202 +139,119 @@ class _ProfilePictureDialogState extends State<ProfilePictureDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
-      child: Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 360),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: const Color(0xFFD8E0E9), width: 2),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x260F172A),
-                  blurRadius: 28,
-                  offset: Offset(0, 12),
-                ),
-              ],
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFCBD5E1),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Profile Picture',
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: _navy,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Choose a JPG, PNG or WebP, up to 2 MB.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 13,
-                    color: Color(0xFF0F172A),
-                  ),
-                ),
-                const SizedBox(height: 28),
-                Container(
-                  width: 36,
-                  height: 36,
-                  padding: const EdgeInsets.all(2),
-                  decoration: const BoxDecoration(
-                    color: _gold,
-                    shape: BoxShape.circle,
-                  ),
-                  child: ClipOval(
-                    child: _photoBytes == null
-                        ? const ColoredBox(
-                            color: Color(0xFFF1F5F9),
-                            child: Icon(
-                              Icons.person,
-                              size: 25,
-                              color: Color(0xFFCBD5E1),
-                            ),
-                          )
-                        : Image.memory(_photoBytes!, fit: BoxFit.cover),
-                  ),
-                ),
-                const SizedBox(height: 32),
-                Material(
-                  color: const Color(0xFFF3F6FA),
-                  borderRadius: BorderRadius.circular(14),
-                  child: InkWell(
-                    onTap: _isSaving ? null : _choosePhoto,
-                    borderRadius: BorderRadius.circular(14),
-                    child: SizedBox(
-                      width: double.infinity,
-                      height: 104,
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(
-                            Icons.file_upload_outlined,
-                            size: 34,
-                            color: Color(0xFF9CA3AF),
-                          ),
-                          const SizedBox(height: 12),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: Text(
-                              _fileName ?? 'Choose a photo or drop it here',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 13,
-                                color: _navy,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                if (_errorMessage != null) ...[
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      _errorMessage!,
-                      style: const TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 12,
-                        color: Color(0xFFB91C1C),
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 24),
-                Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 44,
-                        child: OutlinedButton(
-                          onPressed: _isSaving
+    final photo = _photoBytes;
+    final busy = _isSaving || _picking;
+    final auth = context.watch<AuthProvider>();
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    return PopScope(
+        canPop: !busy,
+        child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(children: [
+                        const Expanded(
+                            child:
+                                DashboardHeading.workspace('Upload Picture')),
+                        IconButton(
+                            tooltip: 'Close',
+                            onPressed: busy
+                                ? null
+                                : () => Navigator.pop(context, false),
+                            icon: const Icon(Icons.close_rounded))
+                      ]),
+                      const SizedBox(height: 16),
+                      Center(
+                          child: Semantics(
+                              label: photo == null
+                                  ? 'Current profile picture'
+                                  : 'New picture preview',
+                              image: true,
+                              child: AnimatedSwitcher(
+                                  duration: reduced
+                                      ? Duration.zero
+                                      : const Duration(milliseconds: 180),
+                                  child: photo == null
+                                      ? CurrentUserAvatar(
+                                          key: ValueKey(auth.currentUser?.id),
+                                          radius: 62,
+                                          avatarVersion: auth.avatarVersion)
+                                      : Container(
+                                          key: ObjectKey(photo),
+                                          height: 128,
+                                          width: 128,
+                                          padding: const EdgeInsets.all(2),
+                                          decoration: const BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              color: _gold),
+                                          child: ClipOval(
+                                              child: Image.memory(photo,
+                                                  fit: BoxFit.cover)))))),
+                      const SizedBox(height: 16),
+                      if (photo != null)
+                        Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Text(_fileName!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.titleSmall)),
+                      Text('JPG, PNG or WebP · Up to 2 MB',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodyMedium
+                              ?.copyWith(color: const Color(0xff516480))),
+                      if (_errorMessage != null)
+                        Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: Semantics(
+                                liveRegion: true,
+                                child: Text(_errorMessage!,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                        color: AppColors.error)))),
+                      const SizedBox(height: 22),
+                      if (photo != null) ...[
+                        OutlinedButton.icon(
+                            onPressed: busy ? null : _choosePhoto,
+                            style: OutlinedButton.styleFrom(
+                                minimumSize: const Size.fromHeight(48),
+                                foregroundColor: AppColors.ustpNavy),
+                            icon: const Icon(Icons.photo_library_outlined,
+                                size: 20),
+                            label: const Text('Choose another picture')),
+                        const SizedBox(height: 10)
+                      ],
+                      FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                              minimumSize: const Size.fromHeight(50),
+                              backgroundColor: AppColors.ustpNavy),
+                          onPressed: busy
                               ? null
-                              : () => Navigator.of(context).pop(false),
-                          style: OutlinedButton.styleFrom(
-                            backgroundColor: const Color(0xFFF1F5F9),
-                            foregroundColor: _navy,
-                            side: const BorderSide(color: Color(0xFFDCE4ED)),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                          ),
-                          child: const Text(
-                            'Cancel',
-                            style: TextStyle(
-                              fontFamily: 'Inter',
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: SizedBox(
-                        height: 44,
-                        child: ElevatedButton(
-                          onPressed: _isSaving ? null : _savePhoto,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: _gold,
-                            foregroundColor: _navy,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                          ),
-                          child: _isSaving
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: _navy,
-                                  ),
-                                )
-                              : const Text(
-                                  'Save Photo',
-                                  style: TextStyle(
-                                    fontFamily: 'Inter',
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
+                              : photo == null
+                                  ? _choosePhoto
+                                  : _savePhoto,
+                          icon: busy
+                              ? const SizedBox.square(
+                                  dimension: 18,
+                                  child:
+                                      CircularProgressIndicator(strokeWidth: 2))
+                              : Icon(
+                                  photo == null
+                                      ? Icons.photo_library_outlined
+                                      : Icons.check_rounded,
+                                  size: 20),
+                          label: Text(_isSaving
+                              ? 'Saving…'
+                              : _picking
+                                  ? 'Opening…'
+                                  : photo == null
+                                      ? 'Choose Picture'
+                                      : 'Save Picture'))
+                    ]))));
   }
 }

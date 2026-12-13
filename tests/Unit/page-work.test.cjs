@@ -39,7 +39,7 @@ test('notification reads coalesce only in flight and never cross an account boun
         const first = readNotifications({ unread: true, perPage: 1 });
         assert.equal(first, readNotifications({ perPage: 1, unread: true }));
         assert.equal(requests.length, 1);
-        requests[0].resolve({ data: { meta: { total: 4 } } }); await first;
+        requests[0].resolve({ data: { data: [], meta: { total: 4 } } }); await first;
         const next = readNotifications({ unread: true, perPage: 1 });
         assert.notEqual(first, next, 'Completed authorization-sensitive responses must not be cached');
         document.body.dataset.userId = 'account-two';

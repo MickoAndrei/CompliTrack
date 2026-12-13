@@ -17,3 +17,44 @@ body[data-portal-role]:not([data-portal-role=""]) :is(
 body[data-portal-role]:not([data-portal-role=""]) :is(button, input, select, textarea) {
     font-family: inherit;
 }
+
+/* Share a type scale across the four role dashboards. */
+body[data-portal-role] #main-content > :is(.sa-overview, .atl-workspace, .ad-v2, .auditee-dashboard) {
+    --dashboard-kpi-size: 26px;
+    font-size: 13px;
+
+    & :is(.sa-stat .metric-info, .stats-grid .admin-stat-number, .ad-kpi strong, .auditee-metric-card .metric-number) {
+        font-size: var(--dashboard-kpi-size);
+        line-height: 1.2;
+    }
+
+    & :is(.sa-panel > header h3, .atl-card h2, .ad-card h2, .dashboard-section-heading h2) {
+        font-size: 16px;
+        line-height: 1.35;
+    }
+
+    & :is(.sa-attention-copy strong, .sa-attention-empty strong, .sa-activity strong, .atl-compliance-row h3, .ad-row-copy, .dashboard-record h3) {
+        font-size: 14px;
+        line-height: 1.4;
+    }
+
+    & :is(
+        .sa-panel > header p, .sa-panel > header a, .sa-attention-action, .sa-attention-detail,
+        .atl-section-heading .atl-muted, .atl-card .atl-secondary, .atl-assignment-link .attention-button,
+        .ad-chart-card > .ad-muted, .ad-link, .ad-empty, .dashboard-section-heading > a,
+        .dashboard-action-link, .dashboard-record p, .dashboard-empty p
+    ) {
+        font-size: 13px;
+    }
+
+    & :is(
+        .sa-stat .metric-label, .stats-grid .admin-stat-label, .ad-kpi .ad-muted, .auditee-metric-card .metric-label,
+        time, .sa-attention-count, .sa-attention-status, .atl-status, .ad-pill, .dashboard-badge
+    ) {
+        font-size: 12px;
+    }
+
+    @media (max-width: 767px) {
+        --dashboard-kpi-size: 20px;
+    }
+}

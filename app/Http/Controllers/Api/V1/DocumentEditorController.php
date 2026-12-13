@@ -51,7 +51,6 @@ class DocumentEditorController extends Controller
 
     public function start(Request $request, string $id, DocumentEditorToken $tokens)
     {
-        abort_unless(config('documents.url') && strlen((string) config('documents.secret')) >= 32, 503, 'ONLYOFFICE is not configured. Run the existing document service startup script.');
         $request->validate(['mode' => 'sometimes|in:edit,view']);
         $document = app(QmsAuditArchive::class)->applyContext(app(QmsArchiveAccess::class)->documents($request->user()), $request->user(), $request)
             ->where('_id', MongoId::parse($id))->firstOrFail();
@@ -60,6 +59,7 @@ class DocumentEditorController extends Controller
         abort_unless($access->visible($request->user(), $document, $context), 403);
         $mode = $request->input('mode', 'edit');
         abort_if($mode === 'edit' && !$access->canEdit($request->user(), $document), 403, 'You have read-only access to this document.');
+        abort_unless(config('documents.url') && strlen((string) config('documents.secret')) >= 32, 503, 'ONLYOFFICE is not configured. Run the existing document service startup script.');
         $extension = strtolower(pathinfo($document->originalName, PATHINFO_EXTENSION));
         abort_unless(($document->recordType ?: 'file') === 'file' && isset(DocumentEditorAccess::TYPES[$extension]), 422, 'Open a PDF, DOCX, XLSX or PPTX file.');
         $anchor = $this->versions($document)->orderBy('versionNumber')->orderBy('createdAt')->firstOrFail();

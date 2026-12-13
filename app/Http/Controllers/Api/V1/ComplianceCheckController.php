@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ComplianceCheck;
 use App\Models\Department;
 use App\Models\User;
+use App\Services\CarRegister;
 use App\Services\ComplianceCheckService;
 use App\Services\RoleScopeService;
 use App\Support\MongoId;
@@ -107,6 +108,54 @@ class ComplianceCheckController extends Controller
         return response()->json(['data' => $this->serialize($check)]);
     }
 
+    public function verify(Request $request, string $id, \App\Services\CorrectiveActionWorkflow $workflow)
+    {
+        $data = $request->validate([
+            'version' => 'required|integer|min:0', 'result' => 'required|in:pass,fail',
+            'method' => 'required|in:documentary,on-site,physical-original,interview-process',
+            'remarks' => 'required|string|min:10|max:5000', 'additionalAction' => 'nullable|string|max:5000',
+        ]);
+        $check = ComplianceCheck::where('_id', MongoId::parse($id))->firstOrFail();
+        $check = $workflow->verify($request->user(), $check, $data, $request);
+
+        return response()->json(['data' => $this->serialize($check),
+            'message' => $data['result'] === 'pass' ? 'Closure recommended for ATL review; the CAR is not officially closed.' : 'Verification failed and further action is required.']);
+    }
+
+    public function reviewPlan(Request $request, string $id, \App\Services\CorrectiveActionWorkflow $workflow)
+    {
+        $data = $request->validate([
+            'version' => 'required|integer|min:1', 'decision' => 'required|in:approve,return',
+            'remarks' => 'required_if:decision,return|nullable|string|max:5000',
+        ]);
+        $check = $this->scopes->checks($request->user())->where('_id', MongoId::parse($id))->firstOrFail();
+        $workflow->reviewPlan($request->user(), $check, $data, $request);
+        $message = $data['decision'] === 'approve' ? 'Action plan approved.' : 'Action plan returned for revision.';
+
+        return $request->expectsJson() ? response()->json(['message' => $message])
+            : redirect('/auditor/corrective-actions')->with('status', $message);
+    }
+
+    public function recordClosure(Request $request, string $id, \App\Services\CorrectiveActionWorkflow $workflow)
+    {
+        $actor = $request->user();
+        $check = app(CarRegister::class)->scope($actor)->where('_id', MongoId::parse($id))->firstOrFail();
+        $data = $request->validate([
+            'version' => 'required|integer|min:0', 'closedDate' => 'required|date_format:Y-m-d',
+            'approvalReference' => 'required|string|max:500', 'remarks' => 'required|string|max:5000',
+        ]);
+        $check = $workflow->recordClosure($actor, $check, $data, $request);
+        if ($request->is('api/v1/admin/cars/*/closure')) {
+            return response()->json(['message' => 'Official CAR closure recorded.']);
+        }
+        if ($request->expectsJson()) {
+            return response()->json(['data' => $this->serialize($check), 'message' => 'Official CAR closure recorded.']);
+        }
+
+        return redirect('/admin/compliance-records?monitor=1&car='.$check->getKey().'&carTab=verification#car-history')
+            ->with('status', 'Official CAR closure recorded.');
+    }
+
     public function update()
     {
         abort(405, 'Compliance checks can only be changed through the status endpoint.');
@@ -136,12 +185,8 @@ class ComplianceCheckController extends Controller
         $canAct = (int) $actor->roleId === 2
             && preg_match('/^[a-f0-9]{24}$/i', (string) $check->departmentId)
             && $this->scopes->canAccessDepartment($actor, MongoId::parse((string) $check->departmentId));
-        $transitions = $canAct ? ComplianceCheckService::allowedTransitions($check) : [];
-        if (!app(\App\Services\CarPermissions::class)->allows($actor, \App\Services\CarPermissions::VERIFY)
-            || !app(\App\Services\CarPermissions::class)->allows($actor, \App\Services\CarPermissions::CLOSE)) {
-            $transitions = array_values(array_diff($transitions, ['closed']));
-        }
-        $data['allowedTransitions'] = $transitions;
+        $data['allowedTransitions'] = $canAct ? ComplianceCheckService::allowedTransitions($check) : [];
+        $data['recordVersion'] = (int) ($check->recordVersion ?? 0);
 
         return $data;
     }

@@ -177,7 +177,7 @@ class QmsAuditArchiveMongoTest extends TestCase
         $newPath = $this->path($plan, $replacement, $unit);
         $this->actingAs($replacement)->getJson('/api/v1/documents/audit-folders?'.http_build_query($newPath))->assertOk();
         $this->getJson('/api/v1/documents/'.$allowed->getKey().'?'.http_build_query($newPath))->assertOk();
-        $replacement->update(['assignedDepartmentIds' => []]);
+        $audit->update(['status' => 'revoked']);
         $this->actingAs($replacement->fresh())->getJson('/api/v1/documents/'.$allowed->getKey().'?'.http_build_query($newPath))->assertNotFound();
         $this->assertNotNull($audit->fresh()); $this->assertNotNull($allowed->fresh());
     }

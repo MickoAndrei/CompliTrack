@@ -14,14 +14,14 @@ const rows = Array.from({ length: 12 }, (_, index) => ({
     finding: 'An inspection record is missing.', auditorRemarks: 'Original register inspected on site.',
     departmentId: 'engineering', departmentName: 'Engineering', auditeeName: 'Responsible Auditee', auditorName: 'Assigned Auditor',
     referenceStandard: 'ISO 9001 clause 9.2', correctiveStatus: 'in_progress', displayStatus: 'awaiting_verification', statusLabel: 'Awaiting Verification',
-    createdAt: '2026-11-01T10:00:00Z', dueDate: '2026-11-20T10:00:00Z', allowedTransitions: ['closed'],
+    createdAt: '2026-11-01T10:00:00Z', dueDate: '2026-11-20T10:00:00Z', allowedTransitions: [], canVerify: true, recordVersion: 3, workflowVersion: 2,
     evidence: [{ id: id(99), name: 'Inspection evidence.pdf', canDownload: true }],
     responses: [{ method: 'physical-original', notes: 'Signed original available for inspection', availability: 'available', at: '2026-11-03T10:00:00Z', actor: 'Responsible Auditee' }],
     timeline: [
         { label: 'Open', kind: 'status', state: 'completed', at: '2026-11-01T10:00:00Z', actor: 'Assigned Auditor', role: 'Auditor' },
         { label: 'Returned for revision', kind: 'status', state: 'completed', returned: true, at: '2026-11-02T10:00:00Z', actor: 'Assigned Auditor', remarks: 'Provide the signed original' },
         { label: 'Corrective evidence resubmitted — Awaiting Verification', kind: 'evidence', state: 'current', at: '2026-11-03T10:00:00Z', actor: 'Responsible Auditee' },
-        { label: 'Awaiting auditor verification', kind: 'upcoming', state: 'upcoming', at: null, actor: null },
+        { label: 'Closure recommendation or further action', kind: 'upcoming', state: 'upcoming', at: null, actor: null },
     ],
 }));
 let origin;
@@ -36,9 +36,16 @@ const server = http.createServer((request, response) => {
         const page = Math.min(Number(url.searchParams.get('page') || 1), Math.max(1, Math.ceil(filtered.length / 10)));
         return json(response, { data: filtered.slice((page - 1) * 10, page * 10), summary: { total: rows.length, inProgress: 0, awaitingVerification: rows.filter(row => row.displayStatus === 'awaiting_verification').length, closed: rows.filter(row => row.correctiveStatus === 'closed').length }, departments: [{ id: 'engineering', name: 'Engineering' }], meta: { total: filtered.length, currentPage: page, lastPage: Math.max(1, Math.ceil(filtered.length / 10)) } });
     }
-    const match = /^\/api\/v1\/compliance-checks\/([a-f0-9]+)(\/status)?$/.exec(url.pathname);
+    const match = /^\/api\/v1\/compliance-checks\/([a-f0-9]+)(\/(?:status|verification))?$/.exec(url.pathname);
     if (match) {
         const row = rows.find(row => row._id === match[1]);
+        if (request.method === 'POST' && match[2] === '/verification') {
+            let body = ''; request.on('data', data => { body += data; }); request.on('end', () => {
+                const data = JSON.parse(body); assert.equal(data.result, 'pass'); assert.equal(data.version, 3); assert.ok(data.remarks);
+                row.correctiveStatus = row.displayStatus = 'closure_recommended'; row.statusLabel = 'Closure Recommended'; row.canVerify = false; row.recordVersion = 4;
+                json(response, { data: row, message: 'Closure recommended for ATL review; the CAR is not officially closed.' });
+            }); return;
+        }
         if (request.method === 'PATCH') {
             let body = ''; request.on('data', data => { body += data; }); request.on('end', () => {
                 const data = JSON.parse(body); assert.ok(data.remarks); assert.equal(data.correctiveStatus, 'closed');
@@ -58,7 +65,7 @@ const server = http.createServer((request, response) => {
 });
 (async () => {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); origin = `http://127.0.0.1:${server.address().port}`;
-    const profile = fs.mkdtempSync(path.join(directory, 'edge-'));
+    const { profile, remove } = require('./temporary-edge-profile.cjs')(directory);
     const browser = spawn('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', ['--headless', '--disable-gpu', '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { windowsHide: true, stdio: 'ignore' });
     let socket;
     try {
@@ -80,6 +87,27 @@ const server = http.createServer((request, response) => {
             await send('Page.navigate', { url: origin }, sessionId);
             await waitFor(`window.Alpine && document.querySelectorAll('.car-record').length === 10 && !${app}.loading`);
             assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, `List ${width}px fits`);
+            for (const theme of ['light', 'dark']) {
+                await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
+                const controls = await evaluate(`(() => {
+                    const search = document.querySelector('.car-search');
+                    const input = search.querySelector('input');
+                    const popover = document.querySelector('.ct-filter-popover');
+                    const summary = popover.querySelector('summary');
+                    const style = getComputedStyle(popover);
+                    return { padding: style.padding, border: style.borderTopWidth,
+                        inputBackground: getComputedStyle(input).backgroundColor,
+                        heightDifference: Math.abs(search.getBoundingClientRect().height - summary.getBoundingClientRect().height) };
+                })()`);
+                assert.equal(controls.padding, '0px', `${theme}: filter wrapper has no padding`);
+                assert.equal(controls.border, '0px', `${theme}: filter wrapper has no border`);
+                assert.equal(controls.inputBackground, 'rgba(0, 0, 0, 0)', `${theme}: search has one background`);
+                assert.ok(controls.heightDifference < 3, `${theme}: search and filter controls align`);
+            }
+            await evaluate("document.querySelector('.ct-filter-popover summary').click()");
+            assert.equal(await evaluate("document.querySelector('.ct-filter-popover').open"), true, 'Filters and sort opens');
+            assert.equal(await evaluate("(()=>{const r=document.querySelector('.ct-filter-popover-panel').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth})()"), true, `Filters ${width}px fit`);
+            await evaluate("document.querySelector('.ct-filter-popover summary').click()");
             assert.equal(await evaluate("document.querySelector('.car-record .car-status').getAttribute('data-status')"), 'awaiting_verification');
             assert.equal(await evaluate("document.querySelectorAll('.car-record select').length"), 0);
             await evaluate("document.querySelector('.car-record button').focus(); document.querySelector('.car-record button').click()");
@@ -94,21 +122,33 @@ const server = http.createServer((request, response) => {
             await waitFor("!document.querySelector('.car-dialog').open");
             assert.equal(await evaluate("document.activeElement === document.querySelector('.car-record button')"), true, 'Closing details restores focus to its record');
         }
-        await evaluate(`${app}.load(2)`); await waitFor(`${app}.page === 2 && !${app}.loading`);
+        const pagination = '.car-records .app-pagination-compact';
+        assert.equal(await evaluate(`document.querySelector('${pagination} .app-pagination-total').textContent`), '12 records · Page 1 of 2');
+        await evaluate(`document.querySelector('${pagination} button:last-child').click()`);
+        await waitFor(`${app}.page === 2 && !${app}.loading`);
+        assert.equal(await evaluate(`document.querySelector('${pagination} .app-pagination-total').textContent`), '12 records · Page 2 of 2');
         assert.equal(await evaluate("document.querySelectorAll('.car-record').length"), 2);
-        await evaluate(`${app}.search='register 12'; ${app}.departmentId='engineering'; ${app}.status='awaiting_verification'; ${app}.load(1)`);
+        await evaluate(`${app}.search='register 12'; ${app}.departmentId='engineering'; ${app}.status='awaiting_verification'; ${app}.sort='due'; ${app}.load(1)`);
         await waitFor(`${app}.rows.length === 1 && !${app}.loading`);
         assert.equal(requests.filter(request => request.path === '/api/v1/compliance-checks').at(-1).params.departmentId, 'engineering');
+        assert.equal(requests.filter(request => request.path === '/api/v1/compliance-checks').at(-1).params.sort, 'due');
         await evaluate("document.querySelector('.car-record button').click()"); await waitFor(`${app}.detail && !${app}.detailLoading`);
-        await evaluate(`${app}.remarks='Verified original inspection register'; ${app}.submitTransition()`);
-        await waitFor(`${app}.detail?.correctiveStatus === 'closed' && !${app}.saving`);
-        assert.equal(requests.filter(request => request.method === 'PATCH').length, 1);
-        assert.equal(await evaluate(`${app}.rows.length`), 0, 'Closed record leaves Awaiting Verification filter');
+        await evaluate(`${app}.remarks='Verified original inspection register and effectiveness'; ${app}.verificationResult='pass'; ${app}.verificationMethod='physical-original'; ${app}.submitTransition()`);
+        await waitFor(`${app}.detail?.correctiveStatus === 'closure_recommended' && !${app}.saving`);
+        assert.equal(requests.filter(request => request.method === 'POST' && request.path.endsWith('/verification')).length, 1);
+        assert.equal(await evaluate(`${app}.notice.includes('not officially closed')`), true);
+        assert.equal(await evaluate(`${app}.rows.length`), 0, 'Recommended record leaves Awaiting Verification filter');
         await evaluate("document.querySelector('.car-files [data-evidence-preview]').click()");
         await waitFor("document.querySelector('#evidence-preview-modal').open");
         assert.equal(await evaluate("document.querySelector('.car-dialog').open"), true, 'Preview preserves CAR details');
         assert.deepEqual(exceptions, [], 'No JavaScript exceptions');
-        console.log('Passed CAR browser checks: cards, read-only badges, details, timeline, pagination, filters, verification, evidence preview, 1440/768/390/320px.');
+        console.log('Passed CAR browser checks: cards, read-only badges, details, timeline, pagination, filters, closure recommendation without closure, evidence preview, 1440/768/390/320px.');
         await send('Browser.close');
-    } finally { socket?.close(); browser.kill(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+    } finally {
+        socket?.close();
+        browser.kill();
+        server.closeAllConnections();
+        await new Promise(resolve => server.close(resolve));
+        await remove();
+    }
 })().catch(error => { console.error(error); process.exitCode = 1; });

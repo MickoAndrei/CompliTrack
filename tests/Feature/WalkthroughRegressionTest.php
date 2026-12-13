@@ -9,6 +9,7 @@ use Tests\TestCase;
 
 class WalkthroughRegressionTest extends TestCase
 {
+    use \Tests\Support\ConfiguresPilotRegistry;
     private ?string $database = null;
     private Department $unit;
     private User $atl;
@@ -25,8 +26,9 @@ class WalkthroughRegressionTest extends TestCase
         $this->withoutVite();
         $this->unit = Department::create(['departmentName' => 'Information Technology', 'departmentCode' => 'CET-IT',
             'collegeName' => 'CET', 'unitType' => 'academic_department', 'ownershipVerified' => true, 'isActive' => true]);
+        $this->configurePilotRegistry([$this->unit]);
         $this->atl = $this->user(1); $this->auditor = $this->user(2); $this->auditee = $this->user(3);
-        Role::create(['roleId' => 2, 'permissions' => ['cars.verify', 'cars.close']]);
+        Role::create(['roleId' => 2, 'permissions' => ['cars.verify']]);
     }
 
     protected function tearDown(): void
@@ -55,7 +57,7 @@ class WalkthroughRegressionTest extends TestCase
         $before = $car->fresh()->getRawOriginal();
         $url = '/auditee/finding-details/'.$car->getKey();
         $fragment = $this->actingAs($this->auditee)->get($url, ['X-Requested-With' => 'XMLHttpRequest'])->assertOk()
-            ->assertSee('Nov 4, 2026 1:42:20 PM PST (UTC+08:00)')->assertSee('2026-11-04T05:42:20.123000Z')->assertSee('Deadline: Nov 5, 2026')
+            ->assertSee('Nov 4, 2026 1:42:20 PM PHT (UTC+08:00)')->assertSee('2026-11-04T05:42:20.123000Z')->assertSee('Deadline: Nov 5, 2026')
             ->assertDontSee('5:42:20 AM')->assertDontSee('UTC</time>', false);
         $standalone = $this->get($url)->assertRedirect('/auditee/my-findings?detail='.$car->getKey());
         $index = $this->get('/auditee/my-findings?detail='.$car->getKey())->assertOk()->assertSee('data-result-modal-open', false);
@@ -69,7 +71,7 @@ class WalkthroughRegressionTest extends TestCase
                     'review' => ['feedback' => 'Historical review', 'at' => $instant]]]]]]);
         $history = $this->get('/auditee/evidence-requests?auditId='.$audit->getKey().'&requestId='.$requestId,
             ['X-Requested-With' => 'XMLHttpRequest'])->assertOk()->assertSee('Nov 5, 2026')->assertDontSee($instant);
-        $this->assertSame(2, substr_count($history->getContent(), 'Nov 4, 2026 1:42:20 PM PST (UTC+08:00)'));
+        $this->assertSame(2, substr_count($history->getContent(), 'Nov 4, 2026 1:42:20 PM PHT (UTC+08:00)'));
         if (getenv('WRITE_RETEST_FIXTURES') === '1') {
             $dir = storage_path('framework/testing/live-retest'); \Illuminate\Support\Facades\File::ensureDirectoryExists($dir);
             file_put_contents($dir.'/auditee-fragment.html', $fragment->getContent());
@@ -80,6 +82,7 @@ class WalkthroughRegressionTest extends TestCase
 
     public function test_ambiguous_progress_never_infers_verification_and_alias_transitions_keep_history(): void
     {
+        $assignment = Audit::create(['auditorId' => $this->auditor->getKey(), 'departmentId' => $this->unit->getKey(), 'status' => 'accepted']);
         $car = ComplianceCheck::create(['checkCode' => 'PROGRESS', 'departmentId' => $this->unit->getKey(),
             'auditorId' => $this->auditor->getKey(), 'auditeeId' => $this->auditee->getKey(), 'result' => 'non_compliant',
             'correctiveStatus' => 'In progress', 'statusHistory' => [['status' => 'In progress', 'timestamp' => '2026-01-01T00:00:00Z']]]);
@@ -88,18 +91,18 @@ class WalkthroughRegressionTest extends TestCase
         $this->actingAs($this->auditee)->getJson('/api/v1/compliance-checks/'.$car->getKey())->assertOk()->assertJsonPath('data.correctiveStatus', 'in_progress');
         $detail = $this->actingAs($this->auditor)->getJson('/api/v1/compliance-checks/'.$car->getKey().'?correctiveActions=1')->assertOk()
             ->assertJsonPath('data.displayStatus', 'in_progress')->json('data');
-        $this->assertSame('In Progress', $detail['statusLabel']);
-        $this->auditor->update(['assignedDepartmentIds' => []]);
-        $this->actingAs($this->auditor)->getJson('/api/v1/compliance-checks/'.$car->getKey())->assertOk()->assertJsonCount(0, 'data.allowedTransitions');
-        $this->patchJson('/api/v1/compliance-checks/'.$car->getKey().'/status', ['correctiveStatus' => 'closed', 'remarks' => 'Revoked assignment'])->assertForbidden();
-        $this->auditor->update(['assignedDepartmentIds' => [$this->unit->getKey()]]);
+        $this->assertSame('Corrective Action In Progress', $detail['statusLabel']);
+        $assignment->update(['status' => 'revoked']);
+        $this->actingAs($this->auditor)->getJson('/api/v1/compliance-checks/'.$car->getKey())->assertNotFound();
+        $this->patchJson('/api/v1/compliance-checks/'.$car->getKey().'/status', ['correctiveStatus' => 'closed', 'remarks' => 'Revoked assignment'])->assertNotFound();
+        $assignment->update(['status' => 'accepted']);
         $this->actingAs($this->auditee)->getJson('/api/v1/compliance-checks?correctiveStatus=in_progress')->assertOk()->assertJsonPath('meta.total', 1);
         $this->assertCount(1, array_filter($detail['timeline'], fn ($e) => $e['state'] === 'current'));
         $this->actingAs($this->user(2))->patchJson('/api/v1/compliance-checks/'.$car->getKey().'/status', ['correctiveStatus' => 'closed', 'remarks' => 'Verified original'])->assertNotFound();
-        $this->actingAs($this->auditor)->patchJson('/api/v1/compliance-checks/'.$car->getKey().'/status', ['correctiveStatus' => 'closed', 'remarks' => 'Verified physical original control'])->assertOk();
+        $this->actingAs($this->auditor)->patchJson('/api/v1/compliance-checks/'.$car->getKey().'/status', ['correctiveStatus' => 'closed', 'remarks' => 'Verified physical original control'])->assertForbidden();
         $this->assertSame('In progress', $car->fresh()->statusHistory[0]['status']);
         $car->update(['correctiveStatus' => 'unmapped_legacy']);
-        $this->patchJson('/api/v1/compliance-checks/'.$car->getKey().'/status', ['correctiveStatus' => 'closed', 'remarks' => 'Cannot bypass recovery'])->assertUnprocessable();
+        $this->patchJson('/api/v1/compliance-checks/'.$car->getKey().'/status', ['correctiveStatus' => 'closed', 'remarks' => 'Cannot bypass recovery'])->assertForbidden();
         $this->patchJson('/api/v1/compliance-checks/'.$car->getKey().'/status', ['correctiveStatus' => 'open'])->assertUnprocessable();
         $this->patchJson('/api/v1/compliance-checks/'.$car->getKey().'/status', ['correctiveStatus' => 'open', 'remarks' => 'Inspected legacy events; corrective work remains'])->assertOk();
     }
@@ -158,25 +161,18 @@ class WalkthroughRegressionTest extends TestCase
         $this->actingAs($this->auditor); $post('evaluate', $evaluation)->assertOk();
         $post('edit', ['item' => 0, 'question' => 'Rewrite prepared question'])->assertForbidden();
         $post('submit')->assertOk();
-        $original = $audit->fresh()->items; $carBefore = $car->fresh()->getRawOriginal();
+        $original = $audit->fresh()->items;
         $this->actingAs($this->atl); $post('accept', ['reviewNotes' => 'Accepted recorded findings'])->assertOk();
         $this->assertSame($original, $audit->fresh()->items);
-        $this->assertEquals($carBefore, $car->fresh()->getRawOriginal());
+        $this->assertSame('open', $car->fresh()->correctiveStatus);
+        $this->assertSame('Original nonconformity', $car->fresh()->sourceItemSnapshot['finding']);
+        $this->assertSame((string) $this->auditee->getKey(), (string) $car->fresh()->auditeeId);
         $this->actingAs($this->auditor); $post('evaluate', $evaluation)->assertForbidden();
         $carUrl = '/api/v1/compliance-checks/'.$car->getKey().'/status';
         $this->patchJson($carUrl, ['correctiveStatus' => 'in_progress'])->assertOk();
-        $role = Role::where('roleId', 2)->firstOrFail(); $role->update(['permissions' => []]);
-        $this->patchJson($carUrl, ['correctiveStatus' => 'closed', 'remarks' => 'Verification'])->assertForbidden();
-        $role->update(['permissions' => ['cars.verify']]);
-        $this->patchJson($carUrl, ['correctiveStatus' => 'closed', 'remarks' => 'Verification'])->assertForbidden();
-        $role->update(['permissions' => ['cars.verify', 'cars.close']]);
         $this->actingAs($this->user(2))->patchJson($carUrl, ['correctiveStatus' => 'closed', 'remarks' => 'Wrong owner'])->assertNotFound();
-        $this->auditor->update(['assignedDepartmentIds' => []]);
-        $this->actingAs($this->auditor)->patchJson($carUrl, ['correctiveStatus' => 'closed', 'remarks' => 'Revoked scope'])->assertForbidden();
-        $this->auditor->update(['assignedDepartmentIds' => [$this->unit->getKey()]]);
-        $this->patchJson($carUrl, ['correctiveStatus' => 'closed'])->assertUnprocessable();
-        $this->patchJson($carUrl, ['correctiveStatus' => 'closed', 'remarks' => 'Verified corrective control against original'])->assertOk();
-        $this->assertSame('closed', $car->fresh()->correctiveStatus);
+        $this->actingAs($this->auditor)->patchJson($carUrl, ['correctiveStatus' => 'closed', 'remarks' => 'Verified corrective control against original'])->assertForbidden();
+        $this->assertSame('in_progress', $car->fresh()->correctiveStatus);
         $this->assertSame('N', $audit->fresh()->items[0]['result']);
         $this->assertSame('Original nonconformity', $audit->fresh()->items[0]['finding']);
     }
@@ -190,6 +186,7 @@ class WalkthroughRegressionTest extends TestCase
         }
         Department::create(['departmentName' => 'Office of the Dean', 'departmentCode' => 'CET-DEAN', 'collegeName' => 'CET',
             'unitType' => 'college_office', 'ownershipVerified' => true, 'isActive' => true]);
+        $this->configurePilotRegistry(Department::all());
         $plan = ArchiveDocument::create(['title' => 'Annual plan', 'departmentId' => $this->unit->getKey(), 'ownershipVerified' => true]);
         $plan->forceFill(['auditPlan' => ['status' => 'accepted', 'header' => ['unitIds' => [(string) $this->unit->getKey()],
             'reviewerIds' => [(string) $this->atl->getKey()], 'scheduleStart' => '2026-01-01', 'scheduleEnd' => '2026-12-31']]])->save();

@@ -32,7 +32,7 @@ class CarTimelineTest extends TestCase
         $this->assertSame('completed', $timeline->where('kind', 'status')->firstWhere('status', 'closed')['state']);
         $this->assertSame('Auditee', $timeline->firstWhere('kind', 'evidence')['role']);
         $this->assertSame('Auditor', $timeline->where('kind', 'status')->firstWhere('status', 'closed')['role']);
-        $this->assertSame(['in_progress', 'closed'], $timeline->where('state', 'upcoming')->pluck('status')->all());
+        $this->assertSame(['in_progress', 'awaiting_verification'], $timeline->where('state', 'upcoming')->pluck('status')->all());
         $this->assertStringNotContainsString('Private note', json_encode($timeline));
     }
 
@@ -43,7 +43,7 @@ class CarTimelineTest extends TestCase
         $this->assertSame('current', $timeline[0]['state']);
         $this->assertNull($timeline[0]['at']);
         $this->assertNull($timeline[0]['role']);
-        $this->assertSame('Awaiting auditor verification', $timeline[1]['label']);
+        $this->assertSame('Awaiting independent verification', $timeline[1]['label']);
         $check->result = 'compliant';
         $this->assertSame([], CarTimeline::forCheck($check));
         $this->assertNull(CarTimeline::date('not-a-timestamp'));

@@ -12,44 +12,58 @@ import 'package:provider/provider.dart';
 
 class _Auth extends AuthRepository {
   @override
-  Future<({String? token, int? roleId, UserModel? user})> getSavedSession() async =>
-      (token: 'test', roleId: 2, user: null);
+  Future<({String? token, int? roleId, UserModel? user})>
+      getSavedSession() async => (token: 'test', roleId: 2, user: null);
   @override
   Future<Uint8List?> fetchAvatar() async => null;
 }
 
 void main() {
-  setUp(() => dotenv.loadFromString(envString: 'COMPLITRACK_API_URL=http://localhost'));
+  setUp(() =>
+      dotenv.loadFromString(envString: 'COMPLITRACK_API_URL=http://localhost'));
 
-  testWidgets('failed department refresh retains selection and retries the same filter', (tester) async {
+  testWidgets(
+      'failed department refresh retains selection and retries the same filter',
+      (tester) async {
     final dio = Dio();
     addTearDown(dio.close);
     final requests = <Map<String, dynamic>>[];
     dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
       requests.add(Map<String, dynamic>.from(request.queryParameters));
       if (requests.length == 2) {
-        handler.reject(DioException(requestOptions: request, type: DioExceptionType.connectionError));
+        handler.reject(DioException(
+            requestOptions: request, type: DioExceptionType.connectionError));
         return;
       }
       handler.resolve(Response(requestOptions: request, statusCode: 200, data: {
-        'data': [], 'summary': {}, 'meta': {'total': 0, 'currentPage': 1, 'lastPage': 1},
-        'departments': [{'id': 'dept1', 'name': 'Engineering'}],
+        'data': [],
+        'summary': {},
+        'meta': {'total': 0, 'currentPage': 1, 'lastPage': 1},
+        'departments': [
+          {'id': 'dept1', 'name': 'Engineering'}
+        ],
       }));
     }));
     await tester.pumpWidget(ChangeNotifierProvider(
       create: (_) => AuthProvider(authRepository: _Auth()),
-      child: MaterialApp(home: CorrectiveBoardScreen(repository: ComplianceRepository(dio: dio))),
+      child: MaterialApp(
+          home: CorrectiveBoardScreen(
+              repository: ComplianceRepository(dio: dio))),
     ));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('All departments'));
+    await tester.tap(find.byTooltip('Filter CARs'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('All departments'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Engineering').last);
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply filters'));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(find.text('Engineering'), findsOneWidget);
     expect(requests.last['departmentId'], 'dept1');
-    await tester.scrollUntilVisible(find.text('Retry'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.scrollUntilVisible(find.text('Retry'), 200,
+        scrollable: find.byType(Scrollable).first);
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
     expect(requests.last['departmentId'], 'dept1');
@@ -58,7 +72,9 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('web-style records filter and paginate on a narrow phone', (tester) async {
+  testWidgets(
+      'web-style records filter and scroll continuously on a narrow phone',
+      (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -68,54 +84,99 @@ void main() {
     final requests = <Map<String, dynamic>>[];
     dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
       requests.add(Map<String, dynamic>.from(request.queryParameters));
+      if (request.queryParameters['page'] == null) {
+        expect(request.queryParameters['correctiveActions'], 1);
+        handler
+            .resolve(Response(requestOptions: request, statusCode: 200, data: {
+          'data': {
+            'checkCode': 'CHK-2',
+            'displayStatus': 'open',
+            'auditItem': 'Check records',
+            'finding': 'Missing signature',
+            'timeline': [
+              {'label': 'Issued to owner', 'actor': 'Ana'}
+            ],
+            'carPart1': {'criterion': 'Approval control'},
+            'evidence': [
+              {'fileName': 'report.pdf', 'canDownload': true}
+            ]
+          }
+        }));
+        return;
+      }
       final page = request.queryParameters['page'] as int;
       handler.resolve(Response(requestOptions: request, statusCode: 200, data: {
-        'data': [{
-          '_id': 'check$page', 'checkCode': 'CHK-$page',
-          'auditItem': 'Review the documented laboratory procedures',
-          'finding': 'Updated procedures require supporting evidence.',
-          'departmentName': 'College of Engineering and Technology',
-          'auditeeName': 'Alex Auditee', 'displayStatus': 'in_progress',
-          'statusLabel': 'In Progress', 'dueDate': null,
-        }],
-        'summary': {'total': 12, 'inProgress': 9, 'awaitingVerification': 2, 'closed': 1},
-        'departments': [{'id': 'dept1', 'name': 'Engineering'}],
+        'data': [
+          {
+            '_id': 'check$page',
+            'checkCode': 'CHK-$page',
+            'auditItem': 'Review the documented laboratory procedures',
+            'finding': 'Updated procedures require supporting evidence.',
+            'departmentName': 'College of Engineering and Technology',
+            'auditeeName': 'Alex Auditee',
+            'displayStatus': 'in_progress',
+            'statusLabel': 'In Progress',
+            'dueDate': null,
+          }
+        ],
+        'summary': {
+          'total': 12,
+          'inProgress': 9,
+          'awaitingVerification': 2,
+          'closed': 1
+        },
+        'departments': [
+          {'id': 'dept1', 'name': 'Engineering'}
+        ],
         'meta': {'total': 12, 'currentPage': page, 'lastPage': 2},
       }));
     }));
     await tester.pumpWidget(ChangeNotifierProvider(
       create: (_) => AuthProvider(authRepository: _Auth()),
-      child: MaterialApp(home: CorrectiveBoardScreen(repository: ComplianceRepository(dio: dio))),
+      child: MaterialApp(
+          home: CorrectiveBoardScreen(
+              repository: ComplianceRepository(dio: dio))),
     ));
     await tester.pumpAndSettle();
     expect(find.text('Total Actions'), findsOneWidget);
     expect(find.text('12'), findsOneWidget);
-    expect(requests.single['correctiveActions'], 1);
+    expect(requests.first['correctiveActions'], 1);
     expect(tester.takeException(), isNull);
 
     await tester.enterText(find.byType(TextField), 'laboratory');
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
     expect(requests.last['search'], 'laboratory');
-    expect(requests.last['page'], 1);
-    await tester.ensureVisible(find.text('All statuses'));
+    expect(requests.firstWhere((r) => r['search'] == 'laboratory')['page'], 1);
+    await tester.tap(find.byTooltip('Filter CARs'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('All statuses'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Closed').last);
+    await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    expect(requests.last['status'], 'closed');
+    await tester.tap(find.text('Apply filters'));
+    await tester.pumpAndSettle();
+    expect(requests.last['status'], 'open');
 
-    await tester.scrollUntilVisible(find.text('Next'), 300,
+    await tester.scrollUntilVisible(find.text('CHK-2'), 200,
         scrollable: find.byType(Scrollable).first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
     expect(requests.last['page'], 2);
     expect(requests.last['search'], 'laboratory');
-    expect(find.text('Reference: CHK-2'), findsOneWidget);
-    expect(find.text('View Details'), findsOneWidget);
-    expect(find.text('View History'), findsOneWidget);
-    expect(find.text('Due date not recorded'), findsOneWidget);
+    expect(find.text('CHK-2'), findsOneWidget);
+    expect(find.text('View Details'), findsWidgets);
+    expect(find.byTooltip('View History'), findsWidgets);
+    expect(find.text('Due date not recorded'), findsWidgets);
+    expect(find.text('Next'), findsNothing);
+    await tester.ensureVisible(find.text('View Details').last);
+    await tester.tap(find.text('View Details').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Missing signature'), findsOneWidget);
+    expect(find.text('Approval control'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Issued to owner'), 180,
+        scrollable: find.byType(Scrollable).last);
+    expect(find.text('report.pdf'), findsOneWidget);
+    expect(find.text('Verify correction'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

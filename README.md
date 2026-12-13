@@ -19,10 +19,18 @@
 
 ## Overview
 
-**CompliTrack** is a centralized, secure, and auditable compliance management system developed specifically for the College of Engineering and Technology (CET) at USTP Claveria. It replaces manual, paper-based tracking with an authoritative digital source of truth for regulatory evidence, audit findings, and corrective actions. The system streamlines institutional accountability and ensures verifiable compliance with key regulatory standards, including the **ARTA 3/7/20-day rule** and **ISO 9001:2015 Clauses 9.2 & 10.2**.
+CompliTrack's architecture supports configurable university-wide use at USTP. Initial implementation and evaluation remain limited to USTP Claveria CET; university-wide deployment or validation is not claimed. See [organization architecture and pilot scope](docs/UNIVERSITY_ORGANIZATION_SCOPING.md) and [validation results](docs/UNIVERSITY_SCOPING_VALIDATION.md). This scope statement supersedes older CET-only architectural descriptions below.
+
+**CompliTrack** is a centralized, secure, and auditable compliance management system designed for configurable university-wide use at USTP, with initial implementation and pilot evaluation limited to the College of Engineering and Technology (CET), USTP Claveria. It replaces manual, paper-based tracking with an authoritative digital source of truth for regulatory evidence, audit findings, and corrective actions. The system streamlines institutional accountability and ensures verifiable compliance with key regulatory standards, including the **ARTA 3/7/20-day rule** and **ISO 9001:2015 Clauses 9.2 & 10.2**.
 
 > [!NOTE]
-> **Current Status:** The project is currently in the scaffold stage. Foundational directory structures, database models, route definitions, role middleware, and role seeders are implemented. Controllers, services, Blade views, the `realtime/` notification service, and the `mobile/` application are active placeholders undergoing implementation. Features described in this document represent the architectural design target; refer to the [Development Roadmap](#development-roadmap) for current implementation progress.
+> **Current status:** The Laravel application, web interfaces, realtime service, and mobile client contain implemented features and remain under development. The implementation and evaluation are limited to the stated CET pilot. Some sections below describe design targets or historical behavior; consult the current workflow notes and `QMS-AUDIT-PROGRESS.md` for boundaries and verification.
+
+### Current audit planning and organization registry
+
+- Super Admin maintains registered campuses, colleges or administrative offices, departments or office units, and campus cluster relationships. Cluster governance enforcement is deferred by default; see [organization governance deferral](docs/ORGANIZATION_GOVERNANCE_DEFERRAL.md).
+- An authorized ATL can prepare a plan for eligible campuses, select covered units and a plan-specific audit team, and build daily schedules. Draft and submitted schedules do not activate assignments.
+- Schema-2 plans can be submitted and have returned external authorization evidence recorded against the submitted snapshot. Evidence is unverified; institutional verification and plan publication remain unavailable. See [audit plan authorization](docs/AUDIT_PLAN_AUTHORIZATION.md).
 
 ### Core Functions & Workflow
 
@@ -111,7 +119,7 @@ CompliTrack stores application data and framework sessions, cache, and queued jo
 - [Super Admin Dashboard](docs/SUPER_ADMIN_DASHBOARD.md) — Super Admin dashboard metrics, organizational responsibility controls, and verification results.
 - [User Management Implementation](docs/USER_MANAGEMENT_IMPLEMENTATION.md) — Account management, organizational validation, preservation rules, and test results.
 - [Performance Optimization](docs/PERFORMANCE_OPTIMIZATION.md) & [Performance Phase 2](docs/PERFORMANCE_PHASE_2.md) — Measured Users API, frontend, static asset and OPcache improvements, styling fixes, and regression benchmarks.
-- [Audit Plan Authorization](docs/AUDIT_PLAN_AUTHORIZATION.md) - Explicit approval permission, Roles & Permissions controls, plan workflow and verification.
+- [Audit Plan Authorization](docs/AUDIT_PLAN_AUTHORIZATION.md) - Current external-evidence and publication limits, plus historical approval behavior.
 - [Audit Team Leader (ATL) Workspace](docs/ATL_WORKSPACE_IMPLEMENTATION.md) — Admin account/ATL workspace, scoped dashboard, submitted-audit review modal, and authorization boundaries.
 - [Password Reset Email Configuration](docs/PASSWORD_RESET_EMAIL.md) — Dedicated PHPMailer SMTP transport, Microsoft 365 OAuth setup, and `php artisan mail:check`.
 - [Directory File Structure](FILE_STRUCTURE.md) — Complete repository file and folder layout.
@@ -173,14 +181,16 @@ For local development on Windows, an automated startup script manages service or
    - Validates installed prerequisites (PHP 8.2+, Node.js 20+, Composer, npm).
    - Generates `.env` and `realtime\.env` if missing and generates application keys.
    - Verifies the MongoDB connection configured in `.env`.
-   - Runs database migrations and seeders (one-time initialization per database target).
-   - Clears stale web sessions, builds frontend assets, and launches Laravel, Vite, and the Node.js realtime microservice concurrently.
+   - Applies pending database migrations and runs seeders once per database target.
+   - Clears stale web sessions when starting Laravel, then launches Laravel, Vite, and the Node.js realtime microservice.
+   - Builds frontend assets if no build exists and starts the configured ngrok tunnel. Use `-RebuildFrontend` after frontend changes to refresh the public build, or `-DisableNgrok` for local-only startup. The tunnel helper updates `APP_URL` and disables debug mode for the public URL.
+   - Requires an installed, authenticated ngrok agent for tunnel startup. A running tunnel for the configured domain is reused.
 
 2. **Stop running services:**
    ```powershell
    .\stop-complitrack.ps1
    ```
-   *Note: This script terminates Laravel, Vite, and the Node.js service, leaving the MongoDB instance running.*
+   *This stops Laravel, Vite, the realtime service, scheduler, and the ngrok agent and proxy started by this checkout. MongoDB remains running.*
 
 #### MongoDB Connection Troubleshooting
 If startup halts with a TLS handshake or server selection error, execute:
@@ -255,6 +265,8 @@ cd ..
 *Configure MongoDB URI, JWT secret, and Socket.IO port inside `realtime/.env` as needed.*
 
 #### 7. (Optional) Install Mobile App Dependencies (Flutter)
+If you do not already have a `mobile/.env` file, create it from `mobile/.env.example`. Set `COMPLITRACK_API_URL` and `COMPLITRACK_REALTIME_URL` to addresses your device or emulator can reach.
+
 ```bash
 cd mobile
 flutter pub get
@@ -269,6 +281,23 @@ php artisan serve
 Navigate to `http://localhost:8000/login`. The route will be active, and views will be served as implemented.
 
 ---
+
+### Android push notifications
+
+Use the same Firebase project for Flutter and Laravel. The Android application ID is `ph.edu.ustp.complitrack`. On a fresh checkout, run `node scripts/prepare-android-firebase.mjs` from the repository root. It creates the ignored Android client file from the tracked Firebase options and refuses to overwrite an existing file. Keep server credentials separate.
+
+Enable the Firebase Cloud Messaging API for the project. Set `FCM_PROJECT_ID` in Laravel's `.env` and set `GOOGLE_APPLICATION_CREDENTIALS` to the absolute path of a service-account JSON file that can send FCM messages. Keep the file outside the repository and make it readable by the Laravel queue worker.
+
+On Windows, `start-complitrack.ps1` starts the push worker automatically. Check `logs/push-worker.log` and `logs/push-worker.err.log` for delivery issues. `stop-complitrack.ps1` stops the managed worker. For manual startup, run the migration and worker from the repository root.
+
+```bash
+php artisan migrate
+php artisan queue:work --queue=push
+```
+
+If Laravel caches its configuration, rebuild that cache and restart existing workers after updating the environment. Use an asynchronous queue connection, such as the existing MongoDB connection.
+
+To verify delivery, sign in on an Android device with Google Play services, allow notifications, and background the app. Create an evidence request for that account. The device should receive a CompliTrack alert with the status bar logo, event title and a short message preview. Tap it to open the message in the recipient's inbox. Sign out and repeat the request to verify that the device no longer receives pushes for that account.
 
 ## Usage
 
@@ -364,7 +393,7 @@ Access control is strictly enforced based on the integer `roleId` field:
 > [!IMPORTANT]
 > User authorization checks in `RoleMiddleware` evaluate the integer `roleId` directly—permissions are never inferred from usernames, emails, or user codes.
 
-Audit-plan approval additionally requires the explicit `audit_plans.approve` permission configured through Super Admin Roles & Permissions. It is never inferred from role ID or the Super Admin wildcard. See [Audit Plan Authorization](docs/AUDIT_PLAN_AUTHORIZATION.md).
+Historical audit-plan approval and return decisions require the explicit `audit_plans.approve` permission configured through Super Admin Roles & Permissions; the Super Admin wildcard alone is insufficient. This permission does not enable schema-2 authorization or publication. See [Audit Plan Authorization](docs/AUDIT_PLAN_AUTHORIZATION.md).
 
 
 ---
@@ -477,6 +506,8 @@ Configure these repository secrets under **Settings → Secrets and variables �
   4. Installs Node.js production dependencies and restarts the `complitrack-realtime` PM2 process.
   5. Increments semantic versioning in `package.json`, `realtime/package.json`, and `mobile/pubspec.yaml` (default: patch; `#minor` or `#major` commit flags select larger increments).
   6. Dispatches the automated Flutter APK compilation workflow.
+
+The APK workflow uses the Flutter version from `mobile/pubspec.yaml` and the GitHub Actions run number as the Android build number. On `CompliTrack`, Deploy Backend dispatches the APK build after the version bump. System Settings shows the installed app version and build, including for offline use.
 
 Version numbers are queryable at `GET /api/v1/version` and broadcast via the Socket.IO `server_version` event.
 

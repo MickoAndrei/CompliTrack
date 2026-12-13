@@ -23,7 +23,7 @@ class AuditAccessTest extends TestCase
         $user = new User(['roleId' => 3, 'isActive' => true]);
         $this->actingAs($user);
         $this->get('/audits')->assertForbidden();
-        $this->post('/audits', [])->assertForbidden();
+        $this->post('/audits', [])->assertStatus(405);
         $this->post('/audits/000000000000000000000001', ['action' => 'accept'])->assertForbidden();
     }
 }

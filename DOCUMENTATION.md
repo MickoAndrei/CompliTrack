@@ -1,5 +1,7 @@
 # CompliTrack Technical Architecture & Developer Documentation
 
+> Current workflow note (2026-12-05): sections below include historical design and implementation descriptions. For the current cluster registry and its deferred governance controls, see [organization governance deferral](docs/ORGANIZATION_GOVERNANCE_DEFERRAL.md). For the current audit-plan preparation, unverified external evidence, and blocked publication workflow, see [audit plan authorization](docs/AUDIT_PLAN_AUTHORIZATION.md). The [file structure](FILE_STRUCTURE.md) identifies the current implementation entry points.
+
 **System Version:** 1.0.0-rc  
 **Target Environment:** USTP Claveria — College of Engineering and Technology (CET)  
 **Primary Standards:** ISO 9001:2015 (Clauses 9.2 & 10.2) · ARTA 3/7/20-Day Rule  
@@ -8,8 +10,10 @@
 
 ## 1. System Overview & Architecture
 
+Architecture capability is university-wide; the enabled pilot remains USTP Claveria CET. No university-wide deployment or validation is claimed. The [organizational registry, authorization, migration and recovery contract](docs/UNIVERSITY_ORGANIZATION_SCOPING.md) supersedes CET-only authorization descriptions in older sections. See [validation and limitations](docs/UNIVERSITY_SCOPING_VALIDATION.md).
+
 ### 1.1 Purpose & Domain
-**CompliTrack** is an institutional regulatory compliance, audit management, and quality assurance platform built specifically for the College of Engineering and Technology (CET) at the University of Science and Technology of Southern Philippines (USTP) Claveria. 
+**CompliTrack** is an institutional regulatory compliance, audit management, and quality assurance platform designed for configurable university-wide use at USTP, with initial implementation and evaluation limited to the College of Engineering and Technology (CET), USTP Claveria.
 
 The platform replaces manual paper trails and fragmented file storage with an auditable, encrypted, and real-time digital workflow. It covers:
 - **CET QMS Document Archives:** An encrypted file repository organizing evidence by college, academic department, and regulatory taxonomy.

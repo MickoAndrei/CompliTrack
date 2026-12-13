@@ -4,9 +4,10 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\{Role, User};
-use App\Services\{AuditLogService, AuditPlanPermissions};
+use App\Services\{AuditLogService, AuditPlanPermissions, CarPermissions};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class RolePermissionController extends Controller
@@ -15,7 +16,7 @@ class RolePermissionController extends Controller
     {
         $this->authorizeManager($request);
         $permission = $request->input('permission', AuditPlanPermissions::APPROVE);
-        abort_unless(in_array($permission, [AuditPlanPermissions::APPROVE, 'cars.verify', 'cars.close'], true), 422);
+        abort_unless(in_array($permission, [AuditPlanPermissions::APPROVE, CarPermissions::VERIFY], true), 422);
         return response()->json(['permission' => $permission,
             'roles' => Role::orderBy('roleId')->get()->map(fn ($role) => [
                 'roleId' => (int) $role->roleId, 'name' => $role->roleName,
@@ -27,7 +28,7 @@ class RolePermissionController extends Controller
     public function update(Request $request, string $id)
     {
         $actor = $this->authorizeManager($request);
-        $data = $request->validate(['permission' => 'required|in:audit_plans.approve,cars.verify,cars.close', 'enabled' => 'required|boolean',
+        $data = $request->validate(['permission' => ['required', Rule::in([AuditPlanPermissions::APPROVE, CarPermissions::VERIFY])], 'enabled' => 'required|boolean',
             'version' => 'required|integer|min:0', 'password' => 'required|string|max:1024', 'remarks' => 'required|string|max:2000']);
         if (!Hash::check($data['password'], $actor->password)) {
             throw ValidationException::withMessages(['password' => 'Your current password is incorrect.']);

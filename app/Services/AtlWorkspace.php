@@ -14,27 +14,33 @@ class AtlWorkspace
     public function audits(User $actor)
     {
         abort_unless($actor->isActive && in_array((int) $actor->roleId, [1, 2], true), 403);
-        $ids = (int) $actor->roleId === 2 ? $this->scopes->assignedDepartmentIds($actor)
-            : \App\Models\Department::where('collegeName', 'CET')->where('unitType', '!=', 'legacy_unclassified')->get(['_id'])->map(fn ($d) => MongoId::parse((string) $d->getKey()))->all();
-        return Audit::whereIn((int) $actor->roleId === 2 ? 'auditorId' : 'reviewerId', [MongoId::parse((string) $actor->getKey()), (string) $actor->getKey()])
-            ->whereIn('departmentId', array_merge($ids, array_map('strval', $ids)));
+        $ids = (int) $actor->roleId === 2 ? app(OrganizationScope::class)->units(true)->whereIn('_id', app(OrganizationScope::class)->values(app(QmsRepositoryPolicy::class)->auditorUnitIds($actor)))->get(['_id'])->modelKeys()
+            : app(OrganizationScope::class)->units(true)->get(['_id'])->modelKeys();
+        $query = Audit::whereIn((int) $actor->roleId === 2 ? 'auditorId' : 'reviewerId', [MongoId::parse((string) $actor->getKey()), (string) $actor->getKey()])
+            ->whereIn('departmentId', app(OrganizationScope::class)->values($ids));
+        if ((int) $actor->roleId === 2) { $query->whereNotIn('status', ['cancelled', 'revoked']); }
+        return $query;
     }
 
     public function cars(User $actor)
     {
         $this->authorize($actor);
         return $this->scopes->checks($actor)->where('result', 'non_compliant')
-            ->whereIn('correctiveStatus', \App\Support\CarStatus::storedValues(['open', 'in_progress', 'awaiting_verification', 'returned_for_revision', 'closed']));
+            ->whereIn('correctiveStatus', \App\Support\CarStatus::storedValues([
+                'open', 'in_progress', 'awaiting_verification', 'returned_for_revision',
+                'closure_recommended', 'atl_endorsed', 'pending_official_closure', 'officially_closed', 'closed',
+            ]));
     }
 
-    public function dashboard(User $actor, int $page = 1, int $perPage = 5): array
+    public function dashboard(User $actor, int $page = 1, int $perPage = 5, string $cycle = 'all'): array
     {
         $this->authorize($actor);
-        $query = $this->audits($actor);
-        $audits = (clone $query)->get(['auditCode', 'title', 'departmentId', 'departmentName', 'auditorId', 'schedule', 'status', 'items', 'updatedAt']);
-        $departments = $this->scopes->departments($actor)->where('unitType', 'academic_department')->where('ownershipVerified', true)
-            ->orderBy('departmentName')->get();
-        $names = $this->scopes->departments($actor)->get(['departmentName'])->mapWithKeys(fn ($d) => [(string) $d->getKey() => $d->departmentName]);
+        $audits = $this->audits($actor)->get(['auditCode', 'title', 'departmentId', 'departmentName', 'auditorId',
+            'cycle', 'iqaNumber', 'scheduleStart', 'schedule', 'status', 'items', 'updatedAt']);
+        $cars = $this->cars($actor)->get(['checkCode', 'departmentId', 'correctiveStatus', 'dueDate', 'sourceAuditId']);
+        ['audits' => $audits, 'checks' => $cars, 'filter' => $filter] = app(DashboardAuditFilter::class)->apply($audits, $cars, $cycle);
+        $departments = $this->scopes->departments($actor)->orderBy('departmentName')->get(['departmentName', 'unitType']);
+        $names = $departments->mapWithKeys(fn ($d) => [(string) $d->getKey() => $d->departmentName]);
         $people = User::whereIn('_id', $this->archives->ids($audits->pluck('auditorId')->all()))->get(['fullName'])
             ->mapWithKeys(fn ($u) => [(string) $u->getKey() => $u->fullName]);
         $assignments = $audits->sortByDesc('updatedAt')->map(fn ($audit) => [
@@ -43,8 +49,8 @@ class AtlWorkspace
             'auditor' => $people[(string) $audit->auditorId] ?? 'Account unavailable', 'status' => $audit->status,
             'schedule' => $audit->schedule, 'progress' => AuditChecklist::progress($audit->items ?? []),
         ])->values();
-        $cars = $this->cars($actor)->get(['checkCode', 'departmentId', 'correctiveStatus', 'dueDate']);
-        $openCars = $cars->whereIn('correctiveStatus', ['open', 'in_progress', 'awaiting_verification', 'returned_for_revision']);
+        $openCars = $cars->whereIn('correctiveStatus', ['open', 'in_progress', 'awaiting_verification',
+            'returned_for_revision', 'closure_recommended', 'atl_endorsed', 'pending_official_closure']);
         $overdue = $openCars->filter(fn ($car) => $this->isOverdue($car));
         $attention = $assignments->whereIn('status', ['submitted', 'returned'])->sortBy(fn ($a) => $a['status'] === 'submitted' ? 0 : 1)
             ->take(10)->map(fn ($audit) => ['kind' => 'audit', 'id' => $audit['id'], 'reference' => $audit['reference'],
@@ -54,7 +60,7 @@ class AtlWorkspace
             'department' => $names[(string) $car->departmentId] ?? 'Department unavailable',
             'reason' => 'Overdue corrective action', 'status' => $car->correctiveStatus,
         ]))->values();
-        $comparison = $departments->map(function ($department) use ($audits) {
+        $comparison = $departments->whereIn('unitType', ['academic_department', 'office', 'system_office'])->map(function ($department) use ($audits) {
             $completed = $audits->filter(fn ($a) => $a->status === 'accepted' && (string) $a->departmentId === (string) $department->getKey());
             $counts = ['N' => 0, 'C' => 0, 'O' => 0];
             foreach ($completed as $audit) {
@@ -74,22 +80,31 @@ class AtlWorkspace
             'attention' => $attention, 'assignments' => $assignments->slice(($page - 1) * $perPage, $perPage)->values(),
             'assignmentPages' => $pages, 'assignmentPage' => $page, 'assignmentTotal' => $assignments->count(),
             'assignmentPerPage' => $perPage, 'departmentCompliance' => $comparison,
-            'generatedAt' => now()->toIso8601String()];
+            'auditFilter' => $filter, 'generatedAt' => now()->toIso8601String()];
     }
 
     public function isOverdue(ComplianceCheck $car): bool
     {
-        return in_array($car->correctiveStatus, ['open', 'in_progress', 'awaiting_verification', 'returned_for_revision'], true) && $car->dueDate
+        return in_array($car->correctiveStatus, ['open', 'in_progress', 'awaiting_verification', 'returned_for_revision',
+            'closure_recommended', 'atl_endorsed', 'pending_official_closure'], true) && $car->dueDate
             && $car->dueDate->copy()->timezone(config('system.timezone', config('app.timezone')))->endOfDay()->isPast();
     }
 
     public function verification(ComplianceCheck $car): string
     {
-        if ($car->correctiveStatus !== 'closed') {
-            return $car->correctiveStatus === 'in_progress' ? 'Awaiting auditor verification' : 'Action pending';
+        if (!in_array($car->correctiveStatus, ['officially_closed', 'closed'], true)) {
+            return match ($car->correctiveStatus) {
+                'awaiting_verification' => 'Awaiting independent verification',
+                'closure_recommended' => 'Verification passed; closure recommended',
+                'atl_endorsed' => 'ATL concurrence recorded; official closure pending',
+                'pending_official_closure' => 'Official closure evidence pending',
+                default => 'Action pending',
+            };
         }
-        $closure = collect($car->statusHistory ?? [])->where('status', 'closed')->last();
-        return trim($closure['remarks'] ?? '') !== '' ? 'Verification recorded by auditor' : 'Closed; verification not recorded';
+        $closure = collect($car->statusHistory ?? [])->whereIn('status', ['officially_closed', 'closed'])->last();
+        return $car->correctiveStatus === 'closed'
+            ? (trim($closure['remarks'] ?? '') !== '' ? 'Legacy closure record' : 'Legacy closure; verification not recorded')
+            : 'Official closure evidence recorded';
     }
 
     public function evidence(User $actor, array $ids): array
@@ -99,6 +114,7 @@ class AtlWorkspace
         $downloadable = $this->archives->documents($actor, true)->whereIn('_id', $ids)->get(['_id'])->map(fn ($a) => (string) $a->getKey())->all();
         return $this->archives->documents($actor)->whereIn('_id', $ids)->get(['title', 'originalName', 'fileCode'])
             ->map(fn ($a) => ['id' => (string) $a->getKey(), 'name' => $a->title ?: $a->originalName ?: $a->fileCode,
+                'fileName' => in_array((string) $a->getKey(), $downloadable, true) ? $a->originalName : null,
                 'canDownload' => in_array((string) $a->getKey(), $downloadable, true)])->all();
     }
 

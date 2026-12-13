@@ -10,6 +10,7 @@ use Tests\TestCase;
 
 class AuditPlanApprovalMongoTest extends TestCase
 {
+    use \Tests\Support\UsesIsolatedMongo;
     private ?string $database = null;
     private ?string $directory = null;
     private User $super;
@@ -23,11 +24,7 @@ class AuditPlanApprovalMongoTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        if (getenv('RUN_MONGODB_AUDIT_TESTS') !== '1') { $this->markTestSkipped('Uses an isolated MongoDB database.'); }
-        $this->database = 'ct_plan_test_'.bin2hex(random_bytes(6));
-        config(['database.connections.mongodb.database' => $this->database]);
-        DB::purge('mongodb');
-        $this->assertSame($this->database, DB::connection('mongodb')->getMongoDB()->getDatabaseName());
+        $this->database = $this->connectToIsolatedMongo('ct_plan_test_');
         $this->directory = storage_path('framework/testing/'.$this->database);
         config(['system.path' => $this->directory.'/system']);
         $this->withoutVite();
@@ -49,16 +46,15 @@ class AuditPlanApprovalMongoTest extends TestCase
             'ownershipVerified' => true, 'uploadedByUserId' => $this->atl->getKey(), 'recordType' => 'physical-original',
             'documentReference' => 'ISOLATED-PLAN', 'physicalLocation' => 'Isolated test cabinet', 'visibility' => 'owner']);
         $this->header = ['unitIds' => [(string) $this->unit->getKey()], 'reviewerIds' => [(string) $this->atl->getKey()],
-            'scope' => 'Process scope', 'criteria' => 'Controlled criteria', 'scheduleStart' => '2026-11-01', 'scheduleEnd' => '2026-12-31',
+            'scope' => 'Process scope', 'objectives' => 'Verify historical approval compatibility.', 'criteria' => 'Controlled criteria',
+            'scheduleStart' => now()->addDays(2)->toDateString(), 'scheduleEnd' => now()->addDays(20)->toDateString(),
             'procedureReference' => 'Isolated independence procedure'];
     }
 
     protected function tearDown(): void
     {
         if ($this->database) {
-            $db = DB::connection('mongodb')->getMongoDB();
-            if ($db->getDatabaseName() === $this->database && str_starts_with($this->database, 'ct_plan_test_')) { $db->drop(); }
-            DB::purge('mongodb');
+            $this->dropIsolatedMongo($this->database, 'ct_plan_test_');
         }
         if ($this->directory && is_dir($this->directory)) {
             $resolved = realpath($this->directory); $allowed = realpath(storage_path('framework/testing'));
@@ -84,6 +80,11 @@ class AuditPlanApprovalMongoTest extends TestCase
 
     private function submit(): void
     {
+        // Exercise an existing schema-1 record, never a new-plan publication shortcut.
+        if (!$this->archive->fresh()->auditPlan) {
+            $this->archive->forceFill(['auditPlan'=>['workflowSchema'=>1,'status'=>'draft','version'=>1,'header'=>$this->header,
+                'history'=>[], 'documentVersion'=>$this->archive->versionNumber ?: 1, 'documentChecksum'=>$this->archive->checksum]])->save();
+        }
         $this->action($this->atl, 'save', $this->header)->assertOk()->assertJsonPath('status', 'draft');
         $this->action($this->atl, 'submit')->assertOk()->assertJsonPath('status', 'submitted');
     }
@@ -115,7 +116,7 @@ class AuditPlanApprovalMongoTest extends TestCase
         }
         $this->assertSame(['*'], Role::where('roleId', 0)->firstOrFail()->permissions);
         $this->assertSame('submitted', $this->archive->fresh()->auditPlan['status']);
-        $this->assertCount(0, app(AuditAssignment::class)->plans($this->atl));
+        $this->assertFalse(app(AuditAssignment::class)->complete($this->archive->fresh()));
     }
 
     public function test_only_super_admin_can_manage_exact_permission_with_password_history_and_version_safeguards(): void
@@ -139,22 +140,23 @@ class AuditPlanApprovalMongoTest extends TestCase
         $this->assertSame(['*'], Role::where('roleId', 0)->firstOrFail()->permissions);
     }
 
-    public function test_car_permission_management_preserves_other_grants_and_records_selected_permission(): void
+    public function test_car_permission_management_preserves_verification_and_rejects_closure_grants(): void
     {
         $this->permission(2, true, 0, ['permission' => 'cars.verify'])->assertOk()->assertJsonPath('permission', 'cars.verify');
-        $this->permission(2, true, 1, ['permission' => 'cars.close'])->assertOk()->assertJsonPath('permission', 'cars.close');
+        $this->permission(2, true, 1, ['permission' => 'cars.close'])->assertUnprocessable()->assertJsonValidationErrors('permission');
+        $this->getJson('/api/v1/roles?permission=cars.close')->assertUnprocessable();
         $role = Role::where('roleId', 2)->firstOrFail();
-        $this->assertEqualsCanonicalizing(['cars.verify', 'cars.close'], $role->permissions);
-        $this->assertTrue(app(\App\Services\CarPermissions::class)->allows($this->auditor, 'cars.close'));
-        $this->permission(2, false, 2, ['permission' => 'cars.verify'])->assertOk();
-        $this->assertSame(['cars.close'], $role->fresh()->permissions);
-        $this->assertSame('cars.verify', $role->fresh()->permissionHistory[2]['permission']);
+        $this->assertSame(['cars.verify'], $role->permissions);
+        $this->assertTrue(app(\App\Services\CarPermissions::class)->allows($this->auditor, 'cars.verify'));
+        $this->permission(2, false, 1, ['permission' => 'cars.verify'])->assertOk();
+        $this->assertSame([], $role->fresh()->permissions);
+        $this->assertSame('cars.verify', $role->fresh()->permissionHistory[1]['permission']);
         $this->assertFalse(app(\App\Services\CarPermissions::class)->allows($this->auditor, 'cars.verify'));
         $this->assertFalse(app(AuditPlanPermissions::class)->allows($this->auditor));
         $this->actingAs($this->atl)->patchJson('/api/v1/roles/2/permissions', ['permission' => 'cars.verify'])->assertForbidden();
     }
 
-    public function test_authorized_approval_records_decision_and_enables_only_in_scope_assignments(): void
+    public function test_legacy_approval_records_decision_without_restoring_manual_assignment_creation(): void
     {
         $this->submit();
         $this->permission(3, true)->assertOk();
@@ -168,22 +170,19 @@ class AuditPlanApprovalMongoTest extends TestCase
         $this->assertSame('Recorded approve remarks', $event['remarks']);
         $this->assertSame('Process scope', $plan->assignmentAuthorization['scope']);
         $this->assertInstanceOf(ObjectId::class, $plan->assignmentAuthorization['unitIds'][0]);
-        $this->assertCount(1, app(AuditAssignment::class)->plans($this->atl));
+        $this->assertTrue(app(AuditAssignment::class)->complete($this->archive->fresh()));
         $assignment = ['planId' => (string) $plan->getKey(), 'title' => 'Approved plan assignment', 'departmentId' => (string) $this->unit->getKey(),
             'auditorId' => (string) $this->auditor->getKey(), 'schedule' => '2026-11-20', 'independenceConfirmed' => '1', 'independenceNotes' => 'Procedure checked'];
-        $this->actingAs($this->atl)->post('/audits', $assignment)->assertRedirect()->assertSessionHasNoErrors();
-        $audit = Audit::where('title', 'Approved plan assignment')->firstOrFail();
-        $this->assertSame('Controlled criteria', $audit->criteria);
-        $this->assertInstanceOf(ObjectId::class, $audit->getRawOriginal('planId'));
-        $this->actingAs($this->auditor)->get('/audits')->assertOk()->assertSee('Approved plan assignment');
-        $this->assertSame(1, Audit::where('auditCode', 'LEGACY-PLAN-TEST')->count());
+        $this->actingAs($this->atl)->postJson('/audits', $assignment)->assertStatus(405);
+        $this->assertSame(1, Audit::where('auditCode','LEGACY-PLAN-TEST')->count());
+        $this->assertSame(1, Audit::count(), 'Legacy approval cannot activate new manual assignments.');
         $this->assertSame(4, User::count());
         $authorization = $plan->assignmentAuthorization;
         $plan->forceFill(['assignmentAuthorization' => array_replace($authorization, ['scope' => 'Unapproved extension'])])->save();
-        $this->assertCount(0, app(AuditAssignment::class)->plans($this->atl));
+        $this->assertFalse(app(AuditAssignment::class)->complete($this->archive->fresh()));
         $plan->forceFill(['assignmentAuthorization' => $authorization, 'versionNumber' => 2])->save();
-        $this->assertCount(0, app(AuditAssignment::class)->plans($this->atl), 'A changed document revision needs its own approval.');
-        $this->assertSame('Process scope', $audit->fresh()->scope);
+        $this->assertFalse(app(AuditAssignment::class)->complete($this->archive->fresh()), 'A changed document revision needs its own approval.');
+        $this->assertSame(1, Audit::count());
     }
 
     public function test_revocation_is_enforced_for_existing_sessions_and_preserves_historical_decisions(): void
@@ -192,9 +191,9 @@ class AuditPlanApprovalMongoTest extends TestCase
         $this->action($this->approver, 'approve')->assertOk();
         $approved = $this->archive->fresh()->auditPlan['history'];
         $this->permission(3, false, 1)->assertOk();
-        $this->assertCount(1, app(AuditAssignment::class)->plans($this->atl), 'Revocation does not erase an already-issued approval.');
+        $this->assertTrue(app(AuditAssignment::class)->complete($this->archive->fresh()), 'Revocation does not erase an already-issued approval.');
         $this->action($this->atl, 'revise')->assertOk()->assertJsonPath('status', 'draft');
-        $this->assertCount(0, app(AuditAssignment::class)->plans($this->atl));
+        $this->assertFalse(app(AuditAssignment::class)->complete($this->archive->fresh()));
         $this->action($this->atl, 'submit')->assertOk();
         $this->action($this->approver, 'approve')->assertForbidden();
         $this->action($this->approver, 'return')->assertForbidden();
@@ -205,7 +204,7 @@ class AuditPlanApprovalMongoTest extends TestCase
     {
         $this->submit(); $this->permission(2, true)->assertOk();
         $this->action($this->auditor, 'return')->assertOk()->assertJsonPath('status', 'returned');
-        $this->assertCount(0, app(AuditAssignment::class)->plans($this->atl));
+        $this->assertFalse(app(AuditAssignment::class)->complete($this->archive->fresh()));
         $this->action($this->atl, 'save', array_replace($this->header, ['scope' => 'Revised scope']))->assertOk();
         $this->action($this->atl, 'submit')->assertOk();
         $version = $this->archive->fresh()->auditPlan['version'];
@@ -219,7 +218,7 @@ class AuditPlanApprovalMongoTest extends TestCase
     public function test_approval_metadata_access_does_not_grant_general_archives_or_preparation_and_legacy_records_are_not_autoapproved(): void
     {
         $legacy = $this->archive->toArray();
-        $this->actingAs($this->atl)->getJson('/api/v1/audit-plans')->assertOk()->assertJsonCount(0, 'plans')->assertJsonCount(1, 'archives');
+        $this->actingAs($this->atl)->getJson('/api/v1/audit-plans')->assertOk()->assertJsonCount(0, 'plans')->assertJsonMissingPath('archives');
         $this->assertSame($legacy, $this->archive->fresh()->toArray());
         $this->submit(); $this->permission(3, true)->assertOk();
         $this->actingAs($this->approver)->get('/audit-plans')->assertOk()->assertSee('Audit Plans');
@@ -227,8 +226,8 @@ class AuditPlanApprovalMongoTest extends TestCase
         $this->getJson('/api/v1/documents/'.$this->archive->getKey())->assertNotFound();
         $this->action($this->approver, 'save', $this->header)->assertForbidden();
         $this->action($this->atl, 'approve')->assertForbidden();
-        $this->actingAs($this->super)->getJson('/api/v1/audit-plans')->assertForbidden();
-        $this->actingAs($this->super)->get('/super-admin/roles')->assertOk()->assertSee('Workflow Permissions')->assertSee('CAR Verification');
+        $this->actingAs($this->super)->getJson('/api/v1/audit-plans')->assertOk()->assertJsonCount(0, 'plans');
+        $this->actingAs($this->super)->get('/super-admin/roles')->assertOk()->assertSee('Role overview')->assertDontSee('Workflow Permissions');
     }
 
     public function test_scope_and_identity_validation_and_pending_edits_cannot_bypass_approval(): void
@@ -239,7 +238,7 @@ class AuditPlanApprovalMongoTest extends TestCase
         $this->action($this->atl, 'save', array_replace($this->header, ['scheduleEnd' => '2020-01-01']))->assertUnprocessable();
         $this->submit();
         $this->action($this->atl, 'save', $this->header)->assertForbidden();
-        $this->assertCount(0, app(AuditAssignment::class)->plans($this->atl));
+        $this->assertFalse(app(AuditAssignment::class)->complete($this->archive->fresh()));
         $this->permission(3, true)->assertOk();
         $this->approver->update(['isActive' => false]);
         $this->action($this->approver, 'approve')->assertStatus(401);
@@ -261,7 +260,7 @@ class AuditPlanApprovalMongoTest extends TestCase
     public function test_plan_permission_and_workflow_views_render_without_changing_existing_roles_or_records(): void
     {
         $this->submit(); $this->permission(3, true)->assertOk();
-        $roles = $this->actingAs($this->super)->get('/super-admin/roles')->assertOk()->assertSee('Role overview')->assertSee('Workflow Permissions');
+        $roles = $this->actingAs($this->super)->get('/super-admin/roles')->assertOk()->assertSee('Role overview')->assertDontSee('Workflow Permissions');
         $roleData = $this->getJson('/api/v1/roles')->assertOk();
         $plans = $this->actingAs($this->atl)->get('/audit-plans')->assertOk()->assertSee('Prepare Audit Plan');
         $preparerData = $this->getJson('/api/v1/audit-plans')->assertOk()->assertJsonPath('canPrepare', true)->assertJsonPath('canApprove', false);

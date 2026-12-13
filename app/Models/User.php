@@ -62,6 +62,8 @@ class User extends Authenticatable implements JWTSubject
         'assignedDepartmentIds',
         'isActive',
         'archiveResponsibility', 'archiveUnitIds', 'archiveCollegeIds', 'archiveCluster',
+        'administrativeScopes',
+        'designationReference', 'issuingAuthority', 'designationEffectiveDate', 'designationExpirationDate',
     ];
 
     /**
@@ -72,6 +74,7 @@ class User extends Authenticatable implements JWTSubject
     protected $hidden = [
         'password',
         'remember_token',
+        'creationPayloadHash',
         'avatarData',
     ];
 
@@ -86,6 +89,8 @@ class User extends Authenticatable implements JWTSubject
             'createdAt' => 'datetime',
             'updatedAt' => 'datetime',
             'lastLoginAt' => 'datetime',
+            'passwordChangedAt' => 'datetime',
+            'passwordChangeRequired' => 'boolean',
             // Read timestamps created before this model used camelCase names.
             'created_at' => 'datetime',
             'updated_at' => 'datetime',

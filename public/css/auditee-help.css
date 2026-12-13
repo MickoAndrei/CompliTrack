@@ -92,3 +92,29 @@
     .help-pending { flex-wrap: wrap; gap: 8px; }
     .help-footer { padding: 18px; align-items: flex-start; }
 }
+
+html:has(body[data-portal-role="2"] .help-center),
+body[data-portal-role="2"]:has(.help-center) {
+    height:100dvh;
+    max-height:100dvh;
+    overflow:hidden;
+    overscroll-behavior:none;
+}
+body[data-portal-role="2"]:has(.help-center) > .app-container {
+    height:100dvh;
+    min-height:0;
+    overflow:hidden;
+}
+body[data-portal-role="2"]:has(.help-center) .main-wrapper {
+    height:100dvh;
+    min-height:0;
+    overflow:hidden;
+}
+body[data-portal-role="2"]:has(.help-center) .main-wrapper > .app-header { flex-shrink:0; }
+body[data-portal-role="2"]:has(.help-center) #main-content {
+    flex:1;
+    min-height:0;
+    overflow-y:auto;
+    overscroll-behavior:contain;
+    scrollbar-gutter:stable;
+}

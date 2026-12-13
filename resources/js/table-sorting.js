@@ -84,7 +84,7 @@ onDocumentReady(() => {
         if (!scheduled) { scheduled = true; requestAnimationFrame(refresh); }
     }
     root.addEventListener('click', event => {
-        const button = event.target.closest('.table-sort-button');
+        const button = event.target.closest('button.table-sort-button');
         if (!button) return;
         const header = button.closest('th'), table = header.closest('table');
         const current = states.get(table);

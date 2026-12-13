@@ -2,13 +2,15 @@
 
 namespace Tests\Feature;
 
-use App\Models\{ArchiveDocument, Audit, ComplianceCheck, Department, User};
+use App\Models\{ArchiveDocument, Audit, ComplianceCheck, Department, Notification, User};
 use Illuminate\Support\Facades\{DB, File};
+use Illuminate\Support\Str;
 use MongoDB\BSON\ObjectId;
 use Tests\TestCase;
 
 class AtlWorkspaceMongoTest extends TestCase
 {
+    use \Tests\Support\ConfiguresPilotRegistry;
     private ?string $databaseName = null;
     private ?string $directory = null;
     private $units;
@@ -30,6 +32,7 @@ class AtlWorkspaceMongoTest extends TestCase
             'departmentCode' => $code, 'departmentName' => $name, 'collegeName' => 'CET', 'unitType' => 'academic_department',
             'ownershipVerified' => true, 'isActive' => true,
         ]))->values();
+        $this->configurePilotRegistry($this->units);
         $this->admin = $this->account(1);
         $this->auditor = $this->account(2);
         $this->auditee = $this->account(3);
@@ -51,8 +54,9 @@ class AtlWorkspaceMongoTest extends TestCase
 
     private function account(int $role): User
     {
+        $home = $role === 2 ? $this->units->get(1, $this->units->first()) : $this->units->first();
         return User::create(['fullName' => 'ATL test '.$role, 'roleId' => $role, 'isActive' => true,
-            'departmentId' => $this->units->first()->getKey(), 'assignedDepartmentIds' => [$this->units->first()->getKey()]]);
+            'departmentId' => $home->getKey(), 'assignedDepartmentIds' => [$this->units->first()->getKey()]]);
     }
 
     private function items(array $results = ['C', 'N', 'O']): array
@@ -64,10 +68,16 @@ class AtlWorkspaceMongoTest extends TestCase
 
     private function audit(string $status = 'submitted', array $extra = []): Audit
     {
+        $items = $extra['items'] ?? $this->items();
+        $submissionId = (string) Str::uuid();
+        $submission = ['id' => $submissionId, 'number' => 1, 'hash' => hash('sha256', json_encode($items)),
+            'submittedBy' => (string) $this->auditor->getKey(), 'submittedAt' => now()->utc()->toIso8601String(),
+            'auditVersion' => 1, 'items' => $items, 'evidenceRequests' => [], 'interviews' => [], 'referenceRevisions' => []];
         return Audit::create($extra + ['auditCode' => 'ATL-'.bin2hex(random_bytes(3)), 'title' => 'Assigned audit', 'scope' => 'Process scope',
             'criteria' => 'ISO criterion', 'departmentId' => $this->units->first()->getKey(), 'departmentName' => $this->units->first()->departmentName,
             'auditorId' => $this->auditor->getKey(), 'reviewerId' => $this->admin->getKey(), 'version' => 1,
-            'status' => $status, 'schedule' => '2026-11-10', 'items' => $this->items(),
+            'status' => $status, 'schedule' => '2026-11-10', 'items' => $items,
+            'resultSubmissions' => [$submission], 'currentSubmissionId' => $submissionId, 'submittedResultHash' => $submission['hash'],
             'history' => [['action' => 'submit', 'at' => now()->toIso8601String(), 'actor' => (string) $this->auditor->getKey(), 'previousItems' => [], 'previousStatus' => 'ready']]]);
     }
 
@@ -76,6 +86,180 @@ class AtlWorkspaceMongoTest extends TestCase
         return ComplianceCheck::create($extra + ['checkCode' => 'CAR-'.bin2hex(random_bytes(3)), 'departmentId' => $this->units->first()->getKey(),
             'auditorId' => $this->auditor->getKey(), 'auditeeId' => $this->auditee->getKey(), 'result' => 'non_compliant',
             'correctiveStatus' => 'open', 'dueDate' => now()->subDays(2), 'statusHistory' => []]);
+    }
+
+    public function test_each_role_dashboard_filters_by_iqa_and_keeps_linked_cars_with_the_source_audit(): void
+    {
+        $entry = fn () => ['id' => (string) Str::uuid(), 'auditeeId' => (string) $this->auditee->getKey(),
+            'description' => 'Evidence request', 'status' => 'requested'];
+        $older = $this->audit('submitted', ['cycle' => 'Internal Quality Audit August 2026',
+            'schedule' => '2026-08-10', 'evidenceRequests' => [$entry()]]);
+        $current = $this->audit('accepted', ['cycle' => 'Internal Quality Audit November 2026', 'evidenceRequests' => [
+            $entry() + ['itemId' => 'question-C', 'published' => ['result' => 'C', 'at' => now()->addSecond()->utc()->toIso8601String()]],
+        ]]);
+        $legacy = $this->audit('ready', ['schedule' => '2026-11-11']);
+        $olderCar = $this->car();
+        $olderCar->forceFill(['sourceAuditId' => $older->getKey()])->save();
+        $this->car(['correctiveStatus' => 'closed'])->forceFill(['sourceAuditId' => $current->getKey()])->save();
+        $this->car();
+        foreach ([
+            ['title' => 'August evidence activity', 'destination' => '/auditee/evidence-requests#request-'.$older->evidenceRequests[0]['id']],
+            ['title' => 'August corrective activity', 'relatedCheckId' => $olderCar->getKey()],
+            ['title' => 'November result activity', 'dedupeKey' => 'published:'.$current->evidenceRequests[0]['id']],
+            ['title' => 'General inbox activity'],
+        ] as $notification) {
+            Notification::create($notification + ['recipientUserId' => $this->auditee->getKey()]);
+        }
+        $foreign = $this->account(1);
+        $this->audit('ready', ['cycle' => 'Private Audit Cycle', 'reviewerId' => $foreign->getKey(),
+            'auditorId' => $this->account(2)->getKey()]);
+
+        $latest = $this->actingAs($this->admin)->getJson('/api/v1/admin/workspace?cycle=latest')->assertOk()
+            ->assertJsonPath('data.assignmentTotal', 2)->assertJsonPath('data.stats.openCars', 0)
+            ->assertJsonPath('data.auditFilter.options.0.label', 'IQA · November 2026')->assertDontSee('Private Audit Cycle');
+        $olderCycle = $latest->json('data.auditFilter.options.1.value');
+        $this->getJson('/api/v1/admin/workspace?cycle='.$olderCycle)->assertOk()
+            ->assertJsonPath('data.assignmentTotal', 1)->assertJsonPath('data.stats.pendingReviews', 1)
+            ->assertJsonPath('data.stats.openCars', 1);
+
+        $this->actingAs($this->auditor)->getJson('/api/v1/auditor/metrics?cycle=latest')->assertOk()
+            ->assertJsonPath('data.assignedAudits', 2)->assertJsonPath('data.closedCars', 1)
+            ->assertJsonFragment(['id' => (string) $legacy->getKey()])->assertDontSee('Private Audit Cycle');
+        $this->getJson('/api/v1/auditor/metrics?cycle='.$olderCycle)->assertOk()
+            ->assertJsonPath('data.assignedAudits', 1)->assertJsonPath('data.openCars', 1);
+        $this->getJson('/api/v1/auditor/metrics?cycle=undated')->assertOk()
+            ->assertJsonPath('data.assignedAudits', 0)->assertJsonPath('data.openCars', 1);
+
+        $this->actingAs($this->auditee)->get('/auditee/dashboard')->assertOk()
+            ->assertSee('IQA · November 2026')->assertViewHas('published', fn ($rows) => $rows->count() === 1)
+            ->assertViewHas('checks', fn ($rows) => $rows->count() === 1 && $rows->first()->correctiveStatus === 'closed')
+            ->assertSee('November result activity')->assertDontSee('August evidence activity')->assertDontSee('General inbox activity');
+        $this->get('/auditee/dashboard?cycle='.$olderCycle)->assertOk()
+            ->assertViewHas('published', fn ($rows) => $rows->isEmpty())
+            ->assertViewHas('requests', fn ($rows) => $rows->pluck('auditCode')->all() === [$older->auditCode])
+            ->assertSee('August evidence activity')->assertSee('August corrective activity')->assertDontSee('November result activity');
+        $this->get('/auditee/dashboard?cycle=all')->assertOk()
+            ->assertSee('August evidence activity')->assertSee('November result activity')->assertSee('General inbox activity');
+    }
+
+    public function test_auditee_dashboard_counts_visible_results_cars_and_pending_evidence_by_iqa(): void
+    {
+        $auditeeId = (string) $this->auditee->getKey();
+        $shared = fn (string $result) => ['auditeeId' => $auditeeId, 'result' => $result,
+            'question' => 'Shared question', 'criterion' => 'Shared criterion', 'finding' => '', 'remarks' => 'Shared remarks'];
+        $currentItems = $this->items(['C', 'O']);
+        $currentItems[0]['sharedEvaluation'] = $shared('C');
+        $currentItems[1]['sharedEvaluation'] = $shared('O');
+        $current = $this->audit('ready', ['cycle' => 'December 2026', 'schedule' => '2026-12-10', 'items' => $currentItems]);
+        $older = $this->audit('submitted', ['cycle' => 'November 2026', 'evidenceRequests' => [[
+            'id' => (string) Str::uuid(), 'auditeeId' => $auditeeId,
+            'description' => 'Awaiting auditor review', 'status' => 'response_submitted',
+        ], [
+            'id' => (string) Str::uuid(), 'auditeeId' => $auditeeId,
+            'description' => 'Already reviewed evidence', 'status' => 'reviewed',
+        ]]]);
+        $this->car(['correctiveStatus' => 'officially_closed'])->forceFill([
+            'sourceAuditId' => $current->getKey(), 'sourceItemId' => 'question-C',
+        ])->save();
+        $this->car(['correctiveStatus' => 'awaiting_verification'])->forceFill(['sourceAuditId' => $older->getKey()])->save();
+        $this->car(['correctiveStatus' => 'proposed'])->forceFill(['sourceAuditId' => $older->getKey()])->save();
+
+        $assertCounts = function ($response, array $counts): void {
+            $response->assertOk();
+            $document = new \DOMDocument();
+            @$document->loadHTML($response->getContent());
+            $metrics = (new \DOMXPath($document))->query('//*[contains(concat(" ", normalize-space(@class), " "), " metric-number ")]');
+            $this->assertSame($counts, array_map(fn ($node) => (int) $node->textContent, iterator_to_array($metrics)));
+        };
+        $latest = $this->actingAs($this->auditee)->get('/auditee/dashboard');
+        $assertCounts($latest, [2, 0, 0, 1]);
+        $latest->assertSee('Audit results: 1 compliant, 0 non-conforming, 1 observations; 2 total')
+            ->assertDontSee('Awaiting auditor review');
+
+        $november = $this->get('/auditee/dashboard?cycle='.sha1('november 2026|'));
+        $assertCounts($november, [1, 1, 1, 0]);
+        $november->assertSee('Audit results: 0 compliant, 1 non-conforming, 0 observations; 1 total')
+            ->assertSee('Awaiting auditor review')->assertDontSee('Already reviewed evidence')
+            ->assertSee("You're up to date", false);
+        $assertCounts($this->get('/auditee/dashboard?cycle=all'), [3, 1, 1, 1]);
+    }
+
+    public function test_auditee_results_use_the_latest_visible_evaluation_and_sort_before_paginating(): void
+    {
+        $recipient = (string) $this->auditee->getKey();
+        $items = $this->items(['C']);
+        $items[0]['sharedEvaluation'] = ['auditeeId' => $recipient, 'result' => 'O', 'question' => 'Shared question',
+            'criterion' => 'Shared criterion', 'finding' => '', 'remarks' => 'New shared evaluation',
+            'at' => now()->utc()->toIso8601String(), 'version' => 5];
+        $this->audit('accepted', ['auditCode' => 'Z-WORKSPACE', 'items' => $items, 'evidenceRequests' => [[
+            'id' => (string) Str::uuid(), 'auditeeId' => $recipient, 'itemId' => 'question-C',
+            'published' => ['result' => 'C', 'summary' => 'Older accepted result', 'version' => 4,
+                'at' => now()->addSecond()->utc()->toIso8601String()],
+        ]]]);
+        $this->car(['checkCode' => 'A-LEGACY']);
+
+        $this->actingAs($this->auditee)->get('/auditee/my-findings?result=observation')->assertOk()
+            ->assertSee('New shared evaluation')->assertDontSee('Older accepted result')
+            ->assertViewHas('resultRows', fn ($rows) => $rows->total() === 1 && $rows->first()['data']['result'] === 'O');
+        $this->get('/auditee/my-findings?sort=item_asc&perPage=1')->assertOk()
+            ->assertSee('A-LEGACY')->assertDontSee('Z-WORKSPACE');
+        $this->get('/auditee/my-findings?sort=item_asc&perPage=1&page=2')->assertOk()
+            ->assertSee('Z-WORKSPACE')->assertDontSee('A-LEGACY');
+        $this->get('/auditee/my-findings?sort=result_desc&perPage=1')->assertOk()->assertSee('Z-WORKSPACE');
+        $this->get('/auditee/my-findings?sort=status_desc&perPage=1')->assertOk()->assertSee('A-LEGACY');
+    }
+
+    public function test_auditee_sees_published_plan_coverage_before_their_unit_has_a_scheduled_assignment(): void
+    {
+        $older = $this->audit('ready', ['cycle' => 'November 2026', 'evidenceRequests' => [[
+            'id' => (string) Str::uuid(), 'auditeeId' => (string) $this->auditee->getKey(),
+            'description' => 'November evidence for this auditee', 'status' => 'requested',
+        ]]]);
+        $homeUnit = (string) $this->units->first()->getKey();
+        $otherUnit = (string) $this->units->get(1)->getKey();
+        $plan = (new ArchiveDocument(['title' => 'December plan']))->forceFill([
+            'auditPlan' => ['status' => 'published'],
+            'assignmentAuthorization' => ['status' => 'published', 'unitIds' => [$homeUnit, $otherUnit],
+                'cycle' => 'Internal Quality Audit December 2026', 'iqaNumber' => '12-07-26', 'scheduleStart' => '2026-12-10'],
+        ]);
+        $plan->save();
+        $this->audit('draft', ['cycle' => 'Internal Quality Audit December 2026', 'iqaNumber' => '12-07-26',
+            'schedule' => '2026-12-10', 'departmentId' => $this->units->get(1)->getKey(), 'planId' => $plan->getKey(),
+            'publicationAssignmentKey' => hash('sha256', 'december other unit')]);
+        foreach ([['published', $otherUnit], ['draft', $homeUnit]] as [$status, $unitId]) {
+            (new ArchiveDocument(['title' => 'January plan']))->forceFill([
+                'auditPlan' => ['status' => $status],
+                'assignmentAuthorization' => ['status' => $status, 'unitIds' => [$unitId], 'cycle' => 'January 2027', 'scheduleStart' => '2027-01-05'],
+            ])->save();
+        }
+        $this->audit('ready', ['cycle' => 'Unpublished January', 'schedule' => '2027-01-05']);
+        $this->audit('revoked', ['cycle' => 'Revoked January', 'schedule' => '2027-01-06',
+            'publicationAssignmentKey' => hash('sha256', 'revoked')]);
+        $this->audit('draft', ['cycle' => 'Other unit January', 'schedule' => '2027-01-07',
+            'departmentId' => $this->units->get(1)->getKey(), 'publicationAssignmentKey' => hash('sha256', 'other unit')]);
+
+        $this->actingAs($this->auditee)->get('/auditee/dashboard')->assertOk()
+            ->assertViewHas('auditFilter', fn ($filter) => $filter['selected'] === $filter['options'][0]['value']
+                && array_column($filter['options'], 'label') === ['IQA · December 2026 · 12-07-26', 'IQA · November 2026', 'All audits'])
+            ->assertViewHas('requests', fn ($requests) => $requests->isEmpty())
+            ->assertViewHas('published', fn ($results) => $results->isEmpty());
+
+        $this->get('/auditee/dashboard?cycle='.sha1('november 2026|'))->assertOk()
+            ->assertViewHas('requests', fn ($requests) => $requests->pluck('auditCode')->all() === [$older->auditCode]);
+    }
+
+    public function test_workspace_compliance_includes_offices_and_uses_accepted_results(): void
+    {
+        $office = $this->units->last();
+        $office->forceFill(['unitType' => 'office', 'departmentName' => 'Quality Assurance Office'])->save();
+        $this->audit('accepted', ['departmentId' => $office->getKey(), 'items' => $this->items(['C', 'O'])]);
+        $this->audit('submitted', ['departmentId' => $office->getKey(), 'items' => $this->items(['N'])]);
+        $rows = $this->actingAs($this->admin)->getJson('/api/v1/admin/workspace')->assertOk()
+            ->json('data.departmentCompliance');
+        $row = collect($rows)->firstWhere('id', (string) $office->getKey());
+        $this->assertSame('Quality Assurance Office', $row['name']);
+        $this->assertSame(1, $row['completedAudits']);
+        $this->assertSame(100, $row['percentage']);
     }
 
     public function test_dashboard_uses_scoped_real_audits_and_deadlines_and_five_departments(): void
@@ -194,6 +378,26 @@ class AtlWorkspaceMongoTest extends TestCase
         $this->get('/audits?view=reviews&planId='.new ObjectId)->assertOk()->assertSee('No audits match this queue');
     }
 
+    public function test_mobile_review_queue_and_detail_use_the_same_assigned_reviewer_scope(): void
+    {
+        $audit = $this->audit('submitted', ['auditCode' => 'MOBILE-REVIEW']);
+        $anotherReviewer = $this->account(1);
+        $this->audit('submitted', ['auditCode' => 'OTHER-REVIEW', 'reviewerId' => $anotherReviewer->getKey()]);
+        $url = '/api/v1/admin/audit-reviews';
+        $id = (string) $audit->getKey();
+
+        $this->actingAs($this->admin)->getJson($url)->assertOk()
+            ->assertJsonPath('data.counts.submitted', 1)
+            ->assertJsonPath('data.records.0.code', 'MOBILE-REVIEW');
+        $this->getJson($url.'/'.$id)->assertOk()
+            ->assertJsonPath('data.id', $id)
+            ->assertJsonPath('data.status', 'submitted')
+            ->assertJsonStructure(['data' => ['items', 'attachments', 'history', 'progress']]);
+        $this->actingAs($anotherReviewer)->getJson($url.'/'.$id)->assertNotFound();
+        $this->actingAs($this->auditor)->getJson($url)->assertForbidden();
+        $this->getJson($url.'/'.$id)->assertForbidden();
+    }
+
     public function test_revision_requires_meaningful_notes_and_acceptance_preserves_cars(): void
     {
         $audit = $this->audit(); $car = $this->car(); $url = '/audits/'.$audit->getKey();
@@ -239,6 +443,16 @@ class AtlWorkspaceMongoTest extends TestCase
         $this->get('/admin/compliance-records?monitor=1&car='.$foreign->getKey())->assertNotFound();
         $this->get('/admin/compliance-records?monitor=1&history=1&car='.$foreign->getKey())->assertNotFound();
         $this->get('/admin/compliance-records?monitor=1&history=1')->assertStatus(422);
+        $url = '/api/v1/admin/cars';
+        $this->getJson($url.'?overdue=1&status=in_progress')->assertOk()
+            ->assertJsonPath('data.total', 1)->assertJsonPath('data.records.0._id', (string) $car->getKey())
+            ->assertJsonMissingPath('data.exportRows')->assertJsonStructure(['data' => ['summary', 'departments', 'pages']]);
+        $this->getJson($url.'/'.$closed->getKey())->assertOk()->assertJsonFragment(['remarks' => 'Checked evidence and verified'])
+            ->assertJsonStructure(['data' => ['official', 'timeline', 'evidence', 'verificationHistory']]);
+        $this->getJson($url.'/'.$foreign->getKey())->assertNotFound();
+        $this->actingAs($this->auditor)->getJson($url)->assertForbidden();
+        $this->getJson($url.'/'.$car->getKey())->assertForbidden();
+
         $this->assertSame('in_progress', $car->fresh()->correctiveStatus);
     }
 }

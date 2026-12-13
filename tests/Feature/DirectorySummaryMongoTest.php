@@ -9,6 +9,7 @@ use Tests\TestCase;
 
 class DirectorySummaryMongoTest extends TestCase
 {
+    use \Tests\Support\ConfiguresPilotRegistry;
     private ?string $databaseName = null;
 
     protected function setUp(): void
@@ -44,7 +45,9 @@ class DirectorySummaryMongoTest extends TestCase
     {
         $cet = Department::create(['departmentName' => 'CET department', 'collegeName' => 'CET']);
         $other = Department::create(['departmentName' => 'Other college', 'collegeName' => 'OTHER']);
+        $college = $this->configurePilotRegistry(Department::where('collegeName', 'CET')->get());
         $admin = $this->account(1, 'Admin');
+        $admin->update(['administrativeScopes' => [['level' => 'college', 'organizationId' => (string) $college->getKey()]]]);
         $super = $this->account(0, 'Super');
         $this->account(2, 'Alice Auditor', $cet);
         $this->account(3, 'Bob Auditee', $cet, false);
@@ -64,7 +67,9 @@ class DirectorySummaryMongoTest extends TestCase
     {
         $cet = Department::create(['departmentName' => 'CET department', 'collegeName' => 'CET']);
         $other = Department::create(['departmentName' => 'Other department', 'collegeName' => 'OTHER']);
+        $college = $this->configurePilotRegistry(Department::where('collegeName', 'CET')->get());
         $admin = $this->account(1, 'Admin');
+        $admin->update(['administrativeScopes' => [['level' => 'college', 'organizationId' => (string) $college->getKey()]]]);
         $alice = $this->account(2, 'Alice Auditor', $cet);
         $alice->createdAt = now()->subDays(2);
         $alice->save();
@@ -95,7 +100,9 @@ class DirectorySummaryMongoTest extends TestCase
         Department::create(['departmentName' => 'Inactive CET', 'collegeName' => 'CET', 'isActive' => false]);
         Department::create(['departmentName' => 'Other department', 'collegeName' => 'OTHER', 'isActive' => true]);
         Department::create(['departmentName' => 'Legacy', 'collegeName' => 'CET', 'unitType' => 'legacy_unclassified', 'isActive' => true]);
+        $college = $this->configurePilotRegistry(Department::where('collegeName', 'CET')->get());
         $admin = $this->account(1, 'Admin');
+        $admin->update(['administrativeScopes' => [['level' => 'college', 'organizationId' => (string) $college->getKey()]]]);
         $this->actingAs($admin)->getJson('/api/v1/departments?includeSummary=1&perPage=1')->assertOk()
             ->assertJsonPath('summary.total', 2)->assertJsonPath('summary.active', 1)->assertJsonPath('summary.inactive', 1)->assertJsonCount(1, 'data');
         $this->getJson('/api/v1/departments?includeSummary=1&search=Inactive')->assertOk()->assertJsonPath('summary.total', 1)->assertJsonPath('summary.inactive', 1);

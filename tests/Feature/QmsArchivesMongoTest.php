@@ -78,7 +78,7 @@ class QmsArchivesMongoTest extends TestCase
         $this->assertFalse($visible->contains(fn ($folder) => ($folder['auditorId'] ?? null) === (string) $otherAuditor->getKey()));
         $this->getJson('/api/v1/documents?categoryId='.$root['_id'])->assertOk()->assertJsonPath('meta.total', 0);
         $this->getJson('/api/v1/documents?view=assigned&categoryId='.$ownNotes['_id'])->assertOk()->assertJsonCount(2, 'data')->assertJsonFragment(['_id' => (string) $private->getKey()]);
-        $auditor->update(['assignedDepartmentIds' => []]);
+        $audit->update(['status' => 'revoked']);
         $this->actingAs($auditor->fresh())->getJson('/api/v1/documents/'.$private->getKey())->assertNotFound();
     }
 
@@ -251,7 +251,7 @@ class QmsArchivesMongoTest extends TestCase
         $own->update(['sharedAuditIds' => [$audit->getKey()]]);
         $this->getJson('/api/v1/documents?view=audit')->assertOk()->assertJsonPath('meta.total', 1);
         $this->actingAs($auditor)->getJson('/api/v1/documents?view=audit')->assertOk()->assertJsonPath('meta.total', 1);
-        $auditor->update(['assignedDepartmentIds' => []]);
+        $audit->update(['status' => 'revoked']);
         $this->actingAs($auditor->fresh())->getJson('/api/v1/documents?view=audit')->assertJsonPath('meta.total', 0);
         $this->assertSame($count, ArchiveDocument::count());
     }
@@ -421,7 +421,7 @@ class QmsArchivesMongoTest extends TestCase
         $this->assertSame(1, Department::where('collegeName', 'CET')->where('unitType', 'college_office')->count());
     }
 
-    public function test_cluster_scope_does_not_require_review_of_an_unrelated_legacy_home_department(): void
+    public function test_unregistered_cluster_keys_do_not_grant_archive_scope(): void
     {
         $this->migrate();
         $unit = $this->units()->first();
@@ -433,8 +433,8 @@ class QmsArchivesMongoTest extends TestCase
         $this->actingAs($actor)->getJson('/api/v1/documents/tree')->assertOk()->assertJsonPath('ownershipReviewRequired', true)->assertJsonCount(0, 'units');
         $actor->update(['archiveResponsibility' => 'cluster_administrator', 'archiveCluster' => 'cluster_a']);
         $this->actingAs($actor->fresh())->getJson('/api/v1/documents/tree')->assertOk()->assertJsonPath('ownershipReviewRequired', false)
-            ->assertJsonCount(6, 'units')->assertJsonPath('total', 1);
-        $this->getJson('/api/v1/documents/'.$authorized->getKey())->assertOk();
+            ->assertJsonCount(0, 'units')->assertJsonPath('total', 0);
+        $this->getJson('/api/v1/documents/'.$authorized->getKey())->assertNotFound();
         $this->getJson('/api/v1/documents/'.$unverified->getKey())->assertNotFound();
         $actor->update(['archiveCluster' => null, 'archiveCollegeIds' => []]);
         $this->actingAs($actor->fresh())->getJson('/api/v1/documents/tree')->assertOk()->assertJsonPath('ownershipReviewRequired', false)->assertJsonCount(0, 'units');
@@ -462,7 +462,8 @@ class QmsArchivesMongoTest extends TestCase
             ->assertJsonMissing(['_id' => (string) $doc->getKey()])->assertJsonMissing(['_id' => (string) $nested->getKey()]);
         $this->getJson('/api/v1/documents?view=department')->assertOk()->assertJsonPath('meta.total', 3)->assertJsonMissing(['_id' => (string) $shared->getKey()]);
         $this->getJson('/api/v1/documents?view=my')->assertOk()->assertJsonPath('meta.total', 4)->assertJsonMissing(['_id' => (string) $foreign->getKey()]);
-        $this->getJson('/api/v1/documents?view=recent')->assertOk()->assertJsonPath('meta.total', 4);
+        // Recent lists files actually opened by this user, not newly created records.
+        $this->getJson('/api/v1/documents?view=recent')->assertOk()->assertJsonPath('meta.total', 0);
         $this->getJson('/api/v1/documents?view=cycles')->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0._id', (string) $shared->getKey());
         $this->getJson('/api/v1/documents?view=assigned')->assertOk()->assertJsonPath('meta.total', 0);
         $this->getJson('/api/v1/documents/'.$latest->getKey())->assertOk()->assertJsonCount(2, 'versions');
@@ -479,11 +480,58 @@ class QmsArchivesMongoTest extends TestCase
         $foreignFolder = $this->actingAs($leader)->postJson('/api/v1/documents/folders', ['name' => 'Other department', 'folderPolicy' => 'department', 'unitId' => (string) $other->getKey()])->assertCreated()->json('data._id');
         $this->actingAs($chair)->getJson('/api/v1/documents/folders/'.$foreignFolder)->assertNotFound();
         $this->patchJson('/api/v1/documents/folders/'.$foreignFolder.'/star', ['starred' => true])->assertNotFound();
-        $chair->update(['assignedDepartmentIds' => []]);
+        $audit->update(['status' => 'revoked']);
         $this->actingAs($chair->fresh())->getJson('/api/v1/documents/tree')->assertJsonCount(0, 'assignedAudits');
         $this->getJson('/api/v1/documents/'.$shared->getKey())->assertNotFound();
         $leader->update(['departmentId' => null]);
         $this->actingAs($leader->fresh())->getJson('/api/v1/documents/tree')->assertJsonPath('departmentSelection', true)->assertJsonCount(6, 'departmentUnitIds');
+    }
+
+    public function test_hidden_system_categories_keep_documents_discoverable_without_crossing_workspace_or_permission_boundaries(): void
+    {
+        $this->migrate(); $unit = $this->units()->first(); $other = $this->units()->last();
+        $owner = $this->user($unit, 'department_head'); $peer = $this->user($unit);
+        $system = QmsCategory::create(['code' => 'LEGACY-SYSTEM-TEST', 'name' => 'Legacy system category', 'collegeId' => $unit->collegeId,
+            'unitType' => $unit->unitType, 'parentId' => null, 'isActive' => true, 'userManaged' => false]);
+        $child = QmsCategory::create(['code' => 'LEGACY-CHILD-TEST', 'name' => 'Legacy system child', 'collegeId' => $unit->collegeId,
+            'unitType' => $unit->unitType, 'parentId' => $system->getKey(), 'isActive' => true, 'userManaged' => false]);
+        $this->assertContains((string) $system->getKey(), app(\App\Services\QmsBrowser::class)->workspaceCategoryIds($unit, null));
+        $this->assertContains((string) $child->getKey(), app(\App\Services\QmsBrowser::class)->workspaceCategoryIds($unit, null));
+        $folder = QmsCategory::create(['code' => 'WORKSPACE-TEST', 'name' => 'Workspace child', 'collegeId' => $unit->collegeId,
+            'unitType' => $unit->unitType, 'departmentId' => $unit->getKey(), 'parentId' => $child->getKey(), 'isActive' => true,
+            'userManaged' => true, 'classification' => 'department', 'createdByUserId' => $owner->getKey()]);
+        $hiddenChild = QmsCategory::create(['code' => 'HIDDEN-CHILD-TEST', 'name' => 'Hidden category in workspace', 'collegeId' => $unit->collegeId,
+            'unitType' => $unit->unitType, 'departmentId' => $unit->getKey(), 'parentId' => $folder->getKey(), 'isActive' => true,
+            'userManaged' => false, 'classification' => 'department']);
+        $repository = QmsCategory::create(['code' => 'REPOSITORY-TEST', 'name' => 'Repository boundary', 'collegeId' => $unit->collegeId,
+            'unitType' => $unit->unitType, 'departmentId' => $unit->getKey(), 'parentId' => $child->getKey(), 'isActive' => true,
+            'folderPolicy' => 'department', 'classification' => 'department']);
+        $root = $this->document($unit, $owner, ['title' => 'Direct root']);
+        $legacy = $this->document($unit, $owner, ['title' => 'Legacy reference', 'recordType' => 'digital-reference',
+            'documentReference' => 'LEGACY-REF-001', 'categoryId' => $child->getKey()]);
+        $physical = $this->document($unit, $owner, ['title' => 'Physical original', 'recordType' => 'physical-original',
+            'physicalLocation' => 'Unit cabinet A', 'categoryId' => (string) $system->getKey()]);
+        $nested = $this->document($unit, $owner, ['title' => 'Nested workspace', 'categoryId' => $folder->getKey()]);
+        $nestedHidden = $this->document($unit, $owner, ['title' => 'Nested hidden category', 'categoryId' => $hiddenChild->getKey()]);
+        $repositoryFile = $this->document($unit, $owner, ['title' => 'Repository file', 'categoryId' => $repository->getKey()]);
+        $foreign = $this->document($other, $owner, ['title' => 'Foreign department', 'categoryId' => $child->getKey()]);
+        $restricted = $this->document($unit, $peer, ['title' => 'Restricted peer', 'categoryId' => $child->getKey(), 'visibility' => 'restricted']);
+        $count = ArchiveDocument::count();
+        $this->actingAs($owner);
+        foreach (['my', 'department'] as $view) {
+            $query = '/api/v1/documents?'.http_build_query(['view' => $view, 'scope' => 'current', 'unitId' => (string) $unit->getKey()]);
+            $this->getJson($query)->assertOk()->assertJsonPath('meta.total', 3)
+                ->assertJsonFragment(['_id' => (string) $root->getKey()])->assertJsonFragment(['_id' => (string) $legacy->getKey()])
+                ->assertJsonFragment(['_id' => (string) $physical->getKey()])->assertJsonMissing(['_id' => (string) $nested->getKey()])
+                ->assertJsonMissing(['_id' => (string) $nestedHidden->getKey()])->assertJsonMissing(['_id' => (string) $repositoryFile->getKey()])
+                ->assertJsonMissing(['_id' => (string) $foreign->getKey()])->assertJsonMissing(['_id' => (string) $restricted->getKey()]);
+            $this->getJson($query.'&search=LEGACY-REF-001')->assertOk()->assertJsonPath('meta.total', 1)
+                ->assertJsonPath('data.0._id', (string) $legacy->getKey());
+            $this->getJson($query.'&categoryId='.$folder->getKey())->assertOk()->assertJsonPath('meta.total', 2)
+                ->assertJsonFragment(['_id' => (string) $nested->getKey()])->assertJsonFragment(['_id' => (string) $nestedHidden->getKey()]);
+        }
+        $this->assertSame($count, ArchiveDocument::count());
+        $this->assertSame((string) $child->getKey(), (string) $legacy->fresh()->categoryId);
     }
 
     public function test_document_actions_enforce_scope_and_preserve_protected_evidence_and_deleted_bytes(): void
@@ -605,7 +653,7 @@ class QmsArchivesMongoTest extends TestCase
         $probe = new \Tests\Support\QmsQueryProbe(); \MongoDB\Driver\Monitoring\addSubscriber($probe);
         try { $response = $this->getJson('/api/v1/documents/tree')->assertOk()->assertJsonPath('total', 30)->assertJsonPath('archiveStorageBytes', 30720); }
         finally { \MongoDB\Driver\Monitoring\removeSubscriber($probe); }
-        $this->assertLessThanOrEqual(25, $probe->count, 'Repeated folder/unit pairs must reuse references.');
+        $this->assertLessThanOrEqual(25, $probe->count, 'Repeated folder/unit pairs must reuse references: '.json_encode($probe->counts));
         $root = collect($response->json('categories'))->firstWhere('_id', (string) $folders[0]->getKey());
         $this->assertSame(2, $root['counts'][(string) $unit->getKey()], 'Counts include only the folder and immediate child.');
         $this->getJson('/api/v1/documents?categoryId='.$folders[0]->getKey())->assertJsonPath('meta.total', 1);
@@ -673,7 +721,7 @@ class QmsArchivesMongoTest extends TestCase
         \Illuminate\Support\Facades\Cache::store('file')->forget('document-editor:'.$session);
     }
 
-    public function test_scoped_folder_uploads_preserve_atl_document_management_and_super_admin_folder_only_access(): void
+    public function test_scoped_folder_uploads_preserve_atl_document_management_and_deny_super_admin_repository_access(): void
     {
         $this->migrate();
         $units = $this->units(); $unit = $units->first(); $other = $units->last();
@@ -684,13 +732,11 @@ class QmsArchivesMongoTest extends TestCase
         $category = QmsCategory::where('unitType', 'academic_department')->firstOrFail();
         $record = ['purpose' => 'qms', 'unitId' => (string) $unit->getKey(), 'categoryId' => (string) $category->getKey(),
             'title' => 'Leader reference', 'recordType' => 'digital-reference', 'documentReference' => 'QMS-LEADER', 'visibility' => 'department'];
-        $this->actingAs($super)->getJson('/api/v1/documents/tree')->assertOk()->assertJsonCount(6, 'units')
-            ->assertJsonPath('canManageOrganization', false)->assertJsonPath('canViewDocuments', false)->assertJsonPath('units.0.canCreate', false)
-            ->assertJsonPath('total', 2)->assertJsonPath('archiveStorageBytes', 2048);
-        $this->getJson('/api/v1/system/dashboard')->assertOk()->assertJsonPath('data.stats.archivedDocuments', 2)->assertJsonPath('data.stats.archiveStorageBytes', 2048);
-        $this->getJson('/api/v1/documents')->assertOk()->assertJsonCount(0, 'data')->assertJsonPath('meta.total', 0);
+        $this->actingAs($super)->getJson('/api/v1/documents/tree')->assertForbidden();
+        $this->getJson('/api/v1/system/dashboard')->assertOk()->assertJsonMissingPath('data.stats.archivedDocuments')->assertJsonMissingPath('data.stats.archiveStorageBytes');
+        $this->getJson('/api/v1/documents')->assertForbidden();
         foreach (['', '/download', '/verify-checksum'] as $suffix) {
-            $this->getJson('/api/v1/documents/'.$document->getKey().$suffix)->assertNotFound();
+            $this->getJson('/api/v1/documents/'.$document->getKey().$suffix)->assertForbidden();
         }
         $this->getJson('/api/v1/documents/organization')->assertForbidden();
         $this->getJson('/api/v1/directory/organization')->assertOk()->assertJsonMissingPath('users.0.email');
@@ -754,7 +800,7 @@ class QmsArchivesMongoTest extends TestCase
         $restricted = ArchiveDocument::where('mockSeedKey', \App\Services\QmsDevelopmentData::KEY.':document:CET-IT:restricted')->firstOrFail();
         $this->actingAs($other)->getJson('/api/v1/documents/'.$restricted->getKey())->assertNotFound();
         $this->actingAs($head)->getJson('/api/v1/documents/'.$restricted->getKey())->assertOk();
-        $this->get('/auditee/dashboard')->assertOk()->assertSee('Authorized oversight')->assertDontSee('QMS-DEMO-RETURNED');
+        $this->get('/auditee/dashboard')->assertOk()->assertSee('Authorized Oversight')->assertDontSee('QMS-DEMO-RETURNED');
         $submitted = Audit::where('mockSeedKey', \App\Services\QmsDevelopmentData::KEY.':audit:submitted')->firstOrFail();
         $this->actingAs($atl)->get('/audits/'.$submitted->getKey())->assertOk();
         $kitPlan = ArchiveDocument::where('sourceImportKey', 'complitrack-claveria-cet-demo-v1:DOC-PLAN-001')->firstOrFail();
@@ -769,7 +815,7 @@ class QmsArchivesMongoTest extends TestCase
         $car = ComplianceCheck::where('checkCode', 'CAR-DEMO-002')->firstOrFail();
         $this->actingAs(User::findOrFail($car->auditeeId))->patchJson('/api/v1/compliance-checks/'.$car->getKey().'/status', ['correctiveStatus' => 'closed', 'remarks' => 'Unauthorized close'])->assertForbidden();
         $this->actingAs($atl)->patchJson('/api/v1/compliance-checks/'.$car->getKey().'/status', ['correctiveStatus' => 'closed', 'remarks' => 'ATL remains audit reviewer only'])->assertForbidden();
-        $this->actingAs($auditor)->patchJson('/api/v1/compliance-checks/'.$car->getKey().'/status', ['correctiveStatus' => 'closed', 'remarks' => 'Assigned auditor verified the synthetic evidence.'])->assertOk();
+        $this->actingAs($auditor)->patchJson('/api/v1/compliance-checks/'.$car->getKey().'/status', ['correctiveStatus' => 'closed', 'remarks' => 'Assigned auditor verified the synthetic evidence.'])->assertForbidden();
         $credentials = json_decode(file_get_contents($report['credentialsFile']), true);
         foreach ($report['accounts'] as $account) {
             if ($account['status'] !== 'created') { continue; }
@@ -946,7 +992,7 @@ class QmsArchivesMongoTest extends TestCase
         $this->actingAs($auditor)->getJson('/api/v1/documents/'.$private->getKey())->assertNotFound();
         $audit->update(['evidenceRequests' => [['responses' => [['archiveId' => (string) $draft->getKey()]]]]]);
         $this->getJson('/api/v1/documents/'.$draft->getKey())->assertOk();
-        $auditor->update(['assignedDepartmentIds' => []]);
+        $audit->update(['status' => 'revoked']);
         $this->actingAs($auditor)->getJson('/api/v1/documents/'.$draft->getKey())->assertNotFound();
         $super = $this->user($unit, 'faculty_staff', 0);
         $this->actingAs($super)->getJson('/api/v1/documents/organization')->assertForbidden();

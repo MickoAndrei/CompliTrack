@@ -34,6 +34,8 @@ const server = net.createServer(socket => {
         assert.equal(code, 0, 'PHP SMTP client exits successfully');
         assert.ok(output.includes('SMTP delivery completed without mail-body logging.'), 'Mail does not use log transport');
         assert.ok(sender.includes('sender@example.test')); assert.ok(recipient.includes('recipient@example.test'));
+        assert.match(mime, /^From: CompliTrack <sender@example\.test>\r?$/m);
+        assert.doesNotMatch(mime, /Laravel/i, 'Email branding does not fall back to the framework name');
         assert.ok(mime.includes('CompliTrack password reset')); assert.ok(mime.includes('isolated-smtp-fixture'));
         assert.ok(mime.includes('text/html') && mime.includes('text/plain'));
         console.log('PASS: PHPMailer SMTP delivery, recipient, reset link, HTML/plain-text MIME, and no log fallback');

@@ -1,5 +1,6 @@
 @extends('layouts.app')
 @section('title', 'Users')
+@section('body-class', 'admin-users-page')
 @section('heading', 'User Management')
 @section('subtitle', 'View auditors and auditees assigned to CET departments.')
 @push('styles')

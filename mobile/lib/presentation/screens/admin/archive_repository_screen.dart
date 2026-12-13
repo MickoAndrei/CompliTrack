@@ -1,738 +1,636 @@
+import 'dart:async';
+import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../core/constants/app_colors.dart';
-import '../../../core/constants/app_icons.dart';
-import '../../../data/models/archive_document_model.dart';
-import '../../../data/models/department_model.dart';
+import '../../../data/models/qms_directory.dart';
 import '../../../data/repositories/archive_repository.dart';
-import '../../../data/repositories/department_repository.dart';
-import '../../widgets/empty_state.dart';
+import '../../widgets/anchored_picker.dart';
+import '../../widgets/back_to_top.dart';
+import '../../widgets/dashboard_heading.dart';
+import '../../widgets/register_search.dart';
 import '../../widgets/ustp_app_bar.dart';
-import '../admin/admin_notifications_screen.dart';
+
+part 'qms_document_actions.dart';
+
+const _navy = AppColors.ustpNavy;
+const _muted = Color(0xff516480);
+const _sorts = {
+  'newest': 'Newest first',
+  'oldest': 'Oldest first',
+  'name': 'Name A to Z',
+  'modified': 'Last modified'
+};
+const _defaults = (type: '', sort: 'newest', date: '', standard: '', unit: '');
+typedef _Filters = ({
+  String type,
+  String sort,
+  String date,
+  String standard,
+  String unit
+});
+
+String _date(String value) {
+  final date = DateTime.tryParse(value);
+  return date == null ? value : DateFormat('MMM d, y').format(date.toLocal());
+}
 
 class ArchiveRepositoryScreen extends StatefulWidget {
-  const ArchiveRepositoryScreen({super.key});
-
+  const ArchiveRepositoryScreen(
+      {super.key, this.repository, this.auditor = false});
+  final ArchiveRepository? repository;
+  final bool auditor;
   @override
   State<ArchiveRepositoryScreen> createState() =>
       _ArchiveRepositoryScreenState();
 }
 
 class _ArchiveRepositoryScreenState extends State<ArchiveRepositoryScreen> {
-  final _repository = ArchiveRepository();
-  final _departmentsRepository = DepartmentRepository();
-  String _selectedDept = 'All Departments';
-  String _selectedStandard = 'All Standards';
-  String _selectedDate = 'Any Date';
-  bool _isLoading = true;
-  Object? _error;
-  List<ArchiveDocumentModel> _documents = [];
-  List<DepartmentModel> _departments = [];
-  final Set<String> _busyDocuments = {};
+  late final _repo = widget.repository ?? ArchiveRepository();
+  final _search = TextEditingController();
+  final _top = BackToTopController();
+  Timer? _timer;
+  CancelToken? _token;
+  QmsDirectory? _directory;
+  String _view = '';
+  _Filters _filters = _defaults;
+  final _path = <QmsRow>[];
+  QmsRow get _current => _path.lastOrNull ?? const {};
+  List<QmsRow> _documents = [];
+  bool _loading = true, _error = false, _grid = false, _busy = false;
 
   @override
   void initState() {
     super.initState();
-    _loadArchives();
+    _load(tree: true);
   }
 
-  Future<void> _loadArchives() async {
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _token?.cancel();
+    _search.dispose();
+    _top.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load({bool tree = false}) async {
+    _timer?.cancel();
+    _token?.cancel();
+    final token = _token = CancelToken();
     setState(() {
-      _isLoading = true;
-      _error = null;
+      _loading = true;
+      _error = false;
+      _documents = [];
     });
     try {
-      final results = await Future.wait([
-        _repository.getArchiveDocuments(
-          department: _selectedDept == 'All Departments' ? null : _selectedDept,
-          referenceStandard:
-              _selectedStandard == 'All Standards' ? null : _selectedStandard,
-          dateFilter: _selectedDate == 'Any Date' ? 'All Dates' : _selectedDate,
-        ),
-        _departmentsRepository.getDepartments(),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _documents = results[0] as List<ArchiveDocumentModel>;
-        _departments = results[1] as List<DepartmentModel>;
-        _isLoading = false;
-      });
-    } catch (error) {
-      if (mounted) {
+      if (tree || _directory == null) {
+        final directory = await _repo.directory(auditor: widget.auditor);
+        if (!mounted || token.isCancelled) return;
+        _directory = directory;
+        if (!directory.views.containsKey(_view)) {
+          final preferred =
+              widget.auditor ? 'assigned' : directory.tree.str('preferredView');
+          _view = directory.views.containsKey(preferred) ? preferred : 'my';
+          _path.clear();
+        }
+        for (var i = 0; i < _path.length; i++) {
+          final folder = directory
+              .folders(_view, i == 0 ? {} : _path[i - 1])
+              .where(
+                  (r) => r.id == _path[i].id && r['kind'] == _path[i]['kind'])
+              .firstOrNull;
+          if (folder == null) {
+            _path.removeRange(i, _path.length);
+            break;
+          }
+          _path[i] = folder;
+        }
+      }
+      final scope = _directory!.query(_view, _current);
+      final query = _search.text.trim();
+      final docs = scope == null
+          ? <QmsRow>[]
+          : await _repo.browse({
+              ...scope,
+              'sort': _filters.sort,
+              if (query.isNotEmpty) 'search': query,
+              if (_filters.type.isNotEmpty) 'recordType': _filters.type,
+              if (_filters.date.isNotEmpty) 'dateFilter': _filters.date,
+              if (_filters.standard.isNotEmpty)
+                'referenceStandard': _filters.standard,
+              if (_filters.unit.isNotEmpty && _path.isEmpty)
+                'unitId': _filters.unit
+            }, token);
+      if (mounted && !token.isCancelled)
         setState(() {
-          _error = error;
-          _isLoading = false;
+          _documents = docs;
+          _loading = false;
         });
-      }
+    } catch (_) {
+      if (mounted && !token.isCancelled)
+        setState(() {
+          _error = true;
+          _loading = false;
+        });
     }
   }
 
-  Future<void> _verifyChecksum(ArchiveDocumentModel doc) async {
-    setState(() => _busyDocuments.add(doc.id));
+  void _go(String view, {QmsRow? folder, int depth = 0}) {
+    FocusScope.of(context).unfocus();
+    _search.clear();
+    _filters = _defaults;
+    _view = view;
+    _path.removeRange(depth, _path.length);
+    if (folder != null) {
+      if (view == 'starred') {
+        _view = 'my';
+        if (folder['kind'] == 'category') {
+          final unit = _directory!.tree
+              .rows('units')
+              .where((u) => u.id == folder.unit)
+              .firstOrNull;
+          if (unit != null) _path.add({...unit, 'kind': 'unit'});
+        }
+      }
+      _path.add(folder);
+    }
+    if (_top.scroll.hasClients) _top.scroll.jumpTo(0);
+    _load();
+  }
+
+  void _changed(String value) {
+    _timer?.cancel();
+    _token?.cancel();
+    setState(() {
+      _loading = true;
+      _documents = [];
+      _error = false;
+    });
+    _timer = Timer(const Duration(milliseconds: 300), _load);
+  }
+
+  Future<void> _filter() async {
+    var draft = _filters;
+    var type = draft.type,
+        sort = draft.sort,
+        date = draft.date,
+        standard = draft.standard,
+        unit = draft.unit;
+    final result = await _sheet<_Filters>(
+        context,
+        'Filter documents',
+        (ctx) => [
+              if (_view != 'recent')
+                _picker('Sort by', sort, _sorts, (v) => sort = v),
+              _picker('Record type', type, recordTypes, (v) => type = v),
+              if (_path.isEmpty &&
+                  ['all', 'references', 'recent', 'starred'].contains(_view))
+                _picker(
+                    'Department or office',
+                    unit,
+                    {
+                      '': 'All units',
+                      for (final u in _directory!.tree.rows('units'))
+                        u.id: u.name
+                    },
+                    (v) => unit = v),
+              _picker(
+                  'Date added',
+                  date,
+                  const {
+                    '': 'Any date',
+                    'Last 30 Days': 'Last 30 days',
+                    'This Quarter': 'This quarter'
+                  },
+                  (v) => date = v),
+              _picker(
+                  'Standard',
+                  standard,
+                  const {
+                    '': 'All standards',
+                    'ISO9001-9.2': 'ISO 9001 · 9.2',
+                    'ARTA-3days': 'ARTA · 3 days',
+                    'ARTA-7days': 'ARTA · 7 days',
+                    'ARTA-20days': 'ARTA · 20 days'
+                  },
+                  (v) => standard = v),
+              Wrap(alignment: WrapAlignment.spaceBetween, children: [
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx, _defaults),
+                    child: const Text('Reset')),
+                FilledButton(
+                    onPressed: () => Navigator.pop(ctx, (
+                          type: type,
+                          sort: sort,
+                          date: date,
+                          standard: standard,
+                          unit: unit
+                        )),
+                    child: const Text('Apply filters'))
+              ])
+            ]);
+    if (!mounted || result == null) return;
+    _filters = result;
+    _load();
+  }
+
+  Future<void> _act(Future<void> Function() action,
+      {bool refresh = false}) async {
+    if (_busy) return;
+    setState(() => _busy = true);
     try {
-      final verified = await _repository.verifyChecksum(doc.id);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: verified ? AppColors.success : AppColors.error,
-            content: Text(
-              verified
-                  ? 'Checksum verified for ${doc.originalName}.'
-                  : 'Checksum verification failed for ${doc.originalName}.',
-            ),
-          ),
-        );
-        await _loadArchives();
-      }
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not verify archive: $error')),
-        );
-      }
+      await action();
+      if (mounted && refresh) await _load(tree: true);
+    } catch (e) {
+      if (mounted) _message(context, _failure(e));
     } finally {
-      if (mounted) setState(() => _busyDocuments.remove(doc.id));
+      if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _download(ArchiveDocumentModel doc) async {
-    setState(() => _busyDocuments.add(doc.id));
-    try {
-      final bytes = await _repository.downloadArchive(doc.id);
-      final savedPath = await FilePicker.saveFile(
-        fileName: doc.originalName,
-        bytes: bytes,
-      );
-      if (mounted && savedPath != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Downloaded ${doc.originalName}.')),
-        );
+  Future<void> _add(String action) async {
+    if (action == 'notes') {
+      final assignments = _directory!.noteAssignments;
+      if (assignments.isEmpty) return;
+      final result = await _newNotesFolder(context, assignments);
+      if (mounted && result != null) {
+        await _act(
+            () => _repo.createNotesFolder(result.assignment, result.name),
+            refresh: true);
       }
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not download archive: $error')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _busyDocuments.remove(doc.id));
+      return;
     }
+    if (action == 'folder') {
+      final name = await _name(context, 'New folder', '');
+      if (mounted && name != null)
+        await _act(() => _repo.createFolder(_current, name), refresh: true);
+      return;
+    }
+    final reference = action == 'reference';
+    final done = await _sheet<bool>(
+        context,
+        reference ? 'Upload reference' : 'Upload file',
+        (ctx) => [
+              _Upload(_repo, _current,
+                  reference ? _directory!.options.rows('units') : const [])
+            ]);
+    if (!mounted || done != true) return;
+    if (reference) {
+      _path.clear();
+      _view = 'references';
+    }
+    _filters = _defaults;
+    _search.clear();
+    _message(context, 'Upload complete.');
+    await _load(tree: true);
   }
 
-  void _previewDetails(ArchiveDocumentModel doc) {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(doc.originalName),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Document Code: ${doc.fileCode}'),
-            const SizedBox(height: 4),
-            Text('Department: ${doc.departmentCode}'),
-            const SizedBox(height: 4),
-            Text('Standard: ${doc.referenceStandard}'),
-            const SizedBox(height: 4),
-            Text('Uploaded by: ${doc.uploadedBy}'),
-            const SizedBox(height: 4),
-            Text('File size: ${_formatSize(doc.fileSize)}'),
-            const SizedBox(height: 12),
-            const Text(
-              'USTP QMS verified official document record.',
-              style: TextStyle(color: Color(0xFF64748B), fontSize: 13),
-            ),
-          ],
-        ),
-        actions: [
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.ustpNavy,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    );
+  Future<void> _details(QmsRow row) async {
+    final detail = _repo.details(row.id);
+    final name = await _sheet<String>(
+        context, 'Document details', (ctx) => [_Details(_repo, row, detail)]);
+    if (mounted && name != null)
+      await _act(() => _repo.renameDocument(row.id, name), refresh: true);
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF8F9FA),
-      appBar: UstpAppBar(
-        onNotificationTap: () => AdminNotificationsScreen.showOverlay(context),
-      ),
-      body: Column(
-        children: [
-          // Filter Header Row matching mockup: All Departments, All Standards, Any Date (fitted 1-to-1)
-          Container(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-            color: const Color(0xFFF8F9FA),
-            child: Row(
-              children: [
-                // All Departments Dropdown
-                Expanded(
-                  child: PopupMenuButton<String>(
-                    initialValue: _selectedDept,
-                    onSelected: (val) {
-                      setState(() => _selectedDept = val);
-                      _loadArchives();
-                    },
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    color: Colors.white,
-                    elevation: 4,
-                    itemBuilder: (context) => [
-                      const PopupMenuItem(
-                        value: 'All Departments',
-                        child: Text('All Departments',
-                            style: TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 13,
-                                color: Color(0xFF0F172A))),
-                      ),
-                      for (final dept in _departments)
-                        PopupMenuItem(
-                          value: dept.departmentCode,
-                          child: Text(dept.departmentName,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  fontFamily: 'Inter',
-                                  fontSize: 13,
-                                  color: Color(0xFF0F172A))),
-                        ),
-                    ],
-                    child: Container(
-                      height: 38,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              _selectedDept,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w500,
-                                color: Color(0xFF1E293B),
-                              ),
-                            ),
-                          ),
-                          const Icon(Icons.keyboard_arrow_down_rounded,
-                              size: 18, color: Color(0xFF64748B)),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-
-                // All Standards Dropdown
-                Expanded(
-                  child: PopupMenuButton<String>(
-                    initialValue: _selectedStandard,
-                    onSelected: (val) {
-                      setState(() => _selectedStandard = val);
-                      _loadArchives();
-                    },
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    color: Colors.white,
-                    elevation: 4,
-                    itemBuilder: (context) => const [
-                      PopupMenuItem(
-                        value: 'All Standards',
-                        child: Text('All Standards',
-                            style: TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 13,
-                                color: Color(0xFF0F172A))),
-                      ),
-                      PopupMenuItem(
-                        value: 'ISO 9001',
-                        child: Text('ISO 9001',
-                            style: TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 13,
-                                color: Color(0xFF0F172A))),
-                      ),
-                      PopupMenuItem(
-                        value: 'ARTA 7',
-                        child: Text('ARTA 7',
-                            style: TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 13,
-                                color: Color(0xFF0F172A))),
-                      ),
-                      PopupMenuItem(
-                        value: 'ARTA 3',
-                        child: Text('ARTA 3',
-                            style: TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 13,
-                                color: Color(0xFF0F172A))),
-                      ),
-                      PopupMenuItem(
-                        value: 'ISO 14001',
-                        child: Text('ISO 14001',
-                            style: TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 13,
-                                color: Color(0xFF0F172A))),
-                      ),
-                    ],
-                    child: Container(
-                      height: 38,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              _selectedStandard,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w500,
-                                color: Color(0xFF1E293B),
-                              ),
-                            ),
-                          ),
-                          const Icon(Icons.keyboard_arrow_down_rounded,
-                              size: 18, color: Color(0xFF64748B)),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-
-                // Any Date Dropdown
-                Expanded(
-                  child: PopupMenuButton<String>(
-                    initialValue: _selectedDate,
-                    onSelected: (val) {
-                      setState(() => _selectedDate = val);
-                      _loadArchives();
-                    },
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    color: Colors.white,
-                    elevation: 4,
-                    itemBuilder: (context) => const [
-                      PopupMenuItem(
-                        value: 'Any Date',
-                        child: Text('Any Date',
-                            style: TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 13,
-                                color: Color(0xFF0F172A))),
-                      ),
-                      PopupMenuItem(
-                        value: 'This Quarter',
-                        child: Text('This Quarter',
-                            style: TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 13,
-                                color: Color(0xFF0F172A))),
-                      ),
-                      PopupMenuItem(
-                        value: 'Last 30 Days',
-                        child: Text('Last 30 Days',
-                            style: TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 13,
-                                color: Color(0xFF0F172A))),
-                      ),
-                    ],
-                    child: Container(
-                      height: 38,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              _selectedDate,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w500,
-                                color: Color(0xFF1E293B),
-                              ),
-                            ),
-                          ),
-                          const Icon(Icons.keyboard_arrow_down_rounded,
-                              size: 18, color: Color(0xFF64748B)),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // Archive Cards List
-          Expanded(
-            child: _isLoading
-                ? const Center(
-                    child:
-                        CircularProgressIndicator(color: AppColors.ustpNavy),
-                  )
-                : _error != null
-                    ? _ArchiveLoadError(
-                        error: _error!,
-                        onRetry: _loadArchives,
-                      )
-                    : _documents.isEmpty
-                        ? RefreshIndicator(
-                            color: AppColors.ustpNavy,
-                            onRefresh: _loadArchives,
-                            child: ListView(
-                              physics:
-                                  const AlwaysScrollableScrollPhysics(),
-                              children: const [
-                                SizedBox(height: 80),
-                                EmptyState(
-                                  title: 'No archives found',
-                                  subtitle:
-                                      'No documents match the selected filters.',
-                                  icon: AppIcons.archive,
-                                ),
-                              ],
-                            ),
-                          )
-                        : RefreshIndicator(
-                            color: AppColors.ustpNavy,
-                            onRefresh: _loadArchives,
-                            child: ListView.builder(
-                              physics:
-                                  const AlwaysScrollableScrollPhysics(),
-                              padding:
-                                  const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                              itemCount: _documents.length,
-                              itemBuilder: (context, index) {
-                                final doc = _documents[index];
-                                return _ArchiveCard(
-                                  document: doc,
-                                  isBusy: _busyDocuments.contains(doc.id),
-                                  onPreview: () => _previewDetails(doc),
-                                  onDownload: () => _download(doc),
-                                  onVerify: () => _verifyChecksum(doc),
-                                );
-                              },
-                            ),
-                          ),
-          ),
-        ],
-      ),
-    );
+    final dir = _directory;
+    final search = _search.text.trim().toLowerCase();
+    final folders = dir
+            ?.folders(_view, _current)
+            .where((f) => f.name.toLowerCase().contains(search))
+            .toList() ??
+        [];
+    final items = [...folders, ..._documents];
+    final actions = {
+      if (_view == 'assigned' &&
+          _path.isEmpty &&
+          dir != null &&
+          dir.noteAssignments.isNotEmpty)
+        'notes': 'New internal notes folder',
+      if (_current.permissions['create'] == true && _current.unit.isNotEmpty)
+        'folder': 'New folder',
+      if (_current.permissions['upload'] == true && _current.unit.isNotEmpty)
+        'file': 'Upload file',
+      if (!widget.auditor &&
+          dir?.options['leader'] == true &&
+          dir!.options.rows('units').isNotEmpty)
+        'reference': 'Upload DPM or standard'
+    };
+    final columns =
+        _grid && MediaQuery.textScalerOf(context).scale(14) <= 18 ? 2 : 1;
+    return PopScope(
+        canPop: _path.isEmpty,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && _path.isNotEmpty) _go(_view, depth: _path.length - 1);
+        },
+        child: Scaffold(
+            appBar: const UstpAppBar(),
+            backgroundColor: AppColors.ustpLight,
+            floatingActionButton: Padding(
+                padding: EdgeInsets.only(
+                    bottom: MediaQuery.paddingOf(context).bottom),
+                child: _top.button),
+            body: NotificationListener<Notification>(
+                onNotification: _top.trackList,
+                child: RefreshIndicator.adaptive(
+                    onRefresh: () => _load(tree: true),
+                    child: ListView.builder(
+                        controller: _top.scroll,
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: EdgeInsets.fromLTRB(16, 16, 16,
+                            80 + MediaQuery.paddingOf(context).bottom),
+                        itemCount: 1 + (items.length / columns).ceil(),
+                        itemBuilder: (ctx, index) {
+                          if (index == 0)
+                            return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Row(children: [
+                                    const Expanded(
+                                        child: DashboardHeading.workspace(
+                                            'QMS Documents')),
+                                    if (actions.isNotEmpty)
+                                      Builder(
+                                          builder: (anchor) => IconButton(
+                                              tooltip: 'Add to documents',
+                                              onPressed: () =>
+                                                  pickOption<String>(anchor,
+                                                      actions, null, _add),
+                                              icon: const CircleAvatar(
+                                                  radius: 19,
+                                                  backgroundColor: _navy,
+                                                  child: Icon(Icons.add,
+                                                      color: Colors.white))))
+                                  ]),
+                                  const SizedBox(height: 14),
+                                  if (dir != null) ...[
+                                    if (dir.tree['ownershipReviewRequired'] ==
+                                        true)
+                                      const Text(
+                                          'Your department assignment needs an ownership review by a Super Admin.'),
+                                    Material(
+                                        color: Colors.white,
+                                        shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(18),
+                                            side: const BorderSide(
+                                                color: Color(0xffdee5ee))),
+                                        clipBehavior: Clip.antiAlias,
+                                        child: Row(children: [
+                                          if (_path.isNotEmpty)
+                                            IconButton(
+                                                tooltip: 'Up one folder',
+                                                onPressed: () => _go(_view,
+                                                    depth: _path.length - 1),
+                                                icon: const Icon(
+                                                    Icons.arrow_back_rounded)),
+                                          Expanded(
+                                              child: PickerButton<String>(
+                                                  value: _view,
+                                                  options: dir.views,
+                                                  onChanged: (v) => _go(v),
+                                                  child: Padding(
+                                                      padding: const EdgeInsets
+                                                          .fromLTRB(
+                                                          14, 12, 0, 12),
+                                                      child: Row(children: [
+                                                        if (_path.isEmpty) ...[
+                                                          const Icon(
+                                                              Icons
+                                                                  .folder_rounded,
+                                                              color: _navy),
+                                                          const SizedBox(
+                                                              width: 10)
+                                                        ],
+                                                        Expanded(
+                                                            child: Column(
+                                                                crossAxisAlignment:
+                                                                    CrossAxisAlignment
+                                                                        .start,
+                                                                children: [
+                                                              Text(
+                                                                  _path.isEmpty
+                                                                      ? 'Location'
+                                                                      : dir.views[
+                                                                          _view]!,
+                                                                  style: Theme.of(
+                                                                          context)
+                                                                      .textTheme
+                                                                      .labelMedium
+                                                                      ?.copyWith(
+                                                                          color:
+                                                                              _muted)),
+                                                              Text(
+                                                                  _path.isEmpty
+                                                                      ? dir.views[
+                                                                          _view]!
+                                                                      : _current
+                                                                          .name,
+                                                                  maxLines: 2,
+                                                                  overflow:
+                                                                      TextOverflow
+                                                                          .ellipsis,
+                                                                  style: const TextStyle(
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .w600,
+                                                                      color:
+                                                                          _navy))
+                                                            ])),
+                                                        const Icon(
+                                                            Icons
+                                                                .unfold_more_rounded,
+                                                            color: _navy,
+                                                            size: 20)
+                                                      ])))),
+                                          IconButton(
+                                              tooltip: _grid
+                                                  ? 'List view'
+                                                  : 'Grid view',
+                                              icon: Icon(
+                                                  _grid
+                                                      ? Icons.view_list_outlined
+                                                      : Icons.grid_view_rounded,
+                                                  color: _navy),
+                                              onPressed: () => setState(
+                                                  () => _grid = !_grid))
+                                        ])),
+                                    const SizedBox(height: 14),
+                                    RegisterSearch(
+                                        controller: _search,
+                                        label: 'Search folders and files',
+                                        maxLength: 120,
+                                        onSearch: (_) => _load(),
+                                        onChanged: _changed,
+                                        onFilter: _filter,
+                                        filterTooltip: 'Filter documents',
+                                        filtered: _filters != _defaults,
+                                        count: _loading || _error
+                                            ? null
+                                            : items.length,
+                                        item: 'item'),
+                                    if (!_loading && !_error && items.isEmpty)
+                                      Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                              vertical: 32),
+                                          child: Column(children: [
+                                            const Icon(
+                                                Icons.folder_open_rounded,
+                                                size: 36,
+                                                color: _muted),
+                                            const SizedBox(height: 8),
+                                            Text(search.isEmpty &&
+                                                    _filters == _defaults
+                                                ? _view == 'assigned' &&
+                                                        _path.isEmpty
+                                                    ? (dir.tree
+                                                            .rows(
+                                                                'assignedAudits')
+                                                            .isEmpty
+                                                        ? 'No assigned audits yet.'
+                                                        : 'No folders for your assigned audits yet.')
+                                                    : 'This location is empty'
+                                                : 'No matching items'),
+                                            if (search.isNotEmpty ||
+                                                _filters != _defaults)
+                                              TextButton(
+                                                  onPressed: () => _go(_view,
+                                                      depth: _path.length),
+                                                  child: const Text(
+                                                      'Clear search and filters'))
+                                          ]))
+                                  ],
+                                  if (_loading || _busy)
+                                    const LinearProgressIndicator(
+                                        semanticsLabel: 'Loading documents'),
+                                  if (_error) ...[
+                                    const Text('Could not load documents.'),
+                                    OutlinedButton(
+                                        onPressed: () => _load(tree: true),
+                                        child: const Text('Retry'))
+                                  ]
+                                ]);
+                          final start = (index - 1) * columns;
+                          return Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  spacing: 10,
+                                  children: [
+                                    for (int i = start;
+                                        i < start + columns;
+                                        i++)
+                                      Expanded(
+                                          child: i >= items.length
+                                              ? const SizedBox.shrink()
+                                              : _Tile(items[i], columns == 2,
+                                                  onOpen: () => i <
+                                                          folders.length
+                                                      ? _go(_view,
+                                                          folder: items[i],
+                                                          depth: _path.length)
+                                                      : _details(items[i]),
+                                                  onStar: items[i]['kind'] ==
+                                                              'person' ||
+                                                          items[i]['navigationOnly'] ==
+                                                              true
+                                                      ? null
+                                                      : () => _act(
+                                                          () => _repo
+                                                              .star(items[i]),
+                                                          refresh: true)))
+                                  ]));
+                        })))));
   }
 }
 
-class _ArchiveCard extends StatelessWidget {
-  const _ArchiveCard({
-    required this.document,
-    required this.isBusy,
-    required this.onPreview,
-    required this.onDownload,
-    required this.onVerify,
-  });
-
-  final ArchiveDocumentModel document;
-  final bool isBusy;
-  final VoidCallback onPreview;
-  final VoidCallback onDownload;
-  final VoidCallback onVerify;
-
+class _Tile extends StatelessWidget {
+  const _Tile(this.item, this.grid,
+      {required this.onOpen, required this.onStar});
+  final QmsRow item;
+  final bool grid;
+  final VoidCallback onOpen;
+  final VoidCallback? onStar;
   @override
   Widget build(BuildContext context) {
-    final isPdf = document.originalName.toLowerCase().endsWith('.pdf');
-    final isImage = document.originalName.toLowerCase().endsWith('.jpg') ||
-        document.originalName.toLowerCase().endsWith('.png');
-    final fileColor = isPdf ? const Color(0xFF2563EB) : (isImage ? const Color(0xFF10B981) : const Color(0xFFF59E0B));
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Column(
+    final folder = item['kind'] != null;
+    final star = item['isStarred'] == true;
+    final icon = Icon(
+        folder ? Icons.folder_rounded : Icons.description_outlined,
+        color: folder ? const Color(0xffd99512) : _navy,
+        size: grid ? 36 : 28);
+    final action = onStar == null
+        ? const Icon(Icons.chevron_right_rounded)
+        : IconButton(
+            tooltip: star ? 'Remove from Starred' : 'Add to Starred',
+            onPressed: onStar,
+            icon: Icon(star ? Icons.star_rounded : Icons.star_border_rounded,
+                color: star ? const Color(0xffbd7900) : _muted));
+    final label = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 4,
         children: [
-          // Top Row: File Icon + Filename + Verified/Unverified Badge
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: fileColor.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(
-                  isImage ? Icons.image_rounded : Icons.description_rounded,
-                  color: fileColor,
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      document.originalName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Color(0xFF0F172A),
-                        fontFamily: 'Inter',
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${document.departmentCode} · ${document.referenceStandard}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Color(0xFF64748B),
-                        fontFamily: 'Inter',
-                        fontSize: 13,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              // Verified / Unverified Badge
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: document.isVerified
-                      ? const Color(0xFFECFDF5)
-                      : const Color(0xFFFEF2F2),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      document.isVerified ? Icons.check : Icons.warning_rounded,
-                      size: 12,
-                      color: document.isVerified
-                          ? const Color(0xFF10B981)
-                          : const Color(0xFFEF4444),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      document.isVerified ? 'Verified' : 'Unverified',
-                      style: TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: document.isVerified
-                            ? const Color(0xFF10B981)
-                            : const Color(0xFFEF4444),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-
-          // Uploaded by metadata
+          Text(item.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context)
+                  .textTheme
+                  .titleSmall
+                  ?.copyWith(color: _navy, fontWeight: FontWeight.w600)),
           Text(
-            'Uploaded by ${document.uploadedBy} · ${DateFormat('yyyy-MM-dd').format(document.createdAt)}',
-            style: const TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 12,
-              color: Color(0xFF94A3B8),
-            ),
-          ),
-
-          // Divider Line
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Divider(
-              height: 1,
-              thickness: 1,
-              color: Color(0xFFF1F5F9),
-            ),
-          ),
-
-          // Bottom Actions Row: Preview, Download, Verify (Left) + Delete (Right)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Preview Button
-                  _ActionButton(
-                    icon: Icons.visibility_outlined,
-                    label: 'Preview',
-                    onPressed: onPreview,
-                  ),
-                  const SizedBox(width: 8),
-                  // Download Button
-                  _ActionButton(
-                    icon: Icons.download_rounded,
-                    label: isBusy ? 'Wait…' : 'Download',
-                    onPressed: isBusy ? null : onDownload,
-                  ),
-                  if (!document.isVerified) ...[
-                    const SizedBox(width: 8),
-                    // Verify Checksum Button
-                    _ActionButton(
-                      icon: Icons.security_rounded,
-                      label: 'Verify',
-                      onPressed: isBusy ? null : onVerify,
-                    ),
-                  ],
-                ],
-              ),
-              // Delete / Trash Icon Button
-              IconButton(
-                constraints: const BoxConstraints(),
-                padding: EdgeInsets.zero,
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                        content: Text('Admin/Super Admin archive items are read-only.')),
-                  );
-                },
-                icon: const Icon(
-                  Icons.delete_outline_rounded,
-                  color: Color(0xFFEF4444),
-                  size: 20,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ActionButton extends StatelessWidget {
-  const _ActionButton({
-    required this.icon,
-    required this.label,
-    required this.onPressed,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) {
+              folder
+                  ? switch (item['kind']) {
+                      'person' => 'Auditor',
+                      'unit' => item['count'] == 1
+                          ? '1 document'
+                          : '${item.str("count", "0")} documents',
+                      'repo' when item.str('assignmentName').isNotEmpty =>
+                        "${item['folderPolicy'] == 'notes' ? 'Internal notes' : 'Evidence'} · ${item.str('assignmentName')}",
+                      _ => 'Folder'
+                    }
+                  : [
+                      item.str('fileCode'),
+                      item.str('departmentName'),
+                      _date(item.str('updatedAt'))
+                    ].where((v) => v.isNotEmpty).join(' · '),
+              maxLines: grid ? 1 : 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: _muted))
+        ]);
     return Material(
-      color: const Color(0xFFF1F5F9),
-      borderRadius: BorderRadius.circular(8),
-      child: InkWell(
-        onTap: onPressed,
-        borderRadius: BorderRadius.circular(8),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 14, color: const Color(0xFF0F172A)),
-              const SizedBox(width: 4),
-              Text(
-                label,
-                style: const TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF0F172A),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+        color: Colors.white,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: Color(0xffdee5ee))),
+        child: InkWell(
+            onTap: onOpen,
+            child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+                child: grid
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                            Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [icon, action]),
+                            label
+                          ])
+                    : Row(children: [
+                        icon,
+                        const SizedBox(width: 12),
+                        Expanded(child: label),
+                        action
+                      ]))));
   }
-}
-
-class _ArchiveLoadError extends StatelessWidget {
-  const _ArchiveLoadError({required this.error, required this.onRetry});
-
-  final Object error;
-  final Future<void> Function() onRetry;
-
-  @override
-  Widget build(BuildContext context) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'Could not load archives.\n$error',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Color(0xFF64748B)),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: onRetry,
-                icon: const Icon(AppIcons.refresh, size: 16),
-                label: const Text('Retry'),
-              ),
-            ],
-          ),
-        ),
-      );
-}
-
-String _formatSize(int bytes) {
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
-  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 }

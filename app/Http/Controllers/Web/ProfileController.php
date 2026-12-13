@@ -32,6 +32,10 @@ class ProfileController extends Controller
         $user->save();
         $this->auditLogs->record($request, 'Updated profile name', 'user', $user->getKey());
 
+        if ($request->expectsJson()) {
+            return response()->json(['data' => ['fullName' => $user->fullName]]);
+        }
+
         return back()->with('status', 'Profile details updated.');
     }
 
@@ -51,6 +55,7 @@ class ProfileController extends Controller
         $wasTemporaryPassword = $user->passwordChangeRequired;
         $user->password = Hash::make($validated['password'], ['rounds' => 12]);
         $user->passwordChangeRequired = false;
+        $user->passwordChangedAt = now()->utc();
         $user->save();
         $this->auditLogs->record($request, 'Changed account password', 'user', $user->getKey());
 

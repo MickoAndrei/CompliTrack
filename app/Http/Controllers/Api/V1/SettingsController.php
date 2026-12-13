@@ -61,7 +61,7 @@ class SettingsController extends Controller
         ]);
         app(SystemOperationLock::class)->run(fn () => $settings->update(fn ($state) => array_replace($state, $data)));
 
-        return $this->show($settings);
+        return $this->show($settings, app(DatabaseSwitchService::class));
     }
 
     public function backup(SystemBackupService $backup)

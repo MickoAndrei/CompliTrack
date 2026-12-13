@@ -30,7 +30,7 @@ class EnsureUserIsActive
                 $token?->delete();
             }
 
-            return response()->json(['message' => 'This account is inactive.'], 401);
+            return response()->json(['message' => 'Your account is currently inactive. Please contact your system administrator for assistance.'], 401);
         }
 
         return $next($request);

@@ -110,7 +110,7 @@ class UserGrowthData {
     }
 
     return UserGrowthData(
-      month: json['month'] as String,
+      month: json['month']?.toString() ?? '',
       count: count,
     );
   }
@@ -139,7 +139,8 @@ class DepartmentComplianceData {
       throw const FormatException('Invalid department compliance percentage.');
     }
     return DepartmentComplianceData(
-      departmentCode: (json['code'] ?? json['departmentCode']) as String,
+      departmentCode:
+          (json['code'] ?? json['departmentCode'])?.toString() ?? '',
       compliancePercentage: (percentage as num?)?.toDouble() ?? 0,
       isAssessed: percentage != null,
     );

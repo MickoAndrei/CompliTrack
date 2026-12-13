@@ -359,6 +359,7 @@ class QmsDevelopmentData
         if (!$check) {
             $check = ComplianceCheck::create(['checkCode' => $key, 'departmentId' => $unit->getKey(), 'auditorId' => $auditor->getKey(), 'auditeeId' => $owner->getKey(),
                 'referenceStandard' => 'ISO9001-9.2', 'result' => 'non_compliant', 'remarks' => '[MOCK] '.($source['finding']['statement'] ?? 'Fictional control gap for development testing only.'),
+                'carLog' => ['carNo' => $key, 'type' => 'Nonconformity', 'source' => 'Internal Audit', 'process' => 'QMS Audit', 'dateSubmitted' => now()->toIso8601String(), 'issue' => $source['finding']['statement'] ?? 'Fictional control gap'],
                 'correctiveStatus' => $status, 'statusHistory' => $history, 'linkedArchiveIds' => array_values(array_unique(array_filter(array_map(fn ($response) => $response['archiveId'] ?? null, $responses)))),
                 'dueDate' => $source['dueOn'] ?? now()->addDays(7), 'closedAt' => $status === 'closed' ? ($source['closedOn'] ?? now()) : null]);
             $check->forceFill(['mockSeedKey' => $seedKey, 'sourceAuditId' => new ObjectId((string) $audit->getKey()), 'sourceItemId' => $itemId, 'sourceMetadata' => $source + ['isMock' => true], 'evidenceResponses' => $responses])->save();

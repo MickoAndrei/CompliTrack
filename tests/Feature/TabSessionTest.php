@@ -53,7 +53,7 @@ class TabSessionTest extends TestCase
                 $request->session()->regenerateToken();
 
                 return redirect('/login');
-            });
+            })->middleware(EnforceTabCsrf::class);
             Route::get('/external', fn () => redirect('https://example.org/landing'));
             Route::post('/protected', fn () => response('saved'))->middleware(EnforceTabCsrf::class);
         });
@@ -99,7 +99,9 @@ class TabSessionTest extends TestCase
         $this->visit('POST', "/_tab-test/protected?_tab=$a", ['X-CSRF-TOKEN' => $alice])->assertOk();
         $this->visit('POST', "/_tab-test/protected?_tab=$a", ['X-CSRF-TOKEN' => $bob])->assertStatus(419);
         $this->visit('GET', "/_tab-test/me?_tab=$a")->assertJsonPath('id', 'alice');
-        $this->visit('POST', "/_tab-test/logout?_tab=$a")->assertRedirect("/login?_tab=$a");
+        $this->visit('POST', "/_tab-test/logout?_tab=$a", ['X-CSRF-TOKEN' => 'stale-token'])->assertStatus(419);
+        $this->visit('GET', "/_tab-test/me?_tab=$a")->assertJsonPath('id', 'alice');
+        $this->visit('POST', "/_tab-test/logout?_tab=$a", ['X-CSRF-TOKEN' => $alice])->assertRedirect("/login?_tab=$a");
         $this->visit('GET', "/_tab-test/me?_tab=$a")->assertJsonPath('id', null);
         $this->visit('GET', "/_tab-test/me?_tab=$b")->assertJsonPath('id', 'bob');
         $this->visit('GET', '/_tab-test/me')->assertJsonPath('id', null);

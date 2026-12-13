@@ -36,7 +36,7 @@ Known issue and assignee values fall back to the existing authorized finding and
 
 Register, modal, history fragment and export all use the same active Admin scope: CET units excluding unclassified units, intersected with existing explicit department/college/cluster responsibility through `QmsFolderAccess`. Archive metadata and downloads continue to use existing archive permissions. Monitoring never broadens evidence access or permits verification/closure.
 
-The assigned active Auditor must hold both exact `cars.verify` and `cars.close` role permissions to execute the existing verify-and-close transition. Wildcards are insufficient. Permissions do not replace department assignment or check ownership. The existing Super Admin Roles page manages these grants with current password, remarks, version conflict protection and permission history. No roles receive grants automatically. Until deliberately granted, closure is denied. Other existing transitions and notifications remain intact.
+The designated ATL records official closure in Corrective Monitoring after the assigned verifier records a pass and the ATL records concurrence for that verification. The ATL enters the signed approval reference, actual closed-out date, and remarks. For a standalone CAR without a designated reviewer, the first review by a Cluster Administrator with a registered IQA cluster covering the CAR's department establishes the ATL assignment. Historical closure records remain visible in the register.
 
 ## Validation and limits
 

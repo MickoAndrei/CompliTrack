@@ -4,7 +4,7 @@
     @if(!$hasCar)
         <p class="car-timeline-empty">No corrective action (CAR) is recorded for this audit result.</p>
     @else
-        <p class="workflow-muted">Current CAR status: <strong>{{ \App\Support\CarTimeline::label($check->correctiveStatus) }}</strong>. Only an authorized auditor can officially close this CAR.</p>
+        <p class="workflow-muted">Current CAR status: <strong>{{ \App\Support\CarTimeline::label($check->correctiveStatus) }}</strong>. The designated ATL records official closure.</p>
         @if(empty($check->statusHistory))<p class="workflow-muted">No status history recorded. The current status is shown without an assumed date.</p>@endif
         <ol class="car-timeline" aria-label="Corrective action status history">
             @foreach($timeline as $event)

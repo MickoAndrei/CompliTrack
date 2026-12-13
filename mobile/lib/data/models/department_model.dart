@@ -14,8 +14,8 @@ class DepartmentModel {
     required this.id,
     required this.departmentCode,
     required this.departmentName,
-    this.collegeName = 'College of Engineering and Technology',
-    this.campusName = 'CET Claveria',
+    this.collegeName = '',
+    this.campusName = '',
     this.headUserId,
     this.isActive = true,
     this.createdAt,
@@ -48,7 +48,7 @@ class DepartmentModel {
       collegeName: collegeStr ?? '',
       campusName: (campusStr != null && campusStr.isNotEmpty)
           ? campusStr
-          : 'CET Claveria',
+          : '',
       headUserId: ModelJson.optionalString(json, 'headUserId'),
       isActive: ModelJson.optionalBool(json, 'isActive') ?? true,
       createdAt: json['createdAt'] != null

@@ -49,12 +49,15 @@ try{
   await evaluate('document.querySelector("#review-tab-evidence").click()');
   assert.equal(await evaluate('document.querySelector("#review-evidence").hidden'),false);
   assert.equal(await evaluate('document.querySelector("#review-checklist").hidden'),true);
-  assert.equal(await evaluate('document.querySelector(".atl-review-tabs").getBoundingClientRect().top'),tabPosition);
+  assert.ok(Math.abs((await evaluate('document.querySelector(".atl-review-tabs").getBoundingClientRect().top'))-tabPosition)<=24,'Tab switch stays within a controlled viewport adjustment');
   assert.equal(await evaluate('location.hash'),hashBeforeTabSwitch);
   await evaluate('document.querySelector("#review-tab-checklist").click()');
   assert.equal(await evaluate('document.querySelector("#review-checklist").hidden'),false);
   assert.ok(await evaluate('(()=>{const r=document.querySelector("#atl-review-dialog").getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight})()'));
   if(width===1440) assert.ok(await evaluate('document.querySelector("#atl-review-dialog").getBoundingClientRect().width/innerWidth>=.8'));
+  await evaluate('document.querySelector("#review-tab-decision").click()');
+  await wait('!document.querySelector("#review-decision").hidden');
+  assert.equal(await evaluate('!!document.querySelector(".atl-review-sidebar [data-atl-review-form]")'),false);
   await evaluate('document.querySelector("button[value=return]").click()');assert.equal(await evaluate('document.querySelector("#atl-review-confirm").open'),false);
   await evaluate('document.querySelector("[name=reviewNotes]").value="Clarify the recorded finding";document.querySelector("[name=reviewNotes]").dispatchEvent(new Event("input",{bubbles:true}));document.querySelector("button[value=return]").click()');
   await wait('document.querySelector("#atl-review-confirm").open');

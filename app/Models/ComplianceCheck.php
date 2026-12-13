@@ -18,6 +18,8 @@ class ComplianceCheck extends Model
         'statusHistory', 'linkedArchiveIds', 'dueDate', 'closedAt', 'carLog',
     ];
 
+    protected $hidden = ['sourceItemSnapshot', 'sourceVersions', 'sourceEvidenceReferences', 'officialClosure'];
+
     public function getCorrectiveStatusAttribute($value)
     {
         return \App\Support\CarStatus::canonical($value);

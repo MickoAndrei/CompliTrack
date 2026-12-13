@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
-use App\Models\PasswordResetToken;
 use App\Models\User;
 use App\Services\PasswordResetService;
 use App\Services\ProfileImageService;
@@ -23,8 +22,21 @@ class AuthController extends Controller
         ]);
 
         $user = User::where('email', strtolower(trim($validated['email'])))->first();
-        if (! $user || (! $user->isActive && (int) $user->roleId !== 0) || ! Hash::check($validated['password'], $user->password)) {
+        if (! $user || ! Hash::check($validated['password'], $user->password)) {
             return response()->json(['message' => 'Invalid email or password.'], 401);
+        }
+
+        if (! $user->isActive && (int) $user->roleId !== 0) {
+            app(\App\Services\AuditLogService::class)->record(
+                $request,
+                'Denied sign-in (inactive account)',
+                'authentication',
+                $user->getKey(),
+                outcome: 'denied',
+                actor: $user,
+            );
+
+            return response()->json(['message' => 'Your account is currently inactive. Please contact your system administrator for assistance.'], 403);
         }
 
         if ((int) $user->roleId !== 0 && (app(\App\Services\SystemSettingsService::class)->read()['maintenanceEnabled'] ?? false)) {
@@ -67,6 +79,12 @@ class AuthController extends Controller
                 $request->session()->regenerateToken();
             }
         } else {
+            if ($request->bearerToken() && $request->user() && \App\Services\FirebaseMessaging::enabled()) {
+                app(\App\Services\PushInstallations::class)->forgetSession(
+                    (string) $request->user()->getKey(),
+                    $request->bearerToken(),
+                );
+            }
             auth('api')->logout(); // blacklist the JWT
         }
 
@@ -82,14 +100,16 @@ class AuthController extends Controller
     {
         $validated = $request->validate([
             'currentPassword' => ['required', 'string'],
-            'password' => ['required', 'string', 'min:12', 'confirmed'],
+            'password' => ['required', 'string', 'min:12', 'different:currentPassword', 'confirmed'],
         ]);
         $user = $request->user();
         if (! Hash::check($validated['currentPassword'], $user->password)) {
             return response()->json(['message' => 'The current password is incorrect.'], 422);
         }
 
-        $user->password = Hash::make($validated['password'], ['rounds' => 12]);
+        $user->password = Hash::make($validated['password']);
+        $user->passwordChangeRequired = false;
+        $user->passwordChangedAt = now()->utc();
         $user->save();
 
         app(\App\Services\AuditLogService::class)->record($request, 'Changed account password', 'user', $user->getKey(), actor: $user);
@@ -165,11 +185,11 @@ class AuthController extends Controller
         $watch = $passwordResets->createWatch();
 
         if ($user) {
-            $passwordResets->send($user, $watch);
+            $passwordResets->requestReset($user, $watch);
         }
 
         return response()->json([
-            'message' => 'If an active account exists for that email, a reset link has been sent.',
+            'message' => 'If you already requested a reset link, check your email. Otherwise, a link will be sent if your account is active.',
             'watch' => $watch,
         ]);
     }
@@ -185,32 +205,11 @@ class AuthController extends Controller
         $validated = $request->validate([
             'email' => ['required', 'email', 'max:255'],
             'token' => ['required', 'string', 'size:64'],
-            'password' => ['required', 'string', 'min:12', 'confirmed'],
+            'password' => ['required', 'string', 'min:'.PasswordResetService::MINIMUM_PASSWORD_LENGTH, 'confirmed'],
         ]);
-        $email = strtolower(trim($validated['email']));
-        $reset = PasswordResetToken::where('email', $email)
-            ->where('token', hash('sha256', $validated['token']))
-            ->where('createdAt', '>=', now()->subMinutes(10))
-            ->first();
-
-        if (! $reset) {
+        if (!$passwordResets->redeem($request, strtolower(trim($validated['email'])), $validated['token'], $validated['password'], 'Reset account password')) {
             return response()->json(['message' => 'The password reset token is invalid or expired.'], 422);
         }
-
-        $user = User::where('email', $email)->where('isActive', true)->first();
-        if (! $user) {
-            $reset->delete();
-
-            return response()->json(['message' => 'The password reset token is invalid or expired.'], 422);
-        }
-
-        $user->password = Hash::make($validated['password'], ['rounds' => 12]);
-        $user->save();
-        $reset->delete();
-
-        $passwordResets->complete($reset->token);
-
-        app(\App\Services\AuditLogService::class)->record($request, 'Reset account password', 'user', $user->getKey());
 
         return response()->json(['message' => 'Password reset successfully.']);
     }

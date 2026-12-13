@@ -13,6 +13,22 @@ class ArchiveDocumentModel {
   final bool isVerified;
   final bool isEncrypted;
   final DateTime createdAt;
+  final String? documentClass;
+  final String? revisionKind;
+  final String? revisionState;
+  final bool canDownload;
+
+  String get revisionLabel => revisionKind == 'working' && revisionState == 'draft'
+      ? 'Working draft'
+      : revisionKind == 'official' ? 'Official revision' : 'Status unresolved';
+
+  String get classLabel => switch (documentClass) {
+    'controlled_reference' => 'Controlled reference',
+    'organizational_record' => 'Organizational / operational record',
+    'audit_working_document' => 'Audit working document',
+    'official_audit_record' => 'Official audit record',
+    _ => 'Unknown / unclassified',
+  };
 
   const ArchiveDocumentModel({
     required this.id,
@@ -27,6 +43,10 @@ class ArchiveDocumentModel {
     required this.isVerified,
     this.isEncrypted = true,
     required this.createdAt,
+    this.documentClass,
+    this.revisionKind,
+    this.revisionState,
+    this.canDownload = false,
   });
 
   factory ArchiveDocumentModel.fromJson(Map<String, dynamic> json) {
@@ -34,15 +54,19 @@ class ArchiveDocumentModel {
       id: ModelJson.requiredString(json, '_id', alias: 'id'),
       fileCode: ModelJson.requiredString(json, 'fileCode'),
       originalName: ModelJson.requiredString(json, 'originalName'),
-      mimeType: ModelJson.requiredString(json, 'mimeType'),
-      fileSize: ModelJson.requiredInt(json, 'fileSize'),
-      checksum: ModelJson.requiredString(json, 'checksum'),
-      departmentCode: ModelJson.requiredString(json, 'departmentCode'),
-      referenceStandard: ModelJson.requiredString(json, 'referenceStandard'),
-      uploadedBy: ModelJson.requiredString(json, 'uploadedBy'),
+      mimeType: ModelJson.optionalString(json, 'mimeType') ?? '',
+      fileSize: json['fileSize'] is int ? json['fileSize'] as int : 0,
+      checksum: ModelJson.optionalString(json, 'checksum') ?? '',
+      departmentCode: ModelJson.optionalString(json, 'departmentCode') ?? ModelJson.optionalString(json, 'departmentName') ?? 'Not recorded',
+      referenceStandard: ModelJson.optionalString(json, 'referenceStandard') ?? 'Not recorded',
+      uploadedBy: ModelJson.optionalString(json, 'uploadedBy') ?? 'Not recorded',
       isVerified: json['isVerified'] == true,
-      isEncrypted: ModelJson.requiredBool(json, 'isEncrypted'),
+      isEncrypted: ModelJson.optionalBool(json, 'isEncrypted') ?? false,
       createdAt: ModelJson.requiredDateTime(json, 'createdAt'),
+      documentClass: ModelJson.optionalString(json, 'documentClass'),
+      revisionKind: ModelJson.optionalString(json, 'revisionKind'),
+      revisionState: ModelJson.optionalString(json, 'revisionState'),
+      canDownload: json['canDownload'] == true,
     );
   }
 
@@ -60,6 +84,10 @@ class ArchiveDocumentModel {
       'isVerified': isVerified,
       'isEncrypted': isEncrypted,
       'createdAt': createdAt.toIso8601String(),
+      'documentClass': documentClass,
+      'revisionKind': revisionKind,
+      'revisionState': revisionState,
+      'canDownload': canDownload,
     };
   }
 }

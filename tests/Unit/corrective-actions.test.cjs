@@ -3,10 +3,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-function fixture() {
+function fixture(search = '') {
     let factory; const calls = [];
-    const context = { Intl, Date, document: { addEventListener: (_, callback) => callback() },
-        window: { Alpine: { data: (_, callback) => { factory = callback; } }, axios: {
+    const context = { Intl, Date, URLSearchParams, document: { addEventListener: (_, callback) => callback() },
+        window: { location: { search }, Alpine: { data: (_, callback) => { factory = callback; } }, axios: {
             get: async (url, options) => { calls.push({ url, ...options }); return { data: { data: [], summary: {}, departments: [], meta: { total: 0, lastPage: 1, currentPage: 1 } } }; },
             patch: async (url, data) => { calls.push({ url, data }); },
         } } };
@@ -17,16 +17,37 @@ function fixture() {
     return { app, calls, axios: context.window.axios };
 }
 
+test('an evidence notification opens the selected CAR in the corrective actions register', () => {
+    const id = '1234567890abcdef12345678';
+    const f = fixture('?car=' + id);
+    f.app.init();
+    assert.equal(f.calls[1].url, '/api/v1/compliance-checks/' + id);
+    assert.equal(f.calls[1].params.correctiveActions, 1);
+    assert.equal(f.app.$refs.details.open, true);
+});
+
 test('CAR filtering sends the server all filters and discards stale results', async () => {
     const f = fixture(), pending = [];
     f.axios.get = (url, config) => { f.calls.push(config); return new Promise(resolve => pending.push(resolve)); };
-    f.app.search = 'inspection'; f.app.departmentId = 'department'; f.app.status = 'awaiting_verification';
+    f.app.search = 'inspection'; f.app.departmentId = 'department'; f.app.status = 'awaiting_verification'; f.app.sort = 'due';
     const first = f.app.load(2); f.app.search = 'register'; const second = f.app.load(1);
     assert.equal(f.calls[0].params.page, 2); assert.equal(f.calls[0].params.status, 'awaiting_verification');
     assert.equal(f.calls[0].params.departmentId, 'department'); assert.equal(f.calls[1].params.search, 'register');
+    assert.equal(f.calls[0].params.sort, 'due');
     const result = name => ({ data: { data: [{ _id: name }], summary: {}, departments: [], meta: { currentPage: 1, lastPage: 1 } } });
     pending[1](result('current')); await second; pending[0](result('old')); await first;
     assert.equal(f.app.rows[0]._id, 'current');
+});
+
+test('clearing filters restores the default sort and first page', async () => {
+    const f = fixture();
+    f.app.search = 'inspection'; f.app.departmentId = 'department'; f.app.status = 'open'; f.app.sort = 'reference';
+    await f.app.clearFilters();
+    assert.equal(f.calls[0].params.page, 1);
+    assert.equal(f.calls[0].params.sort, 'newest');
+    assert.equal(f.calls[0].params.search, '');
+    assert.equal(f.calls[0].params.departmentId, '');
+    assert.equal(f.calls[0].params.status, '');
 });
 
 test('closing CAR details prevents a delayed response from restoring the record', async () => {

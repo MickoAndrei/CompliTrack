@@ -16,6 +16,34 @@ class AuditLogController extends Controller
 
     public function index(Request $request)
     {
+        $query = $this->filteredQuery($request);
+
+        $summary = null;
+        if ($request->boolean('includeSummary')) {
+            $summary = [
+                'activities' => (clone $query)->count(),
+                'security' => (clone $query)->whereRaw(AuditLogFields::technicalFilter('security'))->count(),
+                'denied' => (clone $query)->where('outcome', 'denied')->count(),
+            ];
+        }
+
+        $page = $this->orderedQuery($query, $request)->paginate(min(max((int) $request->query('perPage', 20), 1), 100));
+        $data = collect($page->items())->map(fn (AuditLog $log) => $this->serialize($log));
+
+        return response()->json([
+            'data' => $data,
+            'summary' => $summary,
+            'meta' => [
+                'currentPage' => $page->currentPage(),
+                'perPage' => $page->perPage(),
+                'total' => $page->total(),
+                'lastPage' => $page->lastPage(),
+            ],
+        ]);
+    }
+
+    private function filteredQuery(Request $request)
+    {
         $request->validate([
             'category' => ['nullable', 'in:'.implode(',', AuditLogFields::CATEGORIES)],
             'outcome' => ['nullable', 'in:success,failed,denied'],
@@ -30,7 +58,7 @@ class AuditLogController extends Controller
         $query = $this->scopes->auditLogs($request->user());
 
         if ($request->filled('category')) {
-            $query->whereRaw(AuditLogFields::categoryFilter($request->query('category')));
+            $query->whereRaw(AuditLogFields::technicalFilter($request->query('category')));
         }
         if ($request->filled('outcome')) {
             $query->whereRaw(AuditLogFields::outcomeFilter($request->query('outcome')));
@@ -62,40 +90,40 @@ class AuditLogController extends Controller
             $query->where('createdAt', '<', $request->date('endDate')->startOfDay()->addDay());
         }
 
-        $summary = null;
-        if ($request->boolean('includeSummary')) {
-            $summary = [
-                'activities' => (clone $query)->count(),
-                'security' => (clone $query)->whereRaw(AuditLogFields::categoryFilter('security'))->count(),
-                'denied' => (clone $query)->where('outcome', 'denied')->count(),
-            ];
-        }
+        return $query;
+    }
 
+    private function orderedQuery($query, Request $request)
+    {
         $sortableFields = ['createdAt', 'action', 'userName', 'entityType'];
         $sortBy = (string) $request->query('sortBy', 'createdAt');
-        $sortDirection = strtolower((string) $request->query('sortDirection', 'desc'));
-        if (! in_array($sortBy, $sortableFields, true)) {
-            $sortBy = 'createdAt';
-        }
-        if (! in_array($sortDirection, ['asc', 'desc'], true)) {
-            $sortDirection = 'desc';
-        }
+        $direction = strtolower((string) $request->query('sortDirection', 'desc'));
+        if (!in_array($sortBy, $sortableFields, true)) { $sortBy = 'createdAt'; }
+        if (!in_array($direction, ['asc', 'desc'], true)) { $direction = 'desc'; }
+        return $query->orderBy($sortBy, $direction)->orderBy('_id', $direction);
+    }
 
-        $page = $query->orderBy($sortBy, $sortDirection)
-            ->orderBy('_id', $sortDirection)
-            ->paginate(min(max((int) $request->query('perPage', 20), 1), 100));
-        $data = collect($page->items())->map(fn (AuditLog $log) => $this->serialize($log));
+    public function export(Request $request)
+    {
+        $query = $this->orderedQuery($this->filteredQuery($request), $request);
+        app(\App\Services\AuditLogService::class)->record($request, 'Requested technical activity log export', 'security');
+        $filters = json_encode($request->only(['category', 'outcome', 'actor', 'search', 'action', 'entityType', 'userId', 'startDate', 'endDate', 'sortBy', 'sortDirection']), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        return response()->streamDownload(function () use ($query, $filters) {
+            $out = fopen('php://output', 'w');
+            fputcsv($out, ['Event ID', 'Timestamp', 'Actor ID', 'Actor', 'Domain', 'Category', 'Action', 'Outcome', 'Target type', 'Target ID', 'Active filters']);
+            foreach ($query->cursor() as $log) {
+                $row = $this->serialize($log);
+                $values = [$row['_id'], $row['createdAt'], $row['userId'], $row['userName'], $row['domain'], $row['category'], $row['action'], $row['outcome'], $row['entityType'], $row['entityId'], $filters];
+                fputcsv($out, array_map([self::class, 'csvCell'], $values));
+            }
+            fclose($out);
+        }, 'technical-activity-logs.csv', ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'private, no-store']);
+    }
 
-        return response()->json([
-            'data' => $data,
-            'summary' => $summary,
-            'meta' => [
-                'currentPage' => $page->currentPage(),
-                'perPage' => $page->perPage(),
-                'total' => $page->total(),
-                'lastPage' => $page->lastPage(),
-            ],
-        ]);
+    public static function csvCell(mixed $value): string
+    {
+        $text = (string) ($value ?? '');
+        return preg_match('/^(?:[\p{Z}\s\x00-\x1f]*[=+@\-]|[\x09\x0a\x0d])/u', $text) ? "'".$text : $text;
     }
 
     public function show(Request $request, string $id)
@@ -116,12 +144,12 @@ class AuditLogController extends Controller
             'userName' => $log->userName ?? ($log->userId ? User::find($log->userId)?->fullName : null) ?? 'System',
             'entityType' => $log->entityType,
             'entityId' => $log->entityId ? (string) $log->entityId : null,
-            'category' => $log->category ?? AuditLogFields::category($log->action ?? '', $log->entityType ?? ''),
+            'category' => AuditLogFields::category($log->action ?? '', $log->entityType ?? ''),
+            'domain' => 'system',
             'outcome' => $log->outcome ?? 'success',
             'createdAt' => $log->createdAt,
             'ipAddress' => $log->ipAddress,
             'method' => $log->method,
-            'route' => $log->route,
         ];
     }
 }

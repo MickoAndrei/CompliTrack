@@ -2,6 +2,7 @@ import { portalDate } from './portal-date';
 import { enhancedUserManagement } from './user-management';
 import { deferAfterPrimaryReady } from './page-work';
 import { readNotifications } from './notification-data';
+import { broadcastComposer } from './broadcast-composer';
 const apiPath = (endpoint) => `/api/v1/${endpoint.replace(/^\/+/, '')}`;
 
 function responseData(response) {
@@ -25,7 +26,7 @@ function notificationBadge() {
             return [...new Map((this.notifications || []).map(record => [record._id, record])).values()]
                 .map(record => ({ kind: 'notification', record }));
         },
-        previewPages() { return Math.max(1, Math.ceil(this.previewItems().length / this.previewLimit())); },
+        previewPages() { return Math.max(1, Math.ceil(this.visibleNotifications().length / this.previewLimit())); },
         init() {
             this.notificationDisposed = false;
             this.scheduleUnreadRefresh();
@@ -54,7 +55,7 @@ function notificationBadge() {
             if (this.unreadCountLoading || this.notificationDisposed) return;
             this.unreadCountLoading = true;
             try {
-                const { data } = await readNotifications({ unread: true, perPage: 1 });
+                const { data } = await readNotifications({ unread: true, countOnly: 1 });
                 if (!this.notificationDisposed) this.unreadCount = Number(data.meta?.total ?? data.data?.length ?? 0);
             } catch {
                 // Retain the last known count until the next refresh succeeds.
@@ -85,11 +86,18 @@ document.addEventListener('alpine:init', () => {
         markingRead: false,
         error: null,
         notifications: [],
-        refreshTimer: null,
+        refreshVersion: 0,
+        actionRequiredCount: 0,
+        notificationFilter: 'all',
+        openingNotificationId: null,
+        clearConfirmOpen: false,
+        refreshTimer: null, notificationLoaded: false,
+        get initialNotificationLoading() { return this.loading && !this.notificationLoaded; },
         async toggle() {
             this.open = !this.open;
             this.previewPage = 1;
             if (this.open) {
+                this.stopRefreshing();
                 await this.refresh();
                 this.refreshTimer = window.setInterval(() => this.refresh(), 20000);
             } else {
@@ -103,19 +111,24 @@ document.addEventListener('alpine:init', () => {
         stopRefreshing() {
             if (this.refreshTimer) window.clearInterval(this.refreshTimer);
             this.refreshTimer = null;
+            this.refreshVersion++;
         },
         async refresh() {
+            const version = ++this.refreshVersion;
             this.loading = true;
             this.error = null;
             try {
-                const { data } = await readNotifications({ perPage: 8, excludeCleared: true });
-                if (this.notificationDisposed) return;
+                const { data } = await readNotifications({ perPage: 20, excludeCleared: true, includeSummary: 1,
+                    ...(this.notificationFilter === 'action' ? { actionRequired: 1 } : {}), ...(this.notificationFilter === 'unread' ? { unread: 1 } : {}) });
+                if (this.notificationDisposed || version !== this.refreshVersion) return;
                 this.notifications = data.data || [];
+                this.actionRequiredCount = Number(data.meta?.actionRequiredCount ?? 0);
+                this.notificationLoaded = true;
                 this.$nextTick(() => window.renderIcons?.());
             } catch (error) {
-                this.error = responseMessage(error, 'Unable to load notifications.');
+                if (version === this.refreshVersion) this.error = responseMessage(error, 'Unable to load notifications.');
             } finally {
-                this.loading = false;
+                if (version === this.refreshVersion) this.loading = false;
             }
         },
         async markAllRead() {
@@ -142,6 +155,30 @@ document.addEventListener('alpine:init', () => {
                 this.error = responseMessage(error, 'Unable to mark this notification as read.');
             }
         },
+        setNotificationFilter(filter) {
+            this.notificationFilter = filter;
+            this.previewPage = 1;
+            this.refresh();
+        },
+        visibleNotifications() {
+            const rows = this.previewItems();
+            if (this.notificationFilter === 'action') return rows.filter(item => item.record.actionRequired);
+            if (this.notificationFilter === 'unread') return rows.filter(item => !item.record.isRead);
+            return rows;
+        },
+        openNotification(notification, fallbackUrl) {
+            if (!notification || this.openingNotificationId) return;
+            const targetUrl = notification.destination;
+            if (!targetUrl) { this.error = "This notification's related record is no longer available or you do not have permission to access it."; return; }
+            this.openingNotificationId = notification._id;
+            if (notification && !notification.isRead) {
+                notification.isRead = true;
+                this.unreadCount = Math.max(0, this.unreadCount - 1);
+                window.dispatchEvent(new Event('complitrack:notifications-changed'));
+            }
+            this.close();
+            window.location.assign(window.tabUrl?.(targetUrl) || targetUrl);
+        },
         async clearNotifications() {
             if (this.loading || this.markingRead) return;
             this.markingRead = true;
@@ -149,6 +186,7 @@ document.addEventListener('alpine:init', () => {
             try {
                 await axios.patch(apiPath('notifications/clear-all'));
                 this.notifications = [];
+                this.clearConfirmOpen = false;
                 this.previewPage = 1;
                 window.dispatchEvent(new Event('complitrack:notifications-cleared'));
                 await this.refreshUnreadCount();
@@ -158,6 +196,10 @@ document.addEventListener('alpine:init', () => {
             } finally {
                 this.markingRead = false;
             }
+        },
+        requestClearNotifications() {
+            if (this.loading || this.markingRead || this.previewItems().length === 0) return;
+            this.clearConfirmOpen = true;
         },
         formatActivityTime(value) {
             const date = value ? new Date(value) : null;
@@ -238,6 +280,17 @@ document.addEventListener('alpine:init', () => {
         remember: false,
         loading: false,
         error: null,
+        greeting: 'Welcome',
+        init() {
+            try {
+                if (window.localStorage.getItem('complitrack.login.visited')) {
+                    this.greeting = 'Welcome Back!';
+                }
+                window.localStorage.setItem('complitrack.login.visited', 'true');
+            } catch {
+                // Keep the default greeting when browser storage is unavailable.
+            }
+        },
         async submit() {
             this.loading = true;
             this.error = null;
@@ -264,10 +317,12 @@ document.addEventListener('alpine:init', () => {
 
     Alpine.data('resourcePage', (config) => ({
         notificationTimer: null,
+        notificationDeepLinkHandled: false,
         endpoint: config.endpoint,
         directoryPage: config.directoryPage || false,
         unreadOnly: false,
         notificationStatus: 'all', notificationUnreadCount: 0,
+        get viewingSentBroadcasts() { return this.notificationStatus === 'sent'; },
         markingReadIds: [], markingAll: false,
         categoryFilter: '', actorFilter: '', outcomeFilter: '', summary: null,
         details: null, detailLoading: false, detailError: null, detailVersion: 0,
@@ -285,6 +340,7 @@ document.addEventListener('alpine:init', () => {
         allowDepartmentCreate: config.allowDepartmentCreate,
         allowDepartmentActions: config.allowDepartmentActions,
         allowBroadcast: config.allowBroadcast,
+        showSentBroadcasts: config.showSentBroadcasts,
         rows: [],
         meta: { total: 0, lastPage: 1 },
         page: 1,
@@ -328,16 +384,13 @@ document.addEventListener('alpine:init', () => {
         reactivateErrorOpen: false,
         departments: [],
         userForm: { _id: null, fullName: '', email: '', roleId: 2, departmentId: '', officeName: '' },
-        departmentForm: { _id: null, departmentCode: '', departmentName: '', collegeName: 'CET', campusName: 'Claveria' },
-        broadcastForm: { departmentId: '', message: '' },
+        departmentForm: { _id: null, departmentCode: '', departmentName: '', collegeName: '', campusName: '' },
+        ...(config.allowBroadcast ? broadcastComposer() : {}),
 
         init() {
             this.refreshOnFocus = () => {
                 if (!document.hidden && !this.loading) this.load(this.page, { refreshOptions: true });
             };
-            window.addEventListener('focus', this.refreshOnFocus);
-            document.addEventListener('visibilitychange', this.refreshOnFocus);
-            if (this.endpoint === 'notifications') this.notificationTimer = window.setInterval(this.refreshOnFocus, 10000);
             this.notificationFeedChanged = () => { if (this.endpoint === 'notifications' && !document.hidden) this.load(this.page); };
             window.addEventListener('complitrack:notifications-changed', this.notificationFeedChanged);
             this.clearResourceState = () => {
@@ -422,31 +475,14 @@ document.addEventListener('alpine:init', () => {
             return this.applyDateRange();
         },
 
-        csvCell(value) {
-            const text = value === null || value === undefined ? '' : String(value);
-            const safeText = /^[=+\-@\t\r\n]/.test(text) ? `'${text}` : text;
-            return `"${safeText.replaceAll('"', '""')}"`;
-        },
-
         async exportAuditLogs() {
             if (this.endpoint !== 'logs' || this.exporting) return;
             this.exporting = true;
             this.exportError = null;
             try {
                 const params = this.auditLogParams();
-                const firstResponse = await axios.get(apiPath('logs'), { params: { ...params, page: 1, perPage: 100 } });
-                const rows = [...firstResponse.data.data];
-                const lastPage = Number(firstResponse.data.meta?.lastPage || 1);
-                for (let page = 2; page <= lastPage; page += 1) {
-                    const { data } = await axios.get(apiPath('logs'), { params: { ...params, page, perPage: 100 } });
-                    rows.push(...data.data);
-                }
-                const csvRows = [
-                    ['User', 'Action', 'Date & Time'],
-                    ...rows.map(row => [row.userName, row.actionDescription || row.action, row.createdAt]),
-                ];
-                const csv = `\uFEFF${csvRows.map(row => row.map(value => this.csvCell(value)).join(',')).join('\r\n')}`;
-                const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+                const response = await axios.get(apiPath('logs/export'), { params, responseType: 'blob' });
+                const url = URL.createObjectURL(response.data);
                 try {
                     const anchor = document.createElement('a');
                     anchor.href = url;
@@ -456,7 +492,7 @@ document.addEventListener('alpine:init', () => {
                 } finally {
                     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
                 }
-                this.showSuccessPopup(`Exported ${rows.length} audit log record(s).`);
+                this.showSuccessPopup('Technical activity log export is ready.');
             } catch (error) {
                 this.exportError = responseMessage(error, 'Unable to export audit logs. Please try again.');
             } finally {
@@ -474,7 +510,11 @@ document.addEventListener('alpine:init', () => {
                         page,
                         perPage: this.perPage,
                         ...(this.directoryPage ? { includeSummary: 1 } : {}),
-                        ...(this.endpoint === 'notifications' ? { status: this.unreadOnly ? 'unread' : this.notificationStatus, type: this.typeFilter, includeSummary: true } : {}),
+                        ...(this.endpoint === 'notifications' ? {
+                            status: this.unreadOnly ? 'unread' : this.notificationStatus,
+                            type: this.viewingSentBroadcasts ? '' : this.typeFilter,
+                            includeSummary: !this.viewingSentBroadcasts,
+                        } : {}),
                         ...(this.search ? { search: this.search } : {}),
                         ...(this.endpoint === 'departments' ? Object.fromEntries(Object.entries(this.departmentFilters).filter(([, value]) => value !== '')) : {}),
                         ...(['users', 'departments'].includes(this.endpoint) ? { sortBy: this.sortBy.split(':')[0], sortDirection: this.sortBy.split(':')[1] } : {}),
@@ -491,8 +531,20 @@ document.addEventListener('alpine:init', () => {
                 this.summary = data.summary || null;
                 if (this.endpoint === 'notifications') this.notificationUnreadCount = Number(data.meta?.unreadCount ?? 0);
                 this.page = this.meta.currentPage || page;
+                if (this.endpoint === 'notifications' && !this.notificationDeepLinkHandled) {
+                    const notificationId = new URLSearchParams(window.location.search).get('notificationId');
+                    if (notificationId && !this.viewingSentBroadcasts) {
+                        this.notificationDeepLinkHandled = true;
+                        this.openRecordDetails({ _id: notificationId });
+                    }
+                }
             } catch (error) {
-                if (version === this.requestVersion && !this.resourceDisposed) this.error = responseMessage(error, 'Unable to load these records. Please try again.');
+                if (version === this.requestVersion && !this.resourceDisposed) {
+                    const fallback = this.endpoint === 'notifications'
+                        ? 'Unable to load notifications. Please try again.'
+                        : 'Unable to load these records. Please try again.';
+                    this.error = responseMessage(error, fallback);
+                }
             } finally {
                 if (version === this.requestVersion && !this.resourceDisposed) {
                     this.loading = false;
@@ -713,7 +765,9 @@ document.addEventListener('alpine:init', () => {
 
         startDepartmentCreate() {
             this.error = null;
-            this.departmentForm = { _id: null, departmentCode: '', departmentName: '', collegeName: 'CET', campusName: 'Claveria' };
+            const campusName = Object.keys(config.departmentColleges || {})[0] || '';
+            const collegeName = Object.keys(config.departmentColleges?.[campusName] || {})[0] || '';
+            this.departmentForm = { _id: null, departmentCode: '', departmentName: '', collegeName, campusName };
             this.departmentModalOpen = true;
         },
 
@@ -765,34 +819,6 @@ document.addEventListener('alpine:init', () => {
             this.deactivateType = 'department';
             this.deactivateConfirmOpen = true;
             this.$nextTick(() => window.renderIcons?.());
-        },
-
-        async startBroadcast() {
-            this.error = null;
-            this.message = null;
-            this.broadcastForm = { departmentId: '', message: '' };
-            this.broadcastModalOpen = true;
-            try {
-                const { data } = await axios.get(apiPath('departments'), { params: { perPage: 100 } });
-                this.departments = data.data || [];
-            } catch (error) {
-                this.error = responseMessage(error, 'Unable to load departments for the broadcast.');
-            }
-        },
-
-        async sendBroadcast() {
-            this.saving = true;
-            this.error = null;
-            try {
-                const { data } = await axios.post(apiPath('notifications/broadcast'), this.broadcastForm);
-                this.broadcastModalOpen = false;
-                this.message = `Broadcast sent to ${data.recipientCount} recipient(s) in ${data.departmentName}.`;
-                await this.load(1);
-            } catch (error) {
-                this.error = responseMessage(error, 'Unable to send the broadcast.');
-            } finally {
-                this.saving = false;
-            }
         },
 
         statusOptions(row) {
@@ -850,8 +876,14 @@ document.addEventListener('alpine:init', () => {
             }
         },
 
+        setNotificationStatus(status) {
+            if (this.viewingSentBroadcasts !== (status === 'sent')) this.rows = [];
+            this.notificationStatus = status;
+            return this.load(1);
+        },
+
         async markRead(row) {
-            if (this.endpoint !== 'notifications' || row.isRead || this.markingReadIds.includes(row._id)) return;
+            if (this.endpoint !== 'notifications' || row.isRead || row.isSent || this.markingReadIds.includes(row._id)) return;
             this.markingReadIds.push(row._id);
             this.error = null;
             try {
@@ -869,7 +901,7 @@ document.addEventListener('alpine:init', () => {
         },
 
         async markAllNotificationsRead() {
-            if (this.endpoint !== 'notifications' || this.markingAll || !this.notificationUnreadCount) return;
+            if (this.endpoint !== 'notifications' || this.viewingSentBroadcasts || this.markingAll || !this.notificationUnreadCount) return;
             this.markingAll = true;
             this.error = null;
             try {
@@ -893,6 +925,10 @@ document.addEventListener('alpine:init', () => {
             this.details = null; this.detailError = null; this.detailLoading = true;
             if (!this.$refs.recordDetails.open) this.$refs.recordDetails.showModal();
             try {
+                if (row.isSent) {
+                    this.details = row;
+                    return;
+                }
                 const { data } = await axios.get(apiPath(`${this.endpoint}/${encodeURIComponent(row._id)}`), { signal: this.detailController.signal });
                 if (version === this.detailVersion && !this.resourceDisposed) this.details = data.data;
             } catch (error) {
@@ -982,7 +1018,7 @@ document.addEventListener('alpine:init', () => {
                     ],
                     actions: [
                         ['Manage Users', '/super-admin/users', 'users'],
-                        ['Departments', '/super-admin/departments', 'building-2'],
+                        ['Organization Registry', '/super-admin/organizations', 'building-2'],
                         ['Audit Logs', '/super-admin/logs', 'scroll-text'],
                         ['System Settings', '/super-admin/settings', 'settings-2'],
                     ],
@@ -999,7 +1035,7 @@ document.addEventListener('alpine:init', () => {
                     ],
                     actions: [
                         ['Manage Users', '/admin/users', 'users'],
-                        ['Departments', '/admin/departments', 'building-2'],
+                        ['Organization Registry', '/admin/organizations', 'building-2'],
                         ['Archives', '/admin/documents', 'archive'],
                         ['Reports', '/admin/reports', 'chart-no-axes-combined'],
                     ],
@@ -1019,7 +1055,7 @@ document.addEventListener('alpine:init', () => {
                     actions: [
                         ['Historical Compliance Records', '/auditor/historical-records', 'history'],
                         ['My Assigned Audits', '/audits', 'clipboard-list'],
-                        ['Corrective Actions', '/auditor/corrective-actions', 'kanban'],
+                        ['Corrective Actions', '/auditor/corrective-actions', 'file-warning'],
                         ['Archive Review', '/auditor/documents', 'archive'],
                     ],
                 },
@@ -1122,6 +1158,7 @@ document.addEventListener('alpine:init', () => {
                 await axios.get('/sanctum/csrf-cookie');
                 const { data } = await axios.post(apiPath('auth/forgot-password'), { email: this.email });
                 this.submitted = true;
+                window.notify?.(data.message, 'info');
                 this.watch = data.watch;
                 this.resetStatus = 'pending';
                 window.clearInterval(this.watchTimer);

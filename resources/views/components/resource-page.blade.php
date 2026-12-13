@@ -18,6 +18,21 @@
     'enhancedUsers' => false,
     'showHeading' => true,
 ])
+@php
+    $organizationCatalog = [];
+    if ($endpoint === 'departments') {
+        $scope = app(\App\Services\OrganizationScope::class);
+        if ((int) auth()->user()->roleId === 0) { $colleges = \App\Models\College::where('isActive', true)->get(); }
+        else {
+            $administrativeIds = $scope->administrativeIds(auth()->user());
+            $colleges = $administrativeIds === [] ? collect() : $scope->colleges()->whereIn('_id', $scope->values($scope->units()->whereIn('_id', $administrativeIds)->pluck('collegeId')->all()))->get();
+        }
+        foreach ($colleges as $college) {
+            $campus = app(\App\Services\QmsCampusReferences::class)->officialName($college->campusName);
+            if ($campus) { $organizationCatalog[$campus][$college->collegeCode] = $college->collegeName; }
+        }
+    }
+@endphp
 @php($roleId = (int) auth()->user()->roleId)
 @php($adminDirectory = $roleId === 1 && in_array($endpoint, ['users', 'departments'], true))
 @php($superAdminDepartments = $roleId === 0 && $endpoint === 'departments')
@@ -25,7 +40,7 @@
 @php($visualRole = $roleId === 3 ? 2 : $roleId)
 @php($searchLabel = match ($title) { 'User Management' => 'User', 'Archive Repository' => 'Archive', 'Audit Logs' => 'Audit Logs', default => strtolower($title) })
 @php($panelClass = match ($visualRole) { 0, 2 => 'app-view-panel active', 3 => 'view-panel active', default => '' })
-<section class="{{ $panelClass }} {{ $directoryPage ? 'attention-page directory-page' : '' }} {{ $endpoint === 'logs' ? 'audit-logs-page' : '' }} {{ $roleId === 1 ? 'admin-resource-page' : '' }}" x-data="resourcePage({ endpoint: @js($endpoint), directoryPage: @js($directoryPage), enhancedUsers: @js($enhancedUsers), columns: @js($columns), perPage: {{ (int) $perPage }}, detailBase: @js($detailBase), allowStatusUpdates: {{ $allowStatusUpdates ? 'true' : 'false' }}, allowArchiveActions: {{ $allowArchiveActions ? 'true' : 'false' }}, allowNotificationActions: {{ $allowNotificationActions ? 'true' : 'false' }}, allowUserCreate: {{ $allowUserCreate ? 'true' : 'false' }}, allowUserActions: {{ $allowUserActions ? 'true' : 'false' }}, actorRoleId: {{ $actorRoleId === null ? 'null' : (int) $actorRoleId }}, departmentColleges: @js($endpoint === 'departments' ? config('qms.campusColleges') : []), allowDepartmentCreate: {{ $allowDepartmentCreate ? 'true' : 'false' }}, allowDepartmentActions: {{ $allowDepartmentActions ? 'true' : 'false' }}, allowBroadcast: {{ $allowBroadcast ? 'true' : 'false' }} })" x-init="load()">
+<section class="{{ $panelClass }} {{ $directoryPage ? 'attention-page directory-page' : '' }} {{ $endpoint === 'logs' ? 'audit-logs-page' : '' }} {{ $roleId === 1 ? 'admin-resource-page' : '' }}" x-data="resourcePage({ endpoint: @js($endpoint), directoryPage: @js($directoryPage), enhancedUsers: @js($enhancedUsers), columns: @js($columns), perPage: {{ (int) $perPage }}, detailBase: @js($detailBase), allowStatusUpdates: {{ $allowStatusUpdates ? 'true' : 'false' }}, allowArchiveActions: {{ $allowArchiveActions ? 'true' : 'false' }}, allowNotificationActions: {{ $allowNotificationActions ? 'true' : 'false' }}, allowUserCreate: {{ $allowUserCreate ? 'true' : 'false' }}, allowUserActions: {{ $allowUserActions ? 'true' : 'false' }}, actorRoleId: {{ $actorRoleId === null ? 'null' : (int) $actorRoleId }}, departmentColleges: @js($endpoint === 'departments' ? $organizationCatalog : []), allowDepartmentCreate: {{ $allowDepartmentCreate ? 'true' : 'false' }}, allowDepartmentActions: {{ $allowDepartmentActions ? 'true' : 'false' }}, allowBroadcast: {{ $allowBroadcast ? 'true' : 'false' }} })" x-init="load()">
     @if($roleId === 1 && $showHeading && !$directoryPage)<header class="admin-resource-heading"><h2>{{ $title }}</h2><p>{{ $description }}</p></header>@endif
     @if ($enhancedUsers)
         @include('super-admin.partials.user-management')
@@ -37,15 +52,16 @@
         @endforeach
     </div>
     @endif
+    @if($roleId === 1 && $endpoint === 'users') <div class="admin-user-register"> @endif
     <div x-page-notice="successPopupType" x-cloak x-show="successPopupVisible" x-transition class="fixed right-6 top-6 z-[100] flex min-h-[52px] w-[calc(100%-3rem)] max-w-sm items-center rounded-lg border-l-4 bg-ustp-navy pr-5 py-4 text-[13px] font-medium leading-5 text-white shadow-[0_10px_25px_rgba(5,27,68,0.18)]" :class="successPopupType === 'error' ? 'border-red-500' : 'border-ustp-gold'" style="padding-left: 24px" :role="successPopupType === 'error' ? 'alert' : 'status'" aria-live="polite">
         <span class="min-w-0 flex-1" x-text="successPopupMessage"></span>
     </div>
     @php($toolbarClass = match ($visualRole) { 0, 2 => 'table-filter-bar', 1 => 'toolbar', 3 => 'toolbar-row', default => 'toolbar' })
     @php($controlClass = match ($visualRole) { 0, 2 => 'filter-left-controls', 1 => 'toolbar-left', 3 => '', default => 'toolbar-left' })
     <div class="{{ $toolbarClass }} {{ $adminDirectory ? 'um-filters' : '' }}">
-        <div class="{{ $roleId === 0 && $endpoint === 'departments' ? 'department-filters' : $controlClass }}">
+        <div class="{{ $roleId === 0 && $endpoint === 'departments' ? 'department-filters' : $controlClass }} {{ $directoryPage ? 'ct-filter-toolbar' : '' }}">
             @if($roleId === 0 && $endpoint === 'departments')
-            <label class="department-search"><span>Search department</span><input type="search" x-model="search" @input.debounce.350ms="load(1)" placeholder="Department name or code" aria-label="Search department"></label>
+            <label class="department-search ct-filter-search"><span>Search department</span><input type="search" x-model="search" @input.debounce.350ms="load(1)" placeholder="Department name or code" aria-label="Search department"></label>
             @else
             <label class="{{ match ($visualRole) { 0, 2 => 'search-input-wrapper', 1 => 'search-box', 3 => 'search-input-box', default => 'search-box' } }}">
                 <i data-lucide="search" aria-hidden="true"></i>
@@ -53,21 +69,23 @@
                 <input type="search" x-model="search" @input.debounce.350ms="load(1)" placeholder="Search {{ $searchLabel }}" aria-label="Search {{ $searchLabel }}" class="{{ in_array($roleId, [0, 2], true) ? 'input-search-field' : '' }}">
             </label>
             @endif
+            @if($directoryPage)<x-filter-popover>@endif
             @if($roleId === 1 && $endpoint === 'users')
             <label class="directory-sort"><span>Sort by</span><select x-model="sortBy" @change="load(1)" aria-label="Sort users by"><option value="fullName:asc">Name: A to Z</option><option value="fullName:desc">Name: Z to A</option><option value="createdAt:desc">Newest first</option><option value="createdAt:asc">Oldest first</option></select></label>
             @endif
             @if($endpoint === 'departments')
             @if($roleId === 0)
-            <label><span>Campus</span><select x-model="departmentFilters.campusName" @change="load(1)" aria-label="Filter departments by campus"><option value="">All campuses</option>@foreach(config('qms.campuses') as $campus)<option value="{{ $campus }}">{{ $campus }}</option>@endforeach</select></label>
+            <label><span>Campus</span><select x-model="departmentFilters.campusName" @change="load(1)" aria-label="Filter departments by campus"><option value="">All campuses</option>@foreach(array_keys($organizationCatalog) as $campus)<option value="{{ $campus }}">{{ $campus }}</option>@endforeach</select></label>
             <label><span>Status</span><select x-model="departmentFilters.status" @change="load(1)" aria-label="Filter departments by status"><option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select></label>
             @endif
             @if($roleId !== 0)
             <label class="department-sort flex items-center gap-2 text-xs"><span class="whitespace-nowrap">Sort by</span><select x-model="sortBy" @change="load(1)" aria-label="Sort departments by" class="std-select min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"><option value="departmentName:asc">Department: A to Z</option><option value="departmentName:desc">Department: Z to A</option><option value="departmentCode:asc">Code: A to Z</option><option value="departmentCode:desc">Code: Z to A</option><option value="campusName:asc">Campus: A to Z</option><option value="campusName:desc">Campus: Z to A</option><option value="collegeName:asc">College: A to Z</option><option value="collegeName:desc">College: Z to A</option></select></label>
             @endif
             @endif
+            @if($directoryPage)</x-filter-popover>@endif
             @if($roleId === 1 && $endpoint === 'notifications')
             <label class="admin-unread-filter"><input type="checkbox" x-model="unreadOnly" @change="load(1)">Unread only</label>
-            <label class="admin-type-filter"><span class="sr-only">Notification type</span><select x-model="typeFilter" @change="load(1)" aria-label="Notification type"><option value="">All notification types</option>@foreach(['audit_assigned'=>'Audit assignments','audit_submitted'=>'Submitted audits','audit_returned'=>'Returned audits','audit_accepted'=>'Accepted audits','status_changed'=>'CAR updates','admin_broadcast'=>'Announcements'] as $value=>$label)<option value="{{ $value }}">{{ $label }}</option>@endforeach</select></label>
+            <label class="admin-type-filter"><span class="sr-only">Notification type</span><select x-model="typeFilter" @change="load(1)" aria-label="Notification type"><option value="">All notification types</option>@foreach(['audit_assigned'=>'Audit assignments','audit_submitted'=>'Submitted audits','audit_returned'=>'Returned audits','audit_accepted'=>'Accepted audits','corrective_action_created'=>'Corrective action prepared','corrective_evidence_submitted'=>'Corrective evidence submitted','car_verification_failed'=>'CAR verification failed','car_closure_recommended'=>'CAR closure recommended','car_atl_endorsed'=>'ATL concurrence recorded','car_returned'=>'CAR returned','status_changed'=>'Legacy CAR updates','admin_broadcast'=>'Announcements'] as $value=>$label)<option value="{{ $value }}">{{ $label }}</option>@endforeach</select></label>
             @endif
             <label x-show="endpoint === 'logs'" x-cloak class="flex items-center gap-2 text-[12.5px] font-medium text-ustp-muted">
                 <span>Sort by</span>
@@ -107,7 +125,7 @@
     @if ($endpoint === 'logs' && $roleId === 0)
     <div x-show="exportError" x-cloak class="mb-4"><x-alert-banner type="error"><span x-text="exportError"></span></x-alert-banner></div>
     @endif
-    <template x-if="loading">
+    <template x-if="initialLoading">
         @if ($skeletonLoading)
         <div class="content-card table-card-bordered {{ $adminDirectory ? 'admin-directory-loading' : '' }}" aria-busy="true">
             <span class="sr-only" role="status">Loading {{ strtolower($title) }}...</span>
@@ -129,14 +147,14 @@
             <button type="button" @click="load()" class="mt-4 rounded-xl bg-ustp-navy px-4 py-2 text-sm font-semibold text-white hover:bg-ustp-gold hover:text-ustp-navy">Retry</button>
         </div>
     </template>
-    <template x-if="!loading && !error && rows.length === 0">
+    <template x-if="!initialLoading && (!error || telemetryHasData) && rows.length === 0">
         <div class="{{ in_array($endpoint, ['documents', 'logs'], true) ? 'resource-empty-state resource-empty-state-centered' : 'resource-empty-state' }} rounded-2xl bg-white px-6 py-12 text-center shadow-sm">
             <span class="archive-empty-icon"><i data-lucide="inbox" aria-hidden="true"></i></span>
             <p class="archive-empty-title">No records yet</p>
             <p class="archive-empty-description">Records will appear here when available.</p>
         </div>
     </template>
-    <div x-show="!loading && !error && rows.length > 0" x-cloak class="{{ in_array($roleId, [0, 2, 3], true) ? 'content-card' : ($roleId === 1 ? 'table-card' : ($roleId === 2 ? 'card' : 'overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200/70')) }} {{ in_array($roleId, [0, 2], true) ? 'table-card-bordered' : '' }}">
+    <div x-show="!initialLoading && (!error || telemetryHasData) && rows.length > 0" x-cloak class="{{ in_array($roleId, [0, 2, 3], true) ? 'content-card' : ($roleId === 1 ? 'table-card' : ($roleId === 2 ? 'card' : 'overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200/70')) }} {{ in_array($roleId, [0, 2], true) ? 'table-card-bordered' : '' }}">
         @if($roleId === 1 && $endpoint === 'notifications')
         <div class="admin-notification-list"><template x-for="row in rows" :key="row._id"><article class="admin-notification-card" :class="{'is-unread': !row.isRead}"><span class="admin-notification-icon" aria-hidden="true"><i data-lucide="bell"></i></span><div class="admin-notification-copy"><div class="atl-section-heading"><h3 x-text="row.title"></h3><span class="atl-status" x-text="row.isRead ? 'Read' : 'Unread'"></span></div><p x-text="row.message"></p><div class="admin-notification-meta"><span x-text="formatValue(row.type)"></span><time :datetime="row.createdAt" x-text="formatValue(row.createdAt)"></time></div><div class="admin-notification-actions"><button type="button" x-show="!row.isRead" @click="markRead(row)">Mark as read</button><a x-show="row.destination && row.destination.startsWith('/') && !row.destination.startsWith('//')" :href="row.destination">View related record</a></div></div></article></template></div>
         @else
@@ -214,6 +232,7 @@
         @endif
     </div>
     <template x-if="message"><div class="mt-4"><x-alert-banner type="success"><span x-text="message"></span></x-alert-banner></div></template>
+    @if($roleId === 1 && $endpoint === 'users') </div> @endif
     @if(!$adminDirectory)
     <div x-cloak x-show="userModalOpen" class="user-modal-overlay fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ustp-dark/50 p-4" @keydown.escape.window="userModalOpen = false" @click.self="userModalOpen = false" role="dialog" aria-modal="true" aria-labelledby="userModalTitle">
         <form @submit.prevent="saveUser()" class="user-modal-form my-auto w-full max-w-2xl rounded-2xl bg-white shadow-xl">
@@ -240,6 +259,30 @@
                     </label>
                     <label x-show="userForm.roleId === 3" class="user-modal-wide-field">Office name<input x-model="userForm.officeName" :required="userForm.roleId === 3" maxlength="255" placeholder="Enter office name"></label>
                 </div>
+                <div class="um-status-section" role="radiogroup" aria-labelledby="rp-account-status-heading">
+                    <div class="um-status-heading">
+                        <span id="rp-account-status-heading">Account Status</span>
+                        <span class="um-status-selected-pill" :class="userForm.isActive ? 'is-active' : 'is-inactive'" x-text="userForm.isActive ? 'Selected: Active' : 'Selected: Inactive'"></span>
+                    </div>
+                    <div class="um-status-cards">
+                        <label class="um-status-card" :class="{ 'is-selected is-active': Boolean(userForm.isActive), 'is-disabled': Number(userForm.roleId) === 0 }">
+                            <input type="radio" name="rpUserAccountStatus" value="true" :checked="Boolean(userForm.isActive)" @change="userForm.isActive = true" :disabled="Number(userForm.roleId) === 0">
+                            <span class="um-status-card-icon is-active" aria-hidden="true"><i data-lucide="user-check"></i></span>
+                            <span class="um-status-card-copy">
+                                <strong>Active</strong>
+                                <small>Allow the user to access the system after completing account setup.</small>
+                            </span>
+                        </label>
+                        <label class="um-status-card" :class="{ 'is-selected is-inactive': !userForm.isActive, 'is-disabled': Number(userForm.roleId) === 0 }">
+                            <input type="radio" name="rpUserAccountStatus" value="false" :checked="!userForm.isActive" @change="userForm.isActive = false" :disabled="Number(userForm.roleId) === 0">
+                            <span class="um-status-card-icon is-inactive" aria-hidden="true"><i data-lucide="user"></i></span>
+                            <span class="um-status-card-copy">
+                                <strong>Inactive</strong>
+                                <small>Create the account but restrict system access until an authorized administrator activates it.</small>
+                            </span>
+                        </label>
+                    </div>
+                </div>
             </div>
             <footer class="user-modal-footer"><span>New users will receive an account setup email.</span><div><button type="button" @click="userModalOpen = false" class="user-modal-cancel">Cancel</button><button type="submit" :disabled="saving" class="user-modal-submit"><i data-lucide="user-round-plus" aria-hidden="true"></i><span x-text="saving ? 'Saving...' : (userForm._id ? 'Save changes' : 'Create User')"></span></button></div></footer>
         </form>
@@ -263,15 +306,7 @@
             <footer class="user-modal-footer"><span>Changes apply to this department record.</span><div><button type="button" @click="departmentModalOpen = false" class="user-modal-cancel">Cancel</button><button type="submit" :disabled="saving" class="user-modal-submit"><i data-lucide="building-2" aria-hidden="true"></i><span x-text="saving ? 'Saving...' : (departmentForm._id ? 'Save changes' : 'Add Department')"></span></button></div></footer>
         </form>
     </div>
-    <div x-cloak x-show="broadcastModalOpen" class="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ustp-dark/50 p-4" @keydown.escape.window="broadcastModalOpen = false">
-        <form @submit.prevent="sendBroadcast()" class="my-auto w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-xl">
-            <div class="flex items-start justify-between"><div><h3 class="font-heading text-xl font-bold text-ustp-navy">Broadcast notification</h3><p class="mt-1 text-sm text-ustp-muted">This message will be sent to active auditors and auditees in the chosen department.</p></div><button type="button" @click="broadcastModalOpen = false" aria-label="Close" class="rounded-lg p-2 hover:bg-ustp-light"><i data-lucide="x" class="size-5"></i></button></div>
-            <template x-if="error"><x-alert-banner type="error"><span x-text="error"></span></x-alert-banner></template>
-            <label class="block text-sm font-medium">Department<select x-model="broadcastForm.departmentId" required class="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5"><option value="">Choose a department</option><template x-for="department in departments" :key="department._id"><option :value="department._id" x-text="department.departmentName"></option></template></select></label>
-            <label class="block text-sm font-medium">Message<textarea x-model="broadcastForm.message" required maxlength="2000" rows="5" class="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5"></textarea></label>
-            <div class="flex justify-end gap-3"><button type="button" @click="broadcastModalOpen = false" class="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold">Cancel</button><button :disabled="saving" class="rounded-xl bg-ustp-navy px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60" x-text="saving ? 'Sending…' : 'Send broadcast'"></button></div>
-        </form>
-    </div>
+    @if($allowBroadcast) @include('components.partials.notification-broadcast') @endif
     <div x-cloak x-show="resetConfirmOpen" class="user-modal-overlay fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ustp-dark/50 p-4" @keydown.escape.window="closeResetModals()" @click.self="closeResetModals()" role="dialog" aria-modal="true">
         <div class="my-auto w-full max-w-md rounded-2xl bg-white shadow-xl overflow-hidden">
             <header class="user-modal-header">
@@ -325,7 +360,7 @@
                 </button>
             </header>
             <div class="user-modal-body">
-                <p class="text-sm text-ustp-muted" x-show="deactivateType === 'user'">Are you sure you want to deactivate <span class="font-semibold text-ustp-dark" x-text="deactivateTarget?.fullName"></span> (<span x-text="deactivateTarget?.email"></span>)? They will lose access.</p>
+                <p class="text-sm text-ustp-muted" x-show="deactivateType === 'user'">Are you sure you want to deactivate this account? The user will no longer be able to access CompliTrack. Existing audit records and historical activities will be preserved.</p>
                 <p class="text-sm text-ustp-muted" x-show="deactivateType === 'department'">Are you sure you want to deactivate department <span class="font-semibold text-ustp-dark" x-text="deactivateTarget?.departmentName"></span>? Users in this department will be affected.</p>
             </div>
             <footer class="user-modal-footer">

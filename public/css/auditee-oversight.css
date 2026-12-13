@@ -1,0 +1,72 @@
+﻿/* Department Head authorized oversight dashboard layout */
+body[data-portal-role="3"] #main-content .oversight-card {
+  box-sizing: border-box; display: grid; gap: 20px; width: 100%; min-width: 0;
+  padding: 24px; border: 1px solid var(--appearance-border, #334155);
+  border-radius: 14px; overflow: hidden;
+}
+body[data-portal-role="3"] #main-content .oversight-heading {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding-bottom: 16px; border-bottom: 1px solid var(--appearance-border, #334155);
+}
+.oversight-title { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.oversight-title > svg { width: 26px; height: 26px; flex: none; color: #93c5fd; }
+.oversight-title h2 { margin: 0; font-size: 22px; }
+.oversight-title p { margin: 2px 0 0; color: #94a3b8; }
+.oversight-readonly { white-space: nowrap; padding: 7px 11px; border: 1px solid var(--appearance-border, #334155); border-radius: 999px; font-size: 13px; }
+.oversight-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; min-width: 0; }
+.oversight-metrics > div {
+  display: grid; grid-template-columns: 40px minmax(0, 1fr); grid-template-rows: auto auto;
+  align-items: center; column-gap: 12px; min-width: 0; min-height: 86px; padding: 18px;
+  border: 1px solid var(--appearance-border, #334155); border-radius: 12px; background: var(--appearance-elevated, #1e293b);
+}
+.oversight-metrics > div > svg { grid-row: 1 / 3; width: 22px; height: 22px; color: #60a5fa; }
+.oversight-metrics > div:last-child > svg { color: #f59e0b; }
+.oversight-metrics strong { font-size: 28px; line-height: 1.15; }
+.oversight-metrics span { font-size: 13px; }
+.oversight-description { display: flex; align-items: center; gap: 10px; margin: 0; padding: 12px 14px; border-radius: 9px; background: rgba(59,130,246,.12); color: #bfdbfe; }
+.oversight-description svg { width: 18px; flex: none; }
+.oversight-section-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.oversight-section-head h3 { margin: 0; font-size: 18px; }
+.oversight-section-head p { margin: 4px 0 0; color: #94a3b8; font-size: 13px; }
+body[data-portal-role="3"] #main-content .oversight-section-head > a {
+  display: inline-flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 8px;
+  background: #2563eb; color: white; text-decoration: none; white-space: nowrap;
+}
+.oversight-controls { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; }
+.oversight-search { position: relative; display: flex; align-items: center; flex: 1 1 auto; min-width: 0; }
+.oversight-search > svg { position: absolute; left: 12px; width: 17px; height: 17px; color: #94a3b8; pointer-events: none; }
+.oversight-search input, .oversight-controls select {
+  box-sizing: border-box; height: 42px; border: 1px solid var(--appearance-border, #334155);
+  border-radius: 8px; background: var(--appearance-elevated, #1e293b); color: inherit; font: inherit;
+}
+.oversight-search input { width: 100%; min-width: 0; padding: 0 38px; }
+.oversight-search input:focus, .oversight-controls select:focus { outline: 2px solid #60a5fa; outline-offset: 1px; }
+.oversight-search button { position: absolute; right: 8px; border: 0; background: none; color: inherit; font-size: 20px; cursor: pointer; }
+.oversight-controls select { min-width: 160px; padding: 0 12px; }
+.oversight-scroll { width: 100%; min-width: 0; max-height: 420px; overflow: auto; border: 1px solid var(--appearance-border, #334155); border-radius: 9px; }
+.oversight-table { width: 100%; min-width: 650px; border-collapse: collapse; table-layout: fixed; }
+.oversight-table th, .oversight-table td { padding: 13px 16px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--appearance-border, #334155); overflow-wrap: anywhere; }
+.oversight-table th { background: var(--appearance-elevated, #202d40); font-size: 13px; }
+.oversight-table th:nth-child(1) { width: 30%; }
+.oversight-table th:nth-child(2) { width: 35%; }
+.oversight-table th:nth-child(3) { width: 15%; }
+.oversight-table th:nth-child(4) { width: 20%; }
+.oversight-table tbody tr:nth-child(even) { background: rgba(148,163,184,.045); }
+.oversight-table tbody tr:hover { background: rgba(96,165,250,.1); }
+body[data-portal-role="3"] #main-content .oversight-table td:last-child a {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 10px;
+  border: 1px solid #3b82f6; border-radius: 7px; color: #93c5fd; text-decoration: none; white-space: nowrap;
+}
+.oversight-status { display: inline-block; padding: 4px 9px; border-radius: 999px; background: rgba(148,163,184,.15); font-size: 12px; white-space: nowrap; }
+.oversight-empty { padding: 24px; text-align: center; color: #94a3b8; }
+.oversight-footer { display: flex; justify-content: space-between; gap: 12px; color: #94a3b8; font-size: 13px; }
+.oversight-card a:focus-visible, .oversight-card button:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
+@media (max-width: 1023px) { .oversight-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 767px) {
+  body[data-portal-role="3"] #main-content .oversight-card { padding: 14px; gap: 16px; }
+  .oversight-metrics { grid-template-columns: 1fr; }
+  body[data-portal-role="3"] #main-content .oversight-heading, .oversight-section-head { align-items: flex-start; flex-direction: column; }
+  .oversight-controls { align-items: stretch; flex-direction: column; }
+  .oversight-controls select { width: 100%; }
+  .oversight-footer { flex-direction: column; }
+}

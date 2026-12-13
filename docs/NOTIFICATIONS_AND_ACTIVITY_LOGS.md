@@ -121,3 +121,11 @@ test databases; applying it to the deployment database remains a deployment step
 - Documentation: `README.md`, `DOCUMENTATION.md`, and this implementation report.
 
 The earlier browser-tab session changes in the working tree are retained.
+
+## Notification Action Center update — 2026-12-09
+
+The shared notification dropdown now acts as an Action Center. It offers All, Requires action, and Unread filters, shows workflow-backed action counts independently from read status, and exposes action labels based on notification type. Opening a notification marks it read and navigates through the server-side authorized resolver. Record links are rechecked against current role scope; missing or inaccessible action targets show an unavailable page rather than a generic dashboard. Legacy evidence-request hashes resolve to the exact audit and request, including when the target is outside the currently loaded page. The browser navigation retains the active tab session through `window.tabUrl`.
+
+New schema-2 audit-plan submissions generate deduplicated Super Admin notifications linking to the plan authorization screen. Informational notices open their role-appropriate inbox with the notification selected. Clearing notices remains an inbox-only operation and does not change audit, evidence, or authorization records.
+
+Validation for this update: PHP syntax checks and Blade view compilation passed; the production Vite build passed; the notification badge Node unit tests passed (11 tests); and the Mongo-backed notification feature tests passed after correcting an obsolete test fixture to revoke access by changing the audit assignment that defines auditor scope. The browser automation entry point still needs its local Edge profile fixture (`tests/Browser/temporary-edge-profile.cjs`), which is absent in this checkout.

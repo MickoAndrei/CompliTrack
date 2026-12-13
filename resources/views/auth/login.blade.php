@@ -10,7 +10,7 @@
             @if (request()->query('reason') === 'database-switched') <div x-page-notice="'success'" class="status-toast" role="status">Database switched successfully. Sign in to continue.</div> @endif
             @if (request()->query('reason') === 'database-switch-rolled-back') <div x-page-notice class="status-toast" role="status">The database switch could not complete. The previous database was restored. Please sign in again.</div> @endif
             @if (request()->query('reset') === 'success') <div x-page-notice="'success'" class="status-toast" role="status">Password reset successfully. Sign in with your new password.</div> @endif
-            <div class="form-header"><div class="campus-pill">USTP CLAVERIA PORTAL</div><h2 class="form-title">Welcome back</h2><p class="form-subtitle">Sign in to your CompliTrack account</p></div>
+            <div class="form-header"><div class="campus-pill">USTP PORTAL</div><h2 class="form-title" x-text="greeting">Welcome</h2><p class="form-subtitle">Sign in to your CompliTrack account</p></div>
             @if ($errors->any()) <div x-page-notice class="status-toast" role="alert">{{ $errors->first() }}</div> @endif
             <form class="auth-form" @submit.prevent="submit()">
                 <div class="form-group"><label for="loginEmail" class="form-label">Institutional Email</label><input x-model="email" type="email" id="loginEmail" class="form-input" placeholder="Enter your email" autocomplete="username" required autofocus></div>

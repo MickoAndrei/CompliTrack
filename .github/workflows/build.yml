@@ -2,14 +2,21 @@ name: Build Flutter APK
 
 on:
   push:
-    branches: [ "*" ]
+    # Deploy Backend dispatches this workflow after committing the release bump.
+    branches: ['*', '!CompliTrack']
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+
+      - name: Prepare Android Firebase configuration
+        run: node scripts/prepare-android-firebase.mjs
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -24,21 +31,29 @@ jobs:
           cache: true
 
       - name: Create .env file
-        run: |
-          echo "COMPLITRACK_API_URL=http://172.16.90.169:8000" > .env
-          echo "COMPLITRACK_REALTIME_URL=http://172.16.90.169:4000" >> .env
         working-directory: ./mobile
+        run: |
+          printf '%s\n' \
+            'COMPLITRACK_API_URL=https://undercook-ecosystem-detract.ngrok-free.dev' \
+            'COMPLITRACK_REALTIME_URL=https://undercook-ecosystem-detract.ngrok-free.dev' > .env
 
       - name: Install dependencies
         run: flutter pub get
         working-directory: ./mobile
 
       - name: Build APK
-        run: flutter build apk --release --no-tree-shake-icons
+        id: apk
         working-directory: ./mobile
+        run: |
+          version=$(awk '/^version:/ {split($2, v, /[+]/); print v[1]; exit}' pubspec.yaml)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          flutter build apk --release --no-tree-shake-icons --build-name="$version" --build-number="$GITHUB_RUN_NUMBER"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "CompliTrack $version (Build $GITHUB_RUN_NUMBER)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
-          name: release-apk
+          name: CompliTrack-${{ steps.apk.outputs.version }}-build-${{ github.run_number }}
           path: mobile/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error

@@ -6,12 +6,14 @@ use App\Models\{ArchiveDocument, Department, User};
 
 trait AuthorizesAuditPlan
 {
+    use ConfiguresPilotRegistry;
     private function authorizedPlan(User $admin, User $auditor, Department $unit, string $scope, string $criteria): string
     {
         // Isolated test records only: the production application never invents approvals.
         $unit->update(['unitType' => 'academic_department', 'departmentCode' => 'CET-IT', 'departmentName' => 'Information Technology']);
         $home = Department::firstOrCreate(['departmentCode' => 'CET-ENV', 'collegeName' => 'CET'], [
             'departmentName' => 'Environmental Engineering', 'unitType' => 'academic_department', 'ownershipVerified' => true, 'isActive' => true]);
+        $this->configurePilotRegistry([$unit, $home]);
         $auditor->update(['departmentId' => $home->getKey()]);
         $plan = ArchiveDocument::create(['title' => 'Isolated authorized audit plan', 'ownershipVerified' => true,
             'departmentId' => $unit->getKey(), 'uploadedByUserId' => $admin->getKey(), 'recordType' => 'physical_reference']);

@@ -69,33 +69,38 @@
             @endif
         </form>
 
-        <form method="POST" action="{{ route('profile.password.update') }}" class="super-admin-password-form">
+        <form method="POST" action="{{ route('profile.password.update') }}" class="super-admin-password-form" x-data="{ currentVisible: false, newVisible: false, confirmVisible: false, password: '', confirmation: '', submitting: false }" @submit="submitting = true">
             @csrf
             @method('PATCH')
             <h3>Change Password</h3>
+            <p class="password-requirements">Use at least 12 characters. A long, unique passphrase is recommended.</p>
+            <p class="password-requirements">Last changed: {{ $profileUser->passwordChangedAt?->format('M j, Y') ?? 'Not recorded' }}</p>
             <label class="super-admin-profile-field">
                 <span>Current Password</span>
-                <input type="password" name="current_password" autocomplete="current-password" required>
+                <span class="profile-password-input"><input :type="currentVisible ? 'text' : 'password'" type="password" name="current_password" autocomplete="current-password" required><button type="button" @click="currentVisible = !currentVisible" :class="{ 'password-visible': currentVisible }" :aria-label="currentVisible ? 'Hide current password' : 'Show current password'" :aria-pressed="currentVisible.toString()"><i data-lucide="eye" class="password-show-icon" aria-hidden="true"></i><i data-lucide="eye-off" class="password-hide-icon" aria-hidden="true"></i></button></span>
                 @error('current_password')<small class="profile-field-error">{{ $message }}</small>@enderror
             </label>
             <label class="super-admin-profile-field">
                 <span>New Password</span>
-                <input type="password" name="password" autocomplete="new-password" minlength="12" required>
+                <span class="profile-password-input"><input :type="newVisible ? 'text' : 'password'" type="password" name="password" autocomplete="new-password" minlength="12" x-model="password" required><button type="button" @click="newVisible = !newVisible" :class="{ 'password-visible': newVisible }" :aria-label="newVisible ? 'Hide new password' : 'Show new password'" :aria-pressed="newVisible.toString()"><i data-lucide="eye" class="password-show-icon" aria-hidden="true"></i><i data-lucide="eye-off" class="password-hide-icon" aria-hidden="true"></i></button></span>
+                <small class="password-requirements" x-show="password" x-text="password.length < 12 ? 'Use at least 12 characters.' : 'Length requirement met.'" aria-live="polite"></small>
                 @error('password')<small class="profile-field-error">{{ $message }}</small>@enderror
             </label>
             <label class="super-admin-profile-field">
                 <span>Confirm New Password</span>
-                <input type="password" name="password_confirmation" autocomplete="new-password" minlength="12" required>
+                <span class="profile-password-input"><input :type="confirmVisible ? 'text' : 'password'" type="password" name="password_confirmation" autocomplete="new-password" minlength="12" x-model="confirmation" required><button type="button" @click="confirmVisible = !confirmVisible" :class="{ 'password-visible': confirmVisible }" :aria-label="confirmVisible ? 'Hide password confirmation' : 'Show password confirmation'" :aria-pressed="confirmVisible.toString()"><i data-lucide="eye" class="password-show-icon" aria-hidden="true"></i><i data-lucide="eye-off" class="password-hide-icon" aria-hidden="true"></i></button></span>
+                <small class="profile-field-error" x-show="confirmation && confirmation !== password" x-cloak>Passwords do not match.</small>
             </label>
-            <button type="submit" class="super-admin-password-submit">{{ $profileUser->passwordChangeRequired ? 'Set Password & Continue to Dashboard' : 'Update Password' }}</button>
+            <button type="submit" class="super-admin-password-submit" :disabled="submitting || (confirmation && confirmation !== password)" x-text="submitting ? 'Updating password…' : @js($profileUser->passwordChangeRequired ? 'Set Password & Continue to Dashboard' : 'Update Password')">Update Password</button>
+            <button type="reset" class="profile-password-cancel" @click="password = ''; confirmation = ''; currentVisible = false; newVisible = false; confirmVisible = false">Cancel</button>
         </form>
 
         <div class="super-admin-profile-actions">
-            <form method="POST" action="{{ route('logout') }}">
+            <form method="POST" action="{{ route('logout') }}" data-session-logout>
                 @csrf
                 <button type="submit" class="super-admin-switch-account">Switch Account</button>
             </form>
-            <form method="POST" action="{{ route('logout') }}">
+            <form method="POST" action="{{ route('logout') }}" data-session-logout>
                 @csrf
                 <button type="submit" class="super-admin-profile-logout"><i data-lucide="log-out" aria-hidden="true"></i><span>Log Out</span></button>
             </form>

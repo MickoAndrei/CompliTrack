@@ -8,6 +8,19 @@ onDocumentReady(() => {
         updateControlHeight();
         new ResizeObserver(updateControlHeight).observe(controls);
     }
+    document.querySelectorAll('[data-car-actions]').forEach(trigger => {
+        const menu = trigger.popoverTargetElement;
+        menu?.addEventListener('toggle', event => {
+            if (event.newState !== 'open') return;
+            const anchor = trigger.getBoundingClientRect();
+            const bounds = menu.getBoundingClientRect();
+            const spacing = 6;
+            menu.style.left = `${Math.max(8, Math.min(anchor.right - bounds.width, window.innerWidth - bounds.width - 8))}px`;
+            const below = anchor.bottom + spacing;
+            menu.style.top = `${below + bounds.height <= window.innerHeight - 8 ? below : Math.max(8, anchor.top - bounds.height - spacing)}px`;
+            menu.querySelector('a')?.focus({ preventScroll: true });
+        });
+    });
     filters?.addEventListener('change', event => {
         if (event.target.matches('select, input[type="checkbox"]')) filters.requestSubmit();
     });
@@ -25,11 +38,12 @@ onDocumentReady(() => {
         body.querySelectorAll('[data-car-tab]').forEach(tab => {
             const selected = tab.dataset.carTab === key;
             tab.setAttribute('aria-selected', String(selected)); tab.tabIndex = selected ? 0 : -1;
-            if (selected && focus) tab.focus();
         });
         body.querySelectorAll('[data-car-panel]').forEach(panel => { panel.hidden = !panel.dataset.carPanel.split(' ').includes(key); });
-        const main = body.querySelector('.car-detail-main');
-        if (main) main.scrollTop = 0;
+        body.scrollTop = 0;
+        const activeTab = body.querySelector('[data-car-tab][aria-selected="true"]');
+        activeTab?.scrollIntoView({ block: 'nearest' });
+        if (focus) activeTab?.focus({ preventScroll: true });
     };
     let opener, controller, currentUrl;
     const load = async () => {
@@ -37,6 +51,7 @@ onDocumentReady(() => {
         const request = new AbortController(); controller = request;
         body.setAttribute('aria-busy', 'true');
         body.replaceChildren(skeleton.content.cloneNode(true));
+        body.scrollTop = 0;
         loadingStatus.textContent = 'Loading corrective action details.';
         historyButton.disabled = true;
         title.textContent = 'Corrective Action Details';
@@ -69,7 +84,11 @@ onDocumentReady(() => {
         if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         const url = new URL(link.href);
         if (url.origin !== location.origin || url.pathname !== '/admin/compliance-records') return;
-        event.preventDefault(); opener = link; currentUrl = url.href;
+        event.preventDefault();
+        const menu = link.closest('.car-row-actions');
+        opener = menu?.previousElementSibling ?? link;
+        if (menu?.matches(':popover-open')) menu.hidePopover();
+        currentUrl = url.href;
         if (!dialog.open) dialog.showModal();
         load();
     });

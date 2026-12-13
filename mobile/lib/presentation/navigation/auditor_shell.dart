@@ -1,50 +1,57 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import '../../core/constants/app_colors.dart';
-import '../../core/constants/app_icons.dart';
+
+import '../widgets/mobile_navigation_frame.dart';
+
+enum AuditorSection {
+  dashboard('Dashboard', Icons.grid_view_rounded, '/auditor'),
+  audits('My Audits', Icons.assignment_outlined, '/auditor/checks',
+      accessibilityLabel: 'My Assigned Audits'),
+  documents('Documents', Icons.inventory_2_outlined, '/auditor/documents'),
+  corrective('CARs', Icons.warning_amber_rounded, '/auditor/corrective',
+      accessibilityLabel: 'Corrective Actions'),
+  notifications('Notifications', Icons.notifications_none,
+      '/auditor/profile/notifications'),
+  help('Help & Standards', Icons.help_outline, '/auditor/help'),
+  profile('Profile', Icons.account_circle_outlined, '/auditor/profile');
+
+  const AuditorSection(this.label, this.icon, this.path,
+      {this.accessibilityLabel});
+
+  final String label;
+  final IconData icon;
+  final String path;
+  final String? accessibilityLabel;
+}
 
 class AuditorShell extends StatelessWidget {
-  const AuditorShell({
-    super.key,
-    required this.navigationShell,
-    this.hideNavigationBar = false,
-  });
+  const AuditorShell(
+      {super.key,
+      required this.navigationShell,
+      this.hideNavigationBar = false});
 
-  final StatefulNavigationShell navigationShell;
   final bool hideNavigationBar;
+  final StatefulNavigationShell navigationShell;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      extendBody: true,
       body: navigationShell,
       bottomNavigationBar: hideNavigationBar
           ? null
-          : BottomNavigationBar(
-              currentIndex: navigationShell.currentIndex,
-              onTap: (index) => navigationShell.goBranch(
+          : MobileNavigationWithMore(
+              floating: true,
+              destinations: [
+                for (final section in AuditorSection.values)
+                  MobileNavigationDestination(section.label, section.icon,
+                      accessibilityLabel: section.accessibilityLabel),
+              ],
+              selectedIndex: navigationShell.currentIndex,
+              onDestinationSelected: (index) => navigationShell.goBranch(
                 index,
                 initialLocation: index == navigationShell.currentIndex,
               ),
-              type: BottomNavigationBarType.fixed,
-              backgroundColor: AppColors.ustpNavy,
-              selectedItemColor: AppColors.ustpGold,
-              unselectedItemColor: AppColors.ustpMuted,
-              selectedFontSize: 9,
-              unselectedFontSize: 8,
-              iconSize: 18,
-              elevation: 0,
-              items: const [
-                BottomNavigationBarItem(
-                    icon: Icon(AppIcons.dashboard), label: 'Home'),
-                BottomNavigationBarItem(
-                    icon: Icon(AppIcons.compliance), label: 'Audits'),
-                BottomNavigationBarItem(
-                    icon: Icon(AppIcons.archive), label: 'Archive'),
-                BottomNavigationBarItem(
-                    icon: Icon(AppIcons.inProgress), label: 'Actions'),
-                BottomNavigationBarItem(
-                    icon: Icon(AppIcons.help), label: 'Help'),
-              ],
             ),
     );
   }

@@ -1,6 +1,7 @@
 @extends('layouts.app')
 @section('title', 'Set a new password')
 @section('content')
+@php($minimumLength = \App\Services\PasswordResetService::MINIMUM_PASSWORD_LENGTH)
 <div class="auth-container">
     @include('auth.brand-panel')
     <main class="main-panel">
@@ -28,16 +29,16 @@
                 <div class="form-group">
                     <label for="newPassword" class="form-label">New password</label>
                     <div class="password-input-wrapper">
-                        <input id="newPassword" type="password" name="password" class="form-input password-input" autocomplete="new-password" minlength="12" required aria-describedby="passwordHint passwordMismatch">
+                        <input id="newPassword" type="password" name="password" class="form-input password-input" autocomplete="new-password" minlength="{{ $minimumLength }}" required aria-describedby="passwordHint passwordMismatch">
                         <button type="button" class="password-toggle-btn" aria-label="Show new password" aria-pressed="false" data-password-toggle="newPassword"><i data-lucide="eye" class="eye-icon"></i></button>
                     </div>
-                    <p class="reset-field-hint">Use at least 12 characters.</p>
+                    <p class="reset-field-hint" id="passwordHint">Use at least {{ $minimumLength }} characters.</p>
                     <p class="reset-field-error" id="passwordMismatch" role="alert" hidden>Passwords do not match. Please make sure both fields are the same.</p>
                 </div>
                 <div class="form-group">
                     <label for="confirmPassword" class="form-label">Confirm new password</label>
                     <div class="password-input-wrapper">
-                        <input id="confirmPassword" type="password" name="password_confirmation" class="form-input password-input" autocomplete="new-password" minlength="12" required aria-describedby="passwordMismatch">
+                        <input id="confirmPassword" type="password" name="password_confirmation" class="form-input password-input" autocomplete="new-password" minlength="{{ $minimumLength }}" required aria-describedby="passwordMismatch">
                         <button type="button" class="password-toggle-btn" aria-label="Show password confirmation" aria-pressed="false" data-password-toggle="confirmPassword"><i data-lucide="eye" class="eye-icon"></i></button>
                     </div>
                 </div>
