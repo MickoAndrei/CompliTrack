@@ -31,10 +31,11 @@ jobs:
           cache: true
 
       - name: Create .env file
-        run: |
-          echo "COMPLITRACK_API_URL=http://172.16.90.169:8000" > .env
-          echo "COMPLITRACK_REALTIME_URL=http://172.16.90.169:4000" >> .env
         working-directory: ./mobile
+        run: |
+          printf '%s\n' \
+            'COMPLITRACK_API_URL=https://undercook-ecosystem-detract.ngrok-free.dev' \
+            'COMPLITRACK_REALTIME_URL=https://undercook-ecosystem-detract.ngrok-free.dev' > .env
 
       - name: Install dependencies
         run: flutter pub get
