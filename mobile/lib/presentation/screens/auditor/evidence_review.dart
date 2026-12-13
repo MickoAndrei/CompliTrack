@@ -1,3 +1,4 @@
+import 'car_evidence.dart';
 import 'package:flutter/material.dart';
 import 'package:dio/dio.dart';
 import '../../../data/repositories/compliance_repository.dart';
@@ -134,23 +135,29 @@ class _EvidenceReviewState extends State<EvidenceReview> {
       });
   }
 
-  Widget file(Map f, bool editable) => ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(
-          f['reviewed'] == true
-              ? Icons.check_circle_outline
-              : Icons.description_outlined,
-          color: AppColors.ustpNavy),
-      title: Text(f['filename'] ?? 'File'),
-      subtitle: Text([
+  Widget file(Map f, bool editable) {
+    final name = f['filename'] as String? ?? 'File';
+    final isReviewed = f['reviewed'] == true;
+    final metadata = <String>{
+      for (final value in [
         f['folder'],
         f['requestTitle'] ?? f['title'],
         f['uploader'],
-        f['status'],
-        if (f['revision'] != null) "R${f['revision']}"
-      ].whereType<String>().join(' · ')),
-      trailing: const Icon(Icons.visibility_outlined),
-      onTap: f['available'] == false ? null : () => open(f, editable));
+        f['status']
+      ].whereType<String>().map((v) => v.trim()))
+        if (value.isNotEmpty &&
+            value != name &&
+            !(isReviewed && value.toLowerCase() == 'reviewed'))
+          value,
+      if (f['revision'] != null) "R${f['revision']}"
+    }.join(' · ');
+    return EvidenceFileRow(
+        name: name,
+        metadata: metadata,
+        reviewed: isReviewed,
+        open: f['available'] == false ? null : () => open(f, editable));
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
       backgroundColor: AppColors.ustpLight,
@@ -172,10 +179,11 @@ class _EvidenceReviewState extends State<EvidenceReview> {
                 final editable =
                     ['draft', 'ready', 'returned'].contains(data['state']);
                 final used = {for (final e in item['evidence']) e['archiveId']};
-                final docs = (data['documents'] as List).where((d) =>
-                    "${d['title']} ${d['filename']}"
+                final docs = (data['documents'] as List)
+                    .where((d) => "${d['title']} ${d['filename']}"
                         .toLowerCase()
-                        .contains(query));
+                        .contains(query))
+                    .toList(growable: false);
                 bool reviewed(r) =>
                     r['response'] is! Map ||
                     r['response']['archiveId'] == null ||
@@ -192,6 +200,7 @@ class _EvidenceReviewState extends State<EvidenceReview> {
                       if (busy) const LinearProgressIndicator(),
                       DashboardPanel(
                           title: 'QMS Documents · Auditee evidence',
+                          action: EvidenceCount(files.length),
                           child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
@@ -201,7 +210,10 @@ class _EvidenceReviewState extends State<EvidenceReview> {
                                 if ((snap.data!['unavailableCount'] ?? 0) > 0)
                                   const Text(
                                       'Some files are unavailable. Ask for a replacement.'),
-                                for (final f in files) file(f, editable),
+                                for (final (i, f) in files.indexed) ...[
+                                  if (i > 0) EvidenceFileRow.divider,
+                                  file(f, editable)
+                                ],
                                 for (final r in requests) ...[
                                   const Divider(),
                                   Text(r['title'],
@@ -230,6 +242,7 @@ class _EvidenceReviewState extends State<EvidenceReview> {
                       const SizedBox(height: 12),
                       DashboardPanel(
                           title: 'QMS Documents · Other files',
+                          action: EvidenceCount(docs.length),
                           child: Column(children: [
                             TextField(
                                 decoration: const InputDecoration(
@@ -241,15 +254,20 @@ class _EvidenceReviewState extends State<EvidenceReview> {
                               const Padding(
                                   padding: EdgeInsets.all(16),
                                   child: Text('No matching files.')),
+                            if (docs.isNotEmpty) const SizedBox(height: 10),
                             ConstrainedBox(
                                 constraints:
                                     const BoxConstraints(maxHeight: 300),
-                                child: ListView.builder(
+                                child: ListView.separated(
+                                    key: ValueKey(query),
+                                    padding: EdgeInsets.zero,
+                                    separatorBuilder: (_, __) =>
+                                        EvidenceFileRow.divider,
                                     shrinkWrap: true,
                                     primary: false,
                                     itemCount: docs.length,
                                     itemBuilder: (_, i) {
-                                      final d = docs.elementAt(i);
+                                      final d = docs[i];
                                       return file({
                                         ...d,
                                         'reviewed': used.contains(d['id'])

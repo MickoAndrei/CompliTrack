@@ -1,4 +1,9 @@
+import '../../widgets/review_confirmation.dart';
+import '../../widgets/car_summary.dart';
+import '../../widgets/car_sections.dart';
+import '../../../core/services/mobile_telemetry.dart';
 import '../../widgets/register_search.dart';
+import '../../widgets/car_history.dart';
 import '../../widgets/back_to_top.dart';
 import '../../widgets/anchored_picker.dart';
 import 'dart:async';
@@ -10,7 +15,8 @@ import '../../../data/repositories/car_register_repository.dart';
 import '../../widgets/dashboard_heading.dart';
 import '../../widgets/ustp_app_bar.dart';
 import 'package:file_picker/file_picker.dart';
-import '../../../data/repositories/archive_repository.dart';
+import '../auditor/car_evidence.dart';
+import '../../widgets/audit_dashboard.dart' show DashboardPanel;
 
 part 'car_action_sheet.dart';
 
@@ -34,19 +40,6 @@ const _statuses = {
   'closed': 'Legacy Closed'
 };
 
-extension on _Data {
-  String str(String k, [String fallback = '']) =>
-      this[k] is String && (this[k] as String).trim().isNotEmpty
-          ? this[k]
-          : fallback;
-  _Data obj(String k) => this[k] is _Data ? this[k] : const <String, dynamic>{};
-  List<_Data> rows(String k) =>
-      this[k] is List ? (this[k] as List).whereType<_Data>().toList() : [];
-  String get reference => this['displayStatus'] == 'proposed'
-      ? 'CAR Part 1'
-      : str(this['formal'] == true ? 'carNo' : 'checkCode', 'Legacy check');
-}
-
 class CarRegisterScreen extends StatefulWidget {
   const CarRegisterScreen({super.key, this.repository});
   final CarRegisterRepository? repository;
@@ -54,7 +47,21 @@ class CarRegisterScreen extends StatefulWidget {
   State<CarRegisterScreen> createState() => _CarRegisterScreenState();
 }
 
-class _CarRegisterScreenState extends State<CarRegisterScreen> {
+class _CarRegisterScreenState extends State<CarRegisterScreen>
+    with LiveScreen<CarRegisterScreen> {
+  @override
+  Future<void> refreshVisible() async {
+    if (loadingMore || timer?.isActive == true) return;
+    int through = 1;
+    final previous = request;
+    try {
+      through = (await previous)['page'] as int;
+    } catch (_) {/* Retry the first page. */}
+    if (!mounted || previous != request || loadingMore) return;
+    await refreshFuture(
+        () => request, () => load(through: through), (next) => request = next);
+  }
+
   late final repo = widget.repository ?? CarRegisterRepository();
   final search = TextEditingController();
   Map<String, String> filters = {};
@@ -328,7 +335,7 @@ class _CarRegisterScreenState extends State<CarRegisterScreen> {
                   if (snap.hasError) _Retry(() => refresh()),
                   if (data != null) ...[
                     if (data.rows('records').isEmpty && !busy)
-                      _panel([
+                      carPanel([
                         const Text(
                             'No corrective actions match these filters.'),
                         if (params.isNotEmpty)
@@ -361,7 +368,8 @@ class _CarRegisterScreenState extends State<CarRegisterScreen> {
                             final row = rows[i];
                             return Padding(
                                 padding: const EdgeInsets.only(bottom: 12),
-                                child: _record(row, () => open(row, current)));
+                                child: carSummaryCard(row,
+                                    tap: () => open(row, current)));
                           }
                           if (failedMore) return _Retry(() => append(data!));
                           if (!busy && !loadingMore) {
@@ -377,19 +385,6 @@ class _CarRegisterScreenState extends State<CarRegisterScreen> {
               })));
 }
 
-Widget _panel(List<Widget> children, {VoidCallback? tap}) => Material(
-    color: Colors.white,
-    shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: _line)),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-        onTap: tap,
-        child: Padding(
-            padding: const EdgeInsets.all(15),
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: children))));
 const _heading =
     TextStyle(fontWeight: FontWeight.w700, color: _navy, fontSize: 17);
 
@@ -467,51 +462,6 @@ Widget _field(String label, String value) => Padding(
       Text(label, style: const TextStyle(color: _muted, fontSize: 12)),
       Text(value)
     ]));
-Widget _record(_Data r, VoidCallback? tap) {
-  final log = r.obj('official');
-  final late = r['overdue'] == true;
-  final status = r.str('statusLabel', 'Not recorded');
-  return _panel([
-    Row(children: [
-      Expanded(child: Text(r.reference, style: _heading)),
-      if (tap != null) const Icon(Icons.chevron_right, color: _navy)
-    ]),
-    const SizedBox(height: 6),
-    Wrap(spacing: 6, runSpacing: 5, children: [
-      for (final label in [status, if (late) 'Overdue'])
-        Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-            decoration: BoxDecoration(
-                color: label == 'Overdue'
-                    ? const Color(0xffffedea)
-                    : const Color(0xffeef3fb),
-                borderRadius: BorderRadius.circular(12)),
-            child: Text(label,
-                style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: label == 'Overdue' ? _red : _navy)))
-    ]),
-    if (r['formal'] == false && r['displayStatus'] != 'proposed')
-      const Text('Legacy check · CAR not recorded',
-          style: TextStyle(color: _muted)),
-    const SizedBox(height: 10),
-    Text(log.str('Issue', 'Not recorded'),
-        maxLines: tap == null ? null : 3,
-        overflow: tap == null ? null : TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-    const SizedBox(height: 6),
-    Text(r.str('departmentName'), style: const TextStyle(color: _muted)),
-    Text(log.str('Assigned To', 'Not recorded')),
-    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Expanded(
-          child: _field('Target close-out',
-              log.str('Target Closed-Out Date', 'Not recorded'))),
-      Expanded(
-          child: _field('Verification', r.str('verification', 'Not recorded')))
-    ])
-  ], tap: tap);
-}
 
 class _Retry extends StatelessWidget {
   const _Retry(this.retry);
@@ -532,36 +482,12 @@ class _Details extends StatefulWidget {
   State<_Details> createState() => _DetailsState();
 }
 
-class _DetailsState extends State<_Details> {
+class _DetailsState extends State<_Details> with LiveScreen<_Details> {
+  @override
+  Future<void> refreshVisible() => refreshFuture(
+      () => request, () => widget.repo.detail(id), (next) => request = next);
   late final id = widget.row.str('_id');
   late Future<_Data> request = widget.repo.detail(id);
-  final downloading = <String>{};
-  Future<void> download(_Data file) async {
-    final key = file.str('id');
-    if (downloading.contains(key)) return;
-    setState(() {
-      downloading.add(key);
-    });
-    try {
-      final bytes = await ArchiveRepository().downloadArchive(key);
-      if (mounted)
-        await FilePicker.saveFile(
-            fileName: file
-                .str('fileName', 'Evidence.bin')
-                .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_'),
-            bytes: bytes);
-    } catch (_) {
-      if (mounted)
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('Could not download this evidence file.')));
-    } finally {
-      if (mounted)
-        setState(() {
-          downloading.remove(key);
-        });
-    }
-  }
-
   Future<void> act(_Data data, String title) async {
     final message = await showModalBottomSheet<String>(
         context: context,
@@ -578,20 +504,6 @@ class _DetailsState extends State<_Details> {
     });
   }
 
-  Widget section(String title, List<Widget> body) => Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Material(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          clipBehavior: Clip.antiAlias,
-          child: ExpansionTile(
-              shape: const Border(),
-              collapsedShape: const Border(),
-              title: Text(title, style: _heading),
-              expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-              childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              children:
-                  body.isEmpty ? [const Text('Nothing recorded.')] : body)));
   List<Widget> fields(_Data data, Map<String, String> labels) => [
         for (final e in labels.entries)
           if (data.str(e.key).isNotEmpty) _field(e.value, data.str(e.key))
@@ -619,28 +531,35 @@ class _DetailsState extends State<_Details> {
                     : d['canRecordClosure'] == true
                         ? 'Record official closure'
                         : null;
-            return ListView(padding: const EdgeInsets.all(16), children: [
-              _record(d, null),
-              if (d.str('nextAction').isNotEmpty)
-                _field('Next action', d.str('nextAction')),
-              if (action != null)
-                FilledButton.icon(
-                    onPressed: snap.connectionState == ConnectionState.waiting
+            final files = d.rows('evidence');
+            return _CarSections(fileCount: files.length, summary: [
+              carSummaryCard(d),
+              if (d.str('nextAction').isNotEmpty || action != null) ...[
+                const SizedBox(height: 12),
+                carNextAction(
+                    message: d.str('nextAction'),
+                    action: action,
+                    onPressed: action == null ||
+                            snap.connectionState == ConnectionState.waiting
                         ? null
-                        : () => act(d, action),
-                    icon: const Icon(Icons.edit_note),
-                    label: Text(action)),
-              section('CAR log', [
+                        : () => act(d, action))
+              ],
+            ], sections: {
+              'CAR log': [
                 for (final e in d.obj('official').entries)
                   _field(e.key, e.value?.toString() ?? 'Not recorded'),
                 ...fields(d, {'auditorName': 'Auditor'})
-              ]),
-              section('Corrective action plan', [
+              ],
+              'Corrective action plan': [
                 ...fields(d.obj('carPart1'), {
                   'criterion': 'Unmet requirement',
                   'evidence': 'Objective evidence',
                   'proposedClassification': 'Proposed classification',
                   'finalClassification': 'Final classification'
+                }),
+                ...fields(d.obj('planReview'), {
+                  'decision': 'Auditor review',
+                  'remarks': 'Review comments'
                 }),
                 ...fields(d.obj('submittedPlan'), {
                   'rootCause': 'Root cause analysis',
@@ -649,8 +568,8 @@ class _DetailsState extends State<_Details> {
                   'implementation': 'Implementation',
                   'targetDate': 'Target completion date'
                 })
-              ]),
-              section('Verification and closure', [
+              ],
+              'Verification and closure': [
                 for (final a in d.rows('verificationHistory')) ...[
                   _field(formatPortalDate(a['verifiedAt']), a.str('result')),
                   ...fields(a, {
@@ -664,8 +583,8 @@ class _DetailsState extends State<_Details> {
                   'recordedByName': 'Recorded by',
                   'remarks': 'Closure remarks'
                 })
-              ]),
-              section('Evidence', [
+              ],
+              'Evidence': [
                 for (final a in d.rows('responses')) ...[
                   _field(formatPortalDate(a['at']),
                       a.str('actor', 'Not recorded')),
@@ -677,59 +596,57 @@ class _DetailsState extends State<_Details> {
                   }),
                   ...fields(a.obj('review'), {'feedback': 'Review feedback'})
                 ],
-                for (final file in d.rows('evidence'))
-                  ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(file.str('name')),
-                      subtitle: file['canDownload'] == true
-                          ? null
-                          : const Text('Download not authorized'),
-                      onTap: file['canDownload'] == true
-                          ? () => download(file)
-                          : null,
-                      trailing: downloading.contains(file.str('id'))
-                          ? const SizedBox.square(
-                              dimension: 20,
-                              child: CircularProgressIndicator.adaptive(
-                                  strokeWidth: 2))
-                          : Icon(file['canDownload'] == true
-                              ? Icons.download
-                              : Icons.lock_outline))
-              ]),
-              section('History', [
-                for (final e in d.rows('timeline'))
-                  Padding(
-                      padding: const EdgeInsets.only(top: 12),
-                      child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(
-                                e['state'] == 'completed'
-                                    ? Icons.check_circle_outline
-                                    : Icons.schedule,
-                                color: e['returned'] == true ? _red : _navy,
-                                size: 20),
-                            const SizedBox(width: 10),
-                            Expanded(
-                                child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                  Text(e.str('label'),
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.bold)),
-                                  if (e['at'] != null)
-                                    Text(formatPortalDate(e['at']),
-                                        style: const TextStyle(
-                                            fontSize: 12, color: _muted)),
-                                  Text([e.str('actor'), e.str('role')]
-                                      .where((s) => s.isNotEmpty)
-                                      .join(' · ')),
-                                  if (e.str('remarks').isNotEmpty)
-                                    Text(e.str('remarks'))
-                                ]))
-                          ]))
-              ])
-            ]);
+                if (files.isNotEmpty)
+                  CarEvidenceFiles.downloadable(
+                      files: files, load: widget.repo.evidenceFile)
+              ],
+              'History': [
+                CarTimeline(title: 'Status history', events: [
+                  for (final event in d.rows('timeline'))
+                    CarHistoryEvent.fromPortal(event,
+                        carStatus: d['displayStatus']),
+                ]),
+              ]
+            });
           }));
+}
+
+class _CarSections extends StatelessWidget {
+  const _CarSections(
+      {required this.summary, required this.sections, required this.fileCount});
+  final int fileCount;
+  final List<Widget> summary;
+  final Map<String, List<Widget>> sections;
+
+  @override
+  Widget build(BuildContext context) =>
+      CarSections(summary: summary, sections: {
+        for (final entry in sections.entries)
+          entry.key: [
+            if (entry.key == 'History')
+              ...entry.value
+            else if (entry.key == 'Evidence')
+              DashboardPanel(
+                  title: 'Evidence and responses',
+                  action: fileCount == 0 ? null : EvidenceCount(fileCount),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 8,
+                      children: entry.value.isEmpty
+                          ? const [Text('No evidence submitted yet.')]
+                          : entry.value))
+            else
+              carPanel([
+                Semantics(
+                    header: true, child: Text(entry.key, style: _heading)),
+                if (entry.value.isEmpty)
+                  const Padding(
+                      padding: EdgeInsets.only(top: 10),
+                      child: Text('Nothing recorded.',
+                          style: TextStyle(color: _muted)))
+                else
+                  ...entry.value,
+              ]),
+          ]
+      });
 }

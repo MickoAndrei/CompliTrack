@@ -217,11 +217,21 @@ void main() {
     }
   });
   testWidgets('submission can be cancelled', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await show(tester);
     await tester.scrollUntilVisible(find.text('Submit for review'), 180);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Submit for review'));
     await tester.pumpAndSettle();
+    expect(find.text('Submit for review?'), findsOneWidget);
+    expect(find.textContaining('Editing will be locked'), findsOneWidget);
+    final submit = find.descendant(
+        of: find.byType(Dialog),
+        matching: find.widgetWithText(FilledButton, 'Submit for review'));
+    expect(tester.getSize(submit).height, greaterThanOrEqualTo(48));
+    expect(tester.getBottomLeft(submit).dy,
+        lessThan(tester.getTopLeft(find.text('Cancel')).dy));
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(posts, isEmpty);

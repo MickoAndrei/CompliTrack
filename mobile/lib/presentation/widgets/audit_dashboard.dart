@@ -1,3 +1,4 @@
+import '../../core/services/mobile_telemetry.dart';
 import 'package:dio/dio.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
@@ -25,7 +26,13 @@ class AuditDashboard<T extends Object> extends StatefulWidget {
   State<AuditDashboard<T>> createState() => _AuditDashboardState<T>();
 }
 
-class _AuditDashboardState<T extends Object> extends State<AuditDashboard<T>> {
+class _AuditDashboardState<T extends Object> extends State<AuditDashboard<T>>
+    with LiveScreen<AuditDashboard<T>> {
+  @override
+  Future<void> refreshVisible() async {
+    if (!_loading) await _reload();
+  }
+
   T? _data;
   String _cycle = 'latest';
   int _request = 0;

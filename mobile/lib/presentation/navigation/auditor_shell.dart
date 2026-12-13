@@ -44,7 +44,12 @@ class AuditorShell extends StatelessWidget {
               floating: true,
               destinations: [
                 for (final section in AuditorSection.values)
-                  MobileNavigationDestination(section.label, section.icon,
+                  MobileNavigationDestination(
+                      section == AuditorSection.audits
+                          ? "My\nAudits"
+                          : section.label,
+                      section.icon,
+                      fitLabel: true,
                       accessibilityLabel: section.accessibilityLabel),
               ],
               selectedIndex: navigationShell.currentIndex,

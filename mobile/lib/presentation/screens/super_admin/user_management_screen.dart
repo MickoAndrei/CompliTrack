@@ -1,3 +1,4 @@
+import '../../../core/services/mobile_telemetry.dart';
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_icons.dart';
@@ -23,7 +24,13 @@ class UserManagementScreen extends StatefulWidget {
   State<UserManagementScreen> createState() => _UserManagementScreenState();
 }
 
-class _UserManagementScreenState extends State<UserManagementScreen> {
+class _UserManagementScreenState extends State<UserManagementScreen>
+    with LiveScreen<UserManagementScreen> {
+  @override
+  Future<void> refreshVisible() async {
+    if (!_isLoading) await _loadUsers(quiet: true);
+  }
+
   late final _userRepository = widget.repository ?? UserRepository();
   final TextEditingController _searchController = TextEditingController();
 
@@ -79,12 +86,12 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     }
   }
 
-  Future<void> _loadUsers({int? page}) async {
+  Future<void> _loadUsers({int? page, bool quiet = false}) async {
     final version = ++_requestVersion;
     final requestedPage = page ?? _page;
     setState(() {
       _page = requestedPage;
-      _isLoading = true;
+      _isLoading = !quiet;
       _error = null;
     });
     try {
@@ -114,6 +121,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     } catch (error) {
       if (mounted && version == _requestVersion) {
         setState(() {
+          if (quiet && _users.isNotEmpty) return;
           _error = error;
           _users = [];
           _isLoading = false;

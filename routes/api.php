@@ -33,6 +33,19 @@ Route::prefix('v1')->group(function () {
     Route::post('/auth/password-reset-status', [AuthController::class, 'resetStatus'])->middleware('throttle:60,1');
 
     Route::middleware(['auth:sanctum,api', EnsureUserIsActive::class, \App\Http\Middleware\SystemAccess::class])->group(function () {
+        Route::middleware('role:3')->get('/auditee/my-findings', [\App\Http\Controllers\Web\AuditeeController::class, 'results']);
+        Route::middleware('role:3')->prefix('auditee/finding-details/{id}')
+            ->where(['id' => '[a-fA-F0-9]{24}'])->group(function () {
+                Route::post('/acknowledge-part-1', [\App\Http\Controllers\Web\AuditeeController::class, 'acknowledgePart1']);
+                Route::post('/corrective-action', [\App\Http\Controllers\Web\AuditeeController::class, 'correctivePlan']);
+            });
+        Route::middleware('role:3')->prefix('auditee/evidence-requests/{id}/{requestId}')
+            ->where(['id' => '[a-fA-F0-9]{24}', 'requestId' => '[a-fA-F0-9-]{36}'])->group(function () {
+                Route::get('/', [\App\Http\Controllers\Web\AuditeeController::class, 'requestDetails']);
+                Route::post('/', [\App\Http\Controllers\Web\AuditeeController::class, 'respond']);
+            });
+        Route::middleware('role:3')->get('/auditee/metrics', [\App\Http\Controllers\Web\AuditeeController::class, 'dashboard']);
+        Route::middleware('role:3')->get('/auditee/evidence-requests', [\App\Http\Controllers\Web\AuditeeController::class, 'requests']);
         Route::get('/auth/me', [AuthController::class, 'me']);
         Route::patch('/auth/profile', [\App\Http\Controllers\Web\ProfileController::class, 'updateProfile']);
         Route::get('/organizations', [\App\Http\Controllers\Api\V1\OrganizationController::class, 'index']);

@@ -1,3 +1,4 @@
+import '../../../core/services/mobile_telemetry.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
@@ -30,7 +31,13 @@ const _statuses = {
   'inactive': 'Inactive'
 };
 
-class _AdminUserManagementScreenState extends State<AdminUserManagementScreen> {
+class _AdminUserManagementScreenState extends State<AdminUserManagementScreen>
+    with LiveScreen<AdminUserManagementScreen> {
+  @override
+  Future<void> refreshVisible() async {
+    await refreshFuture(() => _users, _load, (next) => _users = next);
+  }
+
   late final _repository = widget.repository ?? UserRepository();
   final _search = TextEditingController();
   final _top = BackToTopController();

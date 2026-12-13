@@ -18,27 +18,31 @@ const recordTypes = {
   'physical-original': 'Physical original'
 };
 
+enum QmsRole { admin, auditor, auditee }
+
 class QmsDirectory {
-  QmsDirectory(this.tree, {this.auditor = false});
-  final bool auditor;
+  QmsDirectory(this.tree, {this.role = QmsRole.admin});
+  final QmsRole role;
   final QmsRow tree;
   QmsRow get options => tree.obj('folderOptions');
   Map<String, String> get views => {
         'my': 'My Drive',
-        'cycles': 'Audit Records',
-        if (!auditor) 'references': 'Reference Standards',
-        if (!auditor && options['leader'] == true) 'auditors': 'Auditors',
+        if (role != QmsRole.auditee) 'cycles': 'Audit Records',
+        if (role == QmsRole.admin) 'references': 'Reference Standards',
+        if (role == QmsRole.admin && options['leader'] == true)
+          'auditors': 'Auditors',
         if (tree['canManageOrganization'] != true)
           'department': 'My Department',
         'assigned': 'Assigned Audits',
-        if (auditor) 'shared': 'Shared with Me',
+        if (role != QmsRole.admin) 'shared': 'Shared with Me',
         'recent': 'Recent',
+        if (role == QmsRole.auditee) 'cycles': 'Audit Records',
         'starred': 'Starred',
-        if (!auditor) 'all': 'All documents'
+        if (role == QmsRole.admin) 'all': 'All documents'
       };
 
   List<QmsRow> get noteAssignments {
-    if (!auditor || tree['canViewDocuments'] == false) return [];
+    if (role != QmsRole.auditor || tree['canViewDocuments'] == false) return [];
     final assigned = tree.rows('assignedAudits').map((a) => a.id).toSet();
     return options
         .rows('assignments')

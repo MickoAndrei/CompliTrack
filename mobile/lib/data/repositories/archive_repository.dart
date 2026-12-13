@@ -8,9 +8,9 @@ import '../models/archive_document_model.dart';
 
 class ArchiveRepository {
   final Dio _dio;
-  Future<QmsDirectory> directory({bool auditor = false}) async =>
+  Future<QmsDirectory> directory({QmsRole role = QmsRole.admin}) async =>
       QmsDirectory((await _dio.get<QmsRow>('/api/v1/documents/tree')).data!,
-          auditor: auditor);
+          role: role);
 
   Future<List<QmsRow>> browse(QmsRow filters, CancelToken token) async {
     final records = <QmsRow>[];
@@ -121,9 +121,10 @@ class ArchiveRepository {
     return verified;
   }
 
-  Future<Uint8List> downloadArchive(String fileId) async {
+  Future<Uint8List> downloadArchive(String fileId,
+      {bool preview = false}) async {
     final response = await _dio.get<List<int>>(
-      '/api/v1/documents/$fileId/download',
+      '/api/v1/documents/${Uri.encodeComponent(fileId)}/${preview ? 'preview' : 'download'}',
       options: Options(responseType: ResponseType.bytes),
     );
     final data = response.data;
@@ -137,10 +138,11 @@ class ArchiveRepository {
     required String checkId,
     required String referenceStandard,
     required PlatformFile file,
+    String? uploadName,
     void Function(int sent, int total)? onSendProgress,
   }) async {
     final bytes = await file.readAsBytes();
-    final upload = MultipartFile.fromBytes(bytes, filename: file.name);
+    final upload = MultipartFile.fromBytes(bytes, filename: uploadName ?? file.name);
 
     final response = await _dio.post(
       '/api/v1/documents/upload',

@@ -63,7 +63,21 @@ class CarRegister extends CorrectiveActionPresenter
 
     protected function card(ComplianceCheck $check, array $context): array
     {
-        $row = parent::card($check, $context);
+        return self::withLog($check, parent::card($check, $context));
+    }
+
+    /** Only the visible header fields, without the full administrative register. */
+    public static function summaryFields(ComplianceCheck $check, array $card): array
+    {
+        $row = self::withLog($check, $card);
+        return array_intersect_key($row, array_flip(['checkCode', 'carNo', 'formal', 'displayStatus', 'statusLabel',
+            'departmentName', 'verification', 'overdue', 'nextAction'])) + [
+            'official' => array_intersect_key($row['official'], array_flip(['Issue', 'Assigned To', 'Target Closed-Out Date'])),
+        ];
+    }
+
+    private static function withLog(ComplianceCheck $check, array $row): array
+    {
         $log = $check->carLog ?? [];
         $attempts = collect($check->verificationHistory ?? []);
         $pass = $attempts->where('result', 'pass')->last();

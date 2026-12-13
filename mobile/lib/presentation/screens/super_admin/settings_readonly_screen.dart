@@ -38,27 +38,45 @@ class SettingsReadonlyScreen extends StatelessWidget {
     final auth = context.watch<AuthProvider>();
     final push = auth.push;
     final system = auth.roleId == RoleHelper.roleSuperAdmin;
+    final standalone = auth.roleId == RoleHelper.roleAuditor ||
+        auth.roleId == RoleHelper.roleAuditee;
+    final prefix = RoleHelper.getDashboardRoute(auth.roleId);
     return Scaffold(
       backgroundColor: const Color(0xFFF8F9FA),
-      appBar: UstpAppBar(
-        onNotificationTap: () => AdminNotificationsScreen.showOverlay(context),
-      ),
+      appBar: standalone
+          ? AppBar(
+              backgroundColor: AppColors.ustpNavy,
+              foregroundColor: Colors.white,
+              leading: BackButton(onPressed: () {
+                if (context.canPop()) {
+                  context.pop();
+                } else {
+                  context.go('$prefix/profile');
+                }
+              }),
+              title: const Text('Settings',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)))
+          : UstpAppBar(
+              onNotificationTap: () =>
+                  AdminNotificationsScreen.showOverlay(context),
+            ),
       body: ListView(
         padding: EdgeInsets.fromLTRB(
             16, 9, 16, 88 + MediaQuery.paddingOf(context).bottom),
         children: [
-          Semantics(
-            header: true,
-            child: Text(
-              system ? 'System Settings' : 'Settings',
-              style: const TextStyle(
-                fontFamily: 'Poppins',
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                color: AppColors.ustpNavy,
+          if (!standalone)
+            Semantics(
+              header: true,
+              child: Text(
+                system ? 'System Settings' : 'Settings',
+                style: const TextStyle(
+                  fontFamily: 'Poppins',
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ustpNavy,
+                ),
               ),
             ),
-          ),
           const SizedBox(height: 10),
           if (system) ...[
             _SettingsCard(
@@ -86,21 +104,26 @@ class SettingsReadonlyScreen extends StatelessWidget {
                 child: const Text('Manage maintenance mode'),
               ),
             ),
-          ] else if (auth.roleId == RoleHelper.roleAdmin) ...[
+          ] else ...[
             _SettingsCard(
                 title: 'Account & Security',
                 description:
                     'Review your account information or change your password.',
                 action: OutlinedButton.icon(
-                    onPressed: () => context.go(AdminSection.profile.path),
+                    onPressed: () => context.go('$prefix/profile'),
                     icon: const Icon(Icons.account_circle_outlined),
                     label: const Text('Open Profile'))),
             _SettingsCard(
                 title: 'Notifications',
-                description: 'View alerts and manage your announcements.',
+                description:
+                    'Review your alerts and mark notifications as read.',
                 action: OutlinedButton.icon(
-                    onPressed: () =>
-                        context.go(AdminSection.notifications.path),
+                    onPressed: () => context.push(switch (auth.roleId) {
+                          RoleHelper.roleAuditor =>
+                            '/auditor/profile/notifications',
+                          RoleHelper.roleAuditee => '/auditee/notifications',
+                          _ => AdminSection.notifications.path,
+                        }),
                     icon: const Icon(Icons.notifications_none),
                     label: const Text('Open Notifications'))),
           ],

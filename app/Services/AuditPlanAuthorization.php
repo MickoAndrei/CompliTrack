@@ -16,9 +16,33 @@ class AuditPlanAuthorization
 
     public function cards(ArchiveDocument $plan): array
     {
-        $current = app(AuditPlanExport::class)->payload($plan);
+        return $this->formatCards($plan, app(AuditPlanExport::class)->payload($plan), $this->records($plan));
+    }
+
+    public function registerEvidence(\Illuminate\Support\Collection $plans): array
+    {
+        if ($plans->isEmpty()) { return []; }
+        $identity = app(QmsDocumentIdentity::class);
+        $export = app(AuditPlanExport::class);
+        $ids = $plans->map(fn ($plan) => $identity->revisionId($plan))->all();
+        $byRevision = AuditPlanAuthorizationEvidence::whereIn('planRevisionId', $ids)
+            ->orderBy('createdAt', 'desc')->get()->groupBy('planRevisionId');
+        $result = [];
+        foreach ($plans as $plan) {
+            $snapshot = $export->payload($plan);
+            $records = $byRevision->get($identity->revisionId($plan), collect());
+            $result[(string) $plan->getKey()] = [
+                'snapshotHash' => $snapshot['snapshotHash'],
+                'cards' => $this->formatCards($plan, $snapshot, $records),
+            ];
+        }
+        return $result;
+    }
+
+    private function formatCards(ArchiveDocument $plan, array $current, \Illuminate\Support\Collection $records): array
+    {
         $publication = $plan->auditPlan['publication'] ?? [];
-        return $this->records($plan)->map(fn ($record) => [
+        return $records->map(fn ($record) => [
             'id' => (string) $record->getKey(), 'planVersion' => (int) $record->planVersion,
             'snapshotHash' => $record->snapshotHash, 'authorizationReference' => $record->authorizationReference,
             'evidenceRevisionId' => $record->evidenceRevisionId, 'evidenceChecksum' => $record->evidenceChecksum,

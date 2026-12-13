@@ -1,10 +1,21 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 class SecureStorageService {
   final FlutterSecureStorage _storage;
 
   SecureStorageService({FlutterSecureStorage? storage})
-      : _storage = storage ?? const FlutterSecureStorage();
+      : _storage = storage ??
+            FlutterSecureStorage(
+              webOptions:
+                  kIsWeb ? webOptionsFor(Uri.base) : WebOptions.defaultOptions,
+            );
+
+  // Local preview tabs can represent different roles on the same origin.
+  static WebOptions webOptionsFor(Uri origin) =>
+      const {'localhost', '127.0.0.1', '::1'}.contains(origin.host)
+          ? const WebOptions(useSessionStorage: true)
+          : WebOptions.defaultOptions;
 
   static const String _keyToken = 'auth_token';
   static const String _keyRoleId = 'user_role_id';

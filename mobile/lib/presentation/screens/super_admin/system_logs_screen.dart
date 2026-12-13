@@ -1,3 +1,4 @@
+import '../../../core/services/mobile_telemetry.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -67,7 +68,14 @@ class SystemLogsScreen extends StatefulWidget {
   State<SystemLogsScreen> createState() => _SystemLogsScreenState();
 }
 
-class _SystemLogsScreenState extends State<SystemLogsScreen> {
+class _SystemLogsScreenState extends State<SystemLogsScreen>
+    with LiveScreen<SystemLogsScreen> {
+  @override
+  Future<void> refreshVisible() async {
+    if (!_isLoading && _searchDebounce?.isActive != true)
+      await _loadLogs(quiet: true);
+  }
+
   final _repository = AuditLogRepository();
   final _searchController = TextEditingController();
   final _actions = <String>{
@@ -101,12 +109,12 @@ class _SystemLogsScreenState extends State<SystemLogsScreen> {
     super.dispose();
   }
 
-  Future<void> _loadLogs({int? page}) async {
+  Future<void> _loadLogs({int? page, bool quiet = false}) async {
     _searchDebounce?.cancel();
     final request = ++_request;
     setState(() {
       _page = page ?? _page;
-      _isLoading = true;
+      _isLoading = !quiet;
       _hasError = false;
     });
 
@@ -134,6 +142,7 @@ class _SystemLogsScreenState extends State<SystemLogsScreen> {
     } catch (_) {
       if (!mounted || request != _request) return;
       setState(() {
+        if (quiet && _logs.isNotEmpty) return;
         _hasError = true;
         _isLoading = false;
       });

@@ -131,10 +131,15 @@ void main() {
     expect(find.byTooltip('Broadcast'), findsNothing);
     expect(find.text('2 unread'), findsOneWidget);
     await tap('admin_broadcast');
-    expect(find.text('Review schedule'), findsOneWidget);
-    expect(find.text('Recipients'), findsOneWidget);
-    expect(find.text('Bring documentation'), findsOneWidget);
-    expect(find.text('From Audit team · High priority'), findsOneWidget);
+    for (final text in [
+      'Review schedule',
+      'Recipients',
+      'Bring documentation',
+      'From Audit team · High priority',
+    ]) {
+      expect(find.descendant(of: find.byType(Dialog), matching: find.text(text)),
+          findsOneWidget);
+    }
     await tap('Done');
     expect(find.text('1 unread'), findsOneWidget);
     await tap('car_verification');

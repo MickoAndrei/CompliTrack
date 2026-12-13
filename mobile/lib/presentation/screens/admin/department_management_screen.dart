@@ -1,3 +1,4 @@
+import '../../../core/services/mobile_telemetry.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
@@ -24,8 +25,13 @@ class DepartmentManagementScreen extends StatefulWidget {
       _DepartmentManagementScreenState();
 }
 
-class _DepartmentManagementScreenState
-    extends State<DepartmentManagementScreen> {
+class _DepartmentManagementScreenState extends State<DepartmentManagementScreen>
+    with LiveScreen<DepartmentManagementScreen> {
+  @override
+  Future<void> refreshVisible() async {
+    if (!_isLoading) await _loadDepartments(quiet: true);
+  }
+
   late final _departmentsRepository =
       widget.repository ?? DepartmentRepository();
   final _searchController = TextEditingController();
@@ -55,12 +61,12 @@ class _DepartmentManagementScreenState
     super.dispose();
   }
 
-  Future<void> _loadDepartments({int? page}) async {
+  Future<void> _loadDepartments({int? page, bool quiet = false}) async {
     final requestedPage = page ?? _page;
     final version = ++_requestVersion;
     setState(() {
       _page = requestedPage;
-      _isLoading = true;
+      _isLoading = !quiet;
       _error = null;
     });
     try {
@@ -88,6 +94,7 @@ class _DepartmentManagementScreenState
     } catch (error) {
       if (mounted && version == _requestVersion) {
         setState(() {
+          if (quiet && _departments.isNotEmpty) return;
           _error = error;
           _isLoading = false;
         });

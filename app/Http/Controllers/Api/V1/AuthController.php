@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\Department;
 use App\Models\User;
 use App\Services\PasswordResetService;
 use App\Services\ProfileImageService;
@@ -93,7 +94,14 @@ class AuthController extends Controller
 
     public function me(Request $request)
     {
-        return response()->json(['user' => $request->user()]);
+        $user = $request->user();
+        $profile = $user->toArray();
+        // Home affiliation is independent of the departments the user can audit.
+        $profile['departmentName'] = $user->departmentId
+            ? Department::find($user->departmentId, ['departmentName'])?->departmentName
+            : null;
+
+        return response()->json(['user' => $profile]);
     }
 
     public function changePassword(Request $request)

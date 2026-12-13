@@ -1,3 +1,4 @@
+import '../../../core/services/mobile_telemetry.dart';
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../data/models/compliance_check_model.dart';
@@ -12,7 +13,14 @@ class HistoricalChecks extends StatefulWidget {
   State<HistoricalChecks> createState() => _HistoricalChecksState();
 }
 
-class _HistoricalChecksState extends State<HistoricalChecks> {
+class _HistoricalChecksState extends State<HistoricalChecks>
+    with LiveScreen<HistoricalChecks> {
+  @override
+  Future<void> refreshVisible() async {
+    if (!_busy && _page <= 1 && _search.text.trim() == _query)
+      await _load(quiet: true);
+  }
+
   final _search = TextEditingController();
   final _rows = <ComplianceCheckModel>[];
   int _page = 0, _pages = 1, _total = 0, _request = 0;
@@ -30,22 +38,24 @@ class _HistoricalChecksState extends State<HistoricalChecks> {
     super.dispose();
   }
 
-  Future<void> _load({bool more = false}) async {
+  Future<void> _load({bool more = false, bool quiet = false}) async {
     final request = ++_request;
     setState(() {
       _failed = false;
       _busy = true;
-      if (!more) {
+      if (!more && !quiet) {
         _page = 0;
         _query = _search.text.trim();
         _rows.clear();
       }
     });
     try {
-      final data = await widget.repository.historicalChecks(_query, _page + 1);
+      final data = await widget.repository
+          .historicalChecks(_query, more ? _page + 1 : 1);
       if (!mounted || request != _request) return;
       setState(() {
-        _page++;
+        if (!more) _rows.clear();
+        _page = more ? _page + 1 : 1;
         _pages = data.pages;
         _total = data.total;
         _rows.addAll(data.records);
@@ -54,7 +64,7 @@ class _HistoricalChecksState extends State<HistoricalChecks> {
     } catch (_) {
       if (mounted && request == _request)
         setState(() {
-          _failed = true;
+          _failed = !quiet || _page == 0;
           _busy = false;
         });
     }

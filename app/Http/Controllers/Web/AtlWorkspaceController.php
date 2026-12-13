@@ -57,6 +57,7 @@ class AtlWorkspaceController extends Controller
         ])->values();
         foreach ([
             'carPart1' => ['auditorReleaseRequired','criterion', 'evidence', 'proposedClassification', 'finalClassification'],
+            'planReview' => ['decision', 'remarks'],
             'submittedPlan' => ['rootCause', 'correction', 'correctiveAction', 'implementation', 'targetDate'],
             'officialClosure' => ['closedDate', 'approvalReference', 'recordedByName', 'remarks'],
         ] as $field => $keys) {

@@ -267,6 +267,9 @@ class NotificationController extends Controller
             'createdAt' => $notification->createdAt,
             'relatedCheckId' => $notification->relatedCheckId ? (string) $notification->relatedCheckId : null,
             'destination' => '/api/v1/notifications/'.$notification->getKey().'/open',
+            'auditPlanId' => $type === 'audit_plan_submitted'
+                && preg_match('/^audit-plan-submitted:([a-f0-9]{24}):[0-9]+$/i', (string) $notification->dedupeKey, $planMatch)
+                ? $planMatch[1] : null,
             'actionRequired' => $actionableIds !== null
                 ? in_array((string) $notification->getKey(), $actionableIds, true)
                 : app(NotificationDestinationResolver::class)->isActionRequired(auth()->user(), $notification),

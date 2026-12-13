@@ -26,14 +26,17 @@ class AuditPlanController extends Controller
         if ($superAdmin && !$approve) {
             $query->where('auditPlan.workflowSchema', '>=', 2)->whereIn('auditPlan.status', ['submitted', 'published']);
         }
-        $plans = $query->whereNull('deletedAt')->whereNotNull('auditPlan')->get()->map(function ($archive) use ($actor, $approve, $superAdmin, $workflow) {
+        $archives = $query->whereNull('deletedAt')->whereNotNull('auditPlan')->get();
+        $authorization = app(AuditPlanAuthorization::class);
+        $byPlan = $authorization->registerEvidence($archives);
+        $plans = $archives->map(function ($archive) use ($actor, $approve, $superAdmin, $workflow, $authorization, $byPlan) {
             $plan = $archive->auditPlan;
             $canPrepare = $workflow->canPrepare($actor, $archive);
-            $authorization = app(AuditPlanAuthorization::class);
-            $evidence = $authorization->cards($archive);
+            $snapshot = $byPlan[(string) $archive->getKey()];
+            $evidence = $snapshot['cards'];
             $currentEvidence = collect($evidence)->contains('matchesCurrentSnapshot', true);
             $externalAuthorization = (int) ($plan['workflowSchema'] ?? 1) >= 2;
-            $snapshot = app(\App\Services\AuditPlanExport::class)->payload($archive);
+            $canAttach = $canPrepare && $plan['status'] === 'submitted' && $externalAuthorization;
             return ['id' => (string) $archive->getKey(), 'title' => $archive->title ?: $archive->originalName,
                 'reference' => $archive->documentReference ?: $archive->fileCode, 'plan' => $plan,
                 'documentEligible' => \App\Services\AuditPlanDocument::eligible($archive),
@@ -49,7 +52,7 @@ class AuditPlanController extends Controller
                 'canExport' => $canPrepare && !empty($plan['version']),
                 'canDecide' => $approve && $archive->revisionKind !== \App\Services\QmsDocumentIdentity::REVISION_OFFICIAL && $plan['status'] === 'submitted',
                 'canApprove' => $approve && $archive->revisionKind !== \App\Services\QmsDocumentIdentity::REVISION_OFFICIAL && $plan['status'] === 'submitted' && (int) ($plan['workflowSchema'] ?? 1) < 2 && empty($plan['header']['assignments']),
-                'canAttachEvidence' => $canPrepare && $plan['status'] === 'submitted' && (int) ($plan['workflowSchema'] ?? 1) >= 2,
+                'canAttachEvidence' => $canAttach,
                 'canPublish' => $superAdmin && $externalAuthorization && $plan['status'] === 'submitted' && $currentEvidence
                     && $archive->revisionKind !== \App\Services\QmsDocumentIdentity::REVISION_OFFICIAL,
                 'publicationBlocker' => $externalAuthorization && $plan['status'] === 'submitted'
@@ -58,8 +61,8 @@ class AuditPlanController extends Controller
                     : null,
                 'authorizationEvidence' => $evidence,
                 'preparationSnapshotHash' => $snapshot['snapshotHash'],
-                'evidenceCandidates' => $canPrepare ? $authorization->evidenceCandidates($actor, $archive) : [],
-                'recordedIssuers' => $canPrepare ? $authorization->issuers($actor, $archive) : [],
+                'evidenceCandidates' => $canAttach ? $authorization->evidenceCandidates($actor, $archive) : [],
+                'recordedIssuers' => $canAttach ? $authorization->issuers($actor, $archive) : [],
             ];
         })->sortBy(fn ($row) => $row['plan']['status'] === 'submitted' ? 0 : 1)->values();
         $reviewers = User::where('roleId', 1)->where('isActive', true);
@@ -78,6 +81,16 @@ class AuditPlanController extends Controller
         $today = now(config('system.timezone', 'Asia/Manila'))->toDateString();
         $teamOptions = $prepare ? app(\App\Services\IqaTeamOptions::class)->forUnits($actor, $planUnits, $today, $today) : ['auditors' => []];
         $eligibleAuditors = $teamOptions['auditors'];
+        if ($superAdmin) {
+            // Resolve only names already referenced by the visible schedules.
+            $scheduled = $plans->flatMap(function ($row) {
+                $header = $row['plan']['header'] ?? [];
+                return array_merge($header['teamMemberIds'] ?? [], array_column($header['assignments'] ?? [], 'auditorId'));
+            })->filter()->unique()->values()->all();
+            $eligibleAuditors = User::where('roleId', 2)
+                ->whereIn('_id', app(QmsArchiveAccess::class)->ids($scheduled))
+                ->get(['fullName'])->map(fn ($user) => ['id' => (string) $user->getKey(), 'name' => $user->fullName])->values();
+        }
         if ($prepare) {
             $allowedCampusIds = $planUnits->filter(fn ($u) => in_array((string) $u->getKey(), $teamOptions['preparerUnitIds'], true))->map(fn ($u) => $unitCampuses->get((string) $u->getKey()))->all();
             $campuses = $campuses->filter(fn ($c) => in_array((string) $c->getKey(), $allowedCampusIds, true));

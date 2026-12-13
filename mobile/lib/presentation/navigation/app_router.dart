@@ -1,3 +1,5 @@
+import 'sliding_branches.dart';
+import 'package:flutter/foundation.dart' show ValueKey;
 import 'package:go_router/go_router.dart';
 import '../../core/utils/role_helper.dart';
 import '../screens/admin/admin_dashboard_screen.dart';
@@ -11,11 +13,11 @@ import '../screens/admin/archive_repository_screen.dart';
 import '../screens/admin/department_management_screen.dart';
 import '../screens/admin/reports_view_screen.dart';
 import '../screens/auditee/notifications_screen.dart';
-import '../screens/auditee/upload_evidence_screen.dart';
 import '../screens/auditee/auditee_dashboard_screen.dart';
 import '../screens/auditee/help_reference_screen.dart';
 import '../screens/auditor/auditor_help_screen.dart';
 import '../screens/auditee/my_archives_screen.dart';
+import '../screens/auditee/evidence_requests_screen.dart';
 import '../screens/auditee/my_findings_screen.dart';
 import '../screens/auditor/archive_review_screen.dart';
 import '../screens/auditor/auditor_dashboard_screen.dart';
@@ -118,7 +120,8 @@ class AppRouter {
         ),
 
         // Super Admin Shell Route
-        StatefulShellRoute.indexedStack(
+        StatefulShellRoute(
+          navigatorContainerBuilder: pinnedBranchContainer,
           builder: (context, state, navigationShell) {
             return SuperAdminShell(navigationShell: navigationShell);
           },
@@ -136,6 +139,9 @@ class AppRouter {
                         const DepartmentManagementScreen(),
                       SuperAdminSection.documents =>
                         const DocumentsRestrictedScreen(),
+                      SuperAdminSection.plans => AuditPlansScreen(
+                          key: ValueKey(state.uri.queryParameters['plan']),
+                          initialPlanId: state.uri.queryParameters['plan']),
                       SuperAdminSection.roles => const SuperAdminRolesScreen(),
                       SuperAdminSection.notifications =>
                         const AdminNotificationsScreen(),
@@ -152,7 +158,8 @@ class AppRouter {
         ),
 
         // Admin Shell Route
-        StatefulShellRoute.indexedStack(
+        StatefulShellRoute(
+          navigatorContainerBuilder: pinnedBranchContainer,
           builder: (context, state, navigationShell) {
             return AdminShell(navigationShell: navigationShell);
           },
@@ -164,7 +171,9 @@ class AppRouter {
                     path: section.path,
                     builder: (context, state) => switch (section) {
                       AdminSection.dashboard => const AdminDashboardScreen(),
-                      AdminSection.plans => const AuditPlansScreen(),
+                      AdminSection.plans => AuditPlansScreen(
+                          key: ValueKey(state.uri.queryParameters['plan']),
+                          initialPlanId: state.uri.queryParameters['plan']),
                       AdminSection.reviews => const AuditReviewsScreen(),
                       AdminSection.corrective => const CarRegisterScreen(),
                       AdminSection.reports => const ReportsViewScreen(),
@@ -185,7 +194,8 @@ class AppRouter {
         ),
 
         // Auditor Shell Route
-        StatefulShellRoute.indexedStack(
+        StatefulShellRoute(
+          navigatorContainerBuilder: pinnedBranchContainer,
           builder: (context, state, navigationShell) {
             return AuditorShell(
               navigationShell: navigationShell,
@@ -233,7 +243,8 @@ class AppRouter {
         ),
 
         // Auditee Shell Route
-        StatefulShellRoute.indexedStack(
+        StatefulShellRoute(
+          navigatorContainerBuilder: pinnedBranchContainer,
           builder: (context, state, navigationShell) {
             return AuditeeShell(navigationShell: navigationShell);
           },
@@ -251,6 +262,14 @@ class AppRouter {
                 GoRoute(
                   path: '/auditee/status',
                   builder: (context, state) => const MyFindingsScreen(),
+                ),
+              ],
+            ),
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/auditee/evidence-requests',
+                  builder: (context, state) => const EvidenceRequestsScreen(),
                 ),
               ],
             ),
@@ -280,9 +299,13 @@ class AppRouter {
             ),
           ],
         ),
+        for (final path in ['/auditor/settings', '/auditee/settings'])
+          GoRoute(
+              path: path,
+              builder: (context, state) => const SettingsReadonlyScreen()),
         GoRoute(
           path: '/auditee/upload',
-          builder: (context, state) => const UploadEvidenceScreen(),
+          redirect: (_, state) => '/auditee/status',
         ),
         GoRoute(
           path: '/auditee/notifications',
