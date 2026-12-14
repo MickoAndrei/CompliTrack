@@ -1,3 +1,9 @@
+import 'dart:convert' show jsonEncode;
+import '../../widgets/blurred_dialog.dart';
+import '../auditor/audit_file_preview.dart' show previewBytes;
+import '../../widgets/car_history.dart';
+import 'dart:typed_data';
+import '../scanned_document.dart';
 import '../../../core/services/mobile_telemetry.dart';
 import '../../widgets/register_search.dart';
 import '../../widgets/back_to_top.dart';

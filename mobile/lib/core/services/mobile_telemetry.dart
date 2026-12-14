@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'socket_service.dart';
+import '../network/mobile_sync.dart';
 
 /// One instance per signed-in session. No payloads, tokens or URLs are kept.
 class MobileTelemetry with WidgetsBindingObserver {
   MobileTelemetry({this.interval = const Duration(seconds: 20)});
   final Duration interval;
+  late final sync = MobileSync();
   final _counts = <String, int>{};
   Map<String, int> get counters => Map.unmodifiable(_counts);
   void _count(String key) =>
@@ -67,6 +69,8 @@ class MobileTelemetry with WidgetsBindingObserver {
 
   void _pulse(String reason) {
     if (!_foreground) return;
+    // A write, notification or resume already triggers the same refresh.
+    if (reason == 'poll' && _burst != null) return;
     _count(reason);
     _changes.value++;
   }
@@ -93,6 +97,7 @@ class MobileTelemetry with WidgetsBindingObserver {
   }
 
   void dispose() {
+    sync.clear();
     WidgetsBinding.instance.removeObserver(this);
     _notifications?.cancel();
     _connections?.cancel();
@@ -110,6 +115,7 @@ mixin LiveScreen<T extends StatefulWidget> on State<T> {
   bool _visible = false, _running = false, _queued = false;
   Timer? _returnTimer;
 
+  bool get liveRouteVisible => _telemetry == null || _visible;
   Future<void> refreshVisible();
 
   @override
@@ -170,7 +176,10 @@ mixin LiveScreen<T extends StatefulWidget> on State<T> {
         _telemetry?.foreground != true ||
         previous != current()) return;
     final result = await fetch();
-    if (mounted && previous == current()) {
+    if (mounted &&
+        _visible &&
+        _telemetry?.foreground == true &&
+        previous == current()) {
       setState(() {
         replace(Future.value(result));
       });

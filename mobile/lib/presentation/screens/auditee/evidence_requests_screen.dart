@@ -381,50 +381,61 @@ class EvidenceRequestCard extends StatelessWidget {
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
     return DashboardPanel(
         onTap: onTap,
-        child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 8,
-            children: [
-              Row(children: [
-                Expanded(
-                    child: Text(record['auditCode'],
-                        style: text.labelLarge?.copyWith(
-                            color: AppColors.ustpNavy,
-                            fontWeight: FontWeight.bold))),
-                const Icon(Icons.chevron_right_rounded,
-                    color: AppColors.ustpMuted)
-              ]),
-              Text(record['title'],
+        child: EvidenceRequestContent(record: record, compact: compact));
+  }
+}
+
+class EvidenceRequestContent extends StatelessWidget {
+  const EvidenceRequestContent(
+      {super.key, required this.record, this.compact = false});
+  final EvidenceData record;
+  final bool compact;
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          Row(children: [
+            Expanded(
+                child: Text(record['auditCode'],
+                    style: text.labelLarge?.copyWith(
+                        color: AppColors.ustpNavy,
+                        fontWeight: FontWeight.bold))),
+            const Icon(Icons.chevron_right_rounded, color: AppColors.ustpMuted)
+          ]),
+          Text(record['title'],
+              style: text.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+          EvidenceStatus(record),
+          if (!compact) ...[
+            if (record['referenceStandard']?.isNotEmpty == true)
+              Text(record['referenceStandard'], style: text.bodySmall),
+            Text(record['description'],
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: text.bodyMedium),
+            if ([record['department'], record['auditor']]
+                .whereType<String>()
+                .any((s) => s.isNotEmpty))
+              Text(
+                  [record['department'], record['auditor']]
+                      .whereType<String>()
+                      .where((s) => s.isNotEmpty)
+                      .join(' · '),
                   style:
-                      text.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
-              EvidenceStatus(record),
-              if (!compact) ...[
-                if (record['referenceStandard']?.isNotEmpty == true)
-                  Text(record['referenceStandard'], style: text.bodySmall),
-                Text(record['description'],
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.bodyMedium),
-                Text(
-                    [record['department'], record['auditor']]
-                        .whereType<String>()
-                        .where((s) => s.isNotEmpty)
-                        .join(' · '),
-                    style: text.bodySmall
-                        ?.copyWith(color: const Color(0xff516480))),
-              ],
-              if (record['dueDate'] != null)
-                Text('Due ${record['dueDate']}', style: text.labelMedium),
-              if (record['canRespond'] == true)
-                Text(
-                    record['hasDraft'] == true
-                        ? 'Continue draft'
-                        : 'Provide evidence',
-                    style:
-                        text.labelLarge?.copyWith(color: AppColors.ustpNavy)),
-            ]));
+                      text.bodySmall?.copyWith(color: const Color(0xff516480))),
+          ],
+          if (record['dueDate'] != null)
+            Text('Due ${record['dueDate']}', style: text.labelMedium),
+          if (record['canRespond'] == true)
+            Text(
+                record['hasDraft'] == true
+                    ? 'Continue draft'
+                    : 'Provide evidence',
+                style: text.labelLarge?.copyWith(color: AppColors.ustpNavy)),
+        ]);
   }
 }

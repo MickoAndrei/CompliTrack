@@ -27,7 +27,7 @@ class SocketService {
 
     _socket?.dispose();
     final socket = IO.io(
-      ApiConstants.realtimeUrl,
+      ApiConstants.socketEndpoint,
       IO.OptionBuilder()
           .setTransports(['websocket'])
           .setAuth({'token': token})

@@ -54,8 +54,14 @@ class AuditController extends Controller
     {
         abort_unless((int) $request->user()->roleId === 2, 403);
         $request->validate(['cycle' => DashboardAuditFilter::RULE]);
-        $checks = $this->scopes->checks($request->user())->whereIn('departmentId', $this->scopes->assignedDepartmentIds($request->user()))->get();
-        $audits = $this->query($request)->orderBy('updatedAt', 'desc')->get();
+        $checks = $this->scopes->checks($request->user())->whereIn('departmentId', $this->scopes->assignedDepartmentIds($request->user()))->get([
+            'departmentId', 'sourceAuditId', 'checkCode', 'result', 'correctiveStatus', 'closedAt', 'dueDate',
+            'statusHistory.status', 'statusHistory.timestamp',
+        ]);
+        $audits = $this->query($request)->orderBy('updatedAt', 'desc')->get([
+            'departmentId', 'cycle', 'iqaNumber', 'scheduleStart', 'schedule', 'status', 'departmentName',
+            'auditCode', 'title', 'items.result', 'items.finding', 'items.evidence.method', 'history.at', 'history.action',
+        ]);
         ['audits' => $audits, 'checks' => $checks, 'filter' => $filter] = app(DashboardAuditFilter::class)
             ->apply($audits, $checks, $request->query('cycle', 'all'));
         $openStatuses = ['open', 'in_progress', 'awaiting_verification', 'returned_for_revision',
@@ -84,8 +90,8 @@ class AuditController extends Controller
             $stats['assignmentStatuses'][array_key_exists($state, $stats['assignmentStatuses']) ? $state : 'other']++;
             return $card;
         });
-        foreach ($audits as $audit) {
-            $progress = AuditChecklist::progress($audit->items ?? []);
+        foreach ($audits as $index => $audit) {
+            $progress = $cards[$index]['progress'];
             foreach (['N', 'C', 'O'] as $result) { $stats['checklistResults'][$result] += $progress[$result]; }
             $stats['totalChecks'] += $progress['evaluated'];
             $stats['compliantChecks'] += $progress['C'];
@@ -139,11 +145,33 @@ class AuditController extends Controller
         return response()->json(['message' => 'CAR sent to the auditee.']);
     }
 
+    private function workspaceFiles(User $actor, Audit $audit)
+    {
+        $unit = (string) $audit->departmentId;
+        $id = (string) $audit->getKey();
+        return app(\App\Services\QmsArchiveAccess::class)->documents($actor, true)
+            ->where(fn ($q) => $q->whereIn('departmentId', [MongoId::parse($unit), $unit])->orWhereIn('sharedAuditIds', [MongoId::parse($id), $id]))
+            ->where(fn ($q) => $q->whereNull('auditId')->orWhereIn('auditId', [MongoId::parse($id), $id]))
+            ->whereNull('requestId')->where('repositoryArea', '!=', 'reference_standards');
+    }
+
+    private const BLOCKING_CAR_STATUSES = ['proposed', 'open', 'in_progress', 'awaiting_verification',
+        'returned_for_revision', 'closure_recommended', 'atl_endorsed', 'pending_official_closure'];
+
+    private function hasPendingCar(Audit $audit): bool
+    {
+        $id = (string) $audit->getKey();
+        return \App\Models\ComplianceCheck::whereIn('sourceAuditId', [$id, MongoId::parse($id)])
+            ->whereIn('correctiveStatus', self::BLOCKING_CAR_STATUSES)->exists();
+    }
+
     public function auditorWorkspace(Request $request, string $id)
     {
         abort_unless((int) $request->user()->roleId === 2, 403);
         $audit = $this->query($request)->where('_id', MongoId::parse($id))->firstOrFail();
         $data = app(\App\Services\AuditorAuditListing::class)->workspace($audit, (string) $request->user()->getKey());
+        $data['hasPendingCar'] = $this->hasPendingCar($audit);
+        $data['canSubmit'] = $data['canSubmit'] && !$data['hasPendingCar'];
         $data['assignment']['dpms'] = app(\App\Services\AuditPlanReference::class)->assignedDpms([$audit])->get($id, collect())->all();
         $unit = (string) $audit->departmentId;
         $users = User::whereIn('departmentId', [MongoId::parse($unit), $unit])->where('roleId', 3)->where('isActive', true)->get();
@@ -164,10 +192,7 @@ class AuditController extends Controller
                         && (collect($car->verificationHistory ?? [])->last()['result'] ?? null) === 'pass'];
             }
         }
-        $documents = app(\App\Services\QmsArchiveAccess::class)->documents($request->user(), true)
-            ->where(fn ($q) => $q->whereIn('departmentId', [MongoId::parse($unit), $unit])->orWhereIn('sharedAuditIds', [MongoId::parse($id), $id]))
-            ->where(fn ($q) => $q->whereNull('auditId')->orWhereIn('auditId', [MongoId::parse($id), $id]))
-            ->whereNull('requestId')->where('repositoryArea', '!=', 'reference_standards')
+        $documents = $this->workspaceFiles($request->user(), $audit)
             ->get(['originalName', 'title', 'versionNumber', 'categoryId']);
         $folders = \App\Models\QmsCategory::whereIn('_id', $documents->pluck('categoryId')->filter()->values()->all())->get(['name'])->keyBy(fn ($folder) => (string) $folder->getKey());
         $data['documents'] = $documents->map(fn ($doc) => [
@@ -200,6 +225,8 @@ class AuditController extends Controller
             return response()->view('admin.audit-review', $this->reviewRecord($request, $audit, $auditees))->header('Cache-Control', 'no-store');
         }
         $readiness = AuditChecklist::readiness($audit->items ?? [], $audit->evidenceRequests ?? [], (string) $audit->auditorId);
+        $readiness['hasPendingCar'] = $this->hasPendingCar($audit);
+        $readiness['eligible'] = $readiness['eligible'] && !$readiness['hasPendingCar'];
         $peopleIds = [(string) $audit->auditorId, (string) $audit->reviewerId];
         foreach ($audit->history ?? [] as $event) { $peopleIds[] = $event['actor'] ?? ''; }
         foreach ($audit->items ?? [] as $item) {
@@ -261,6 +288,13 @@ class AuditController extends Controller
         ]])->header('Cache-Control', 'private, no-store');
     }
 
+    public function mobileReviewDecision(Request $request, string $id)
+    {
+        $request->validate(['action' => 'required|in:accept,return']);
+
+        return $this->update($request, $id);
+    }
+
     public function reviewJson(Request $request, string $id)
     {
         abort_unless((int) $request->user()->roleId === 1, 403);
@@ -271,13 +305,28 @@ class AuditController extends Controller
         $snapshot = $record['currentSubmission'];
         $date = fn ($value) => \App\Support\PortalDate::format($value);
         $select = fn (array $row, array $keys) => \Illuminate\Support\Arr::only($row, $keys);
-        $itemFields = ['question', 'reference', 'result', 'remarks', 'finding'];
+        $itemFields = ['id', 'question', 'reference', 'result', 'remarks', 'finding'];
         $baseline = $record['revisionBaseline'];
-        $items = collect($record['reviewItems'])->map(function ($item) use ($baseline, $select, $itemFields, $date) {
+        $accepted = $audit->status === 'accepted' && $snapshot;
+        $draft = $accepted && ($audit->deliberation['submissionId'] ?? null) === $snapshot['id']
+            ? $audit->deliberation : [];
+        $owners = $accepted && $audit->departmentId
+            ? User::whereIn('departmentId', [MongoId::parse((string) $audit->departmentId), (string) $audit->departmentId])
+                ->where('roleId', 3)->where('isActive', true)->orderBy('fullName')->get(['fullName'])
+                ->map(fn ($person) => ['id' => (string) $person->getKey(), 'name' => $person->fullName])
+            : [];
+
+        $items = collect($record['reviewItems'])->map(function ($item) use ($baseline, $select, $itemFields, $date, $accepted, $record) {
+            $car = $accepted && ($item['result'] ?? '') === 'N' ? $record['preparedCars']->get($item['id'] ?? '') : null;
             $previous = $baseline?->get($item['id'] ?? '');
             $revised = $previous && collect([...$itemFields, 'evidence'])
                 ->contains(fn ($key) => ($item[$key] ?? null) != ($previous[$key] ?? null));
             return $select($item, $itemFields) + [
+                'car' => $car ? [
+                    'id' => (string) $car->getKey(), 'code' => $car->checkCode,
+                    'label' => \App\Support\CarTimeline::label($car->correctiveStatus),
+                    'needsOwner' => $car->correctiveStatus === 'proposed' && !$car->auditeeId,
+                ] : null,
                 'revision' => $revised ? 'Revised since return' : ($baseline !== null && !$previous ? 'No matching historical question' : null),
                 'previous' => $revised ? $select($previous, $itemFields) : null,
                 'evidence' => collect($item['evidence'] ?? [])->map(fn ($entry) =>
@@ -289,6 +338,12 @@ class AuditController extends Controller
             ...$this->reviewIdentity($audit), 'auditor' => $record['people']->get((string) $audit->auditorId)?->fullName,
             'submitted' => $date($submission['at']), 'resubmitted' => $submission['resubmitted'],
             'scheduled' => $date($audit->schedule), 'scope' => $audit->scope, 'criteria' => $audit->criteria,
+            'version' => (int) $audit->version, 'owners' => $owners,
+            'deliberation' => [
+                'summary' => $draft['summary'] ?? '',
+                'decisions' => collect($draft['decisions'] ?? [])->map(fn ($decision) =>
+                    $select($decision, ['itemId', 'decision', 'consensusWording', 'rationale']))->values(),
+            ],
             'snapshot' => $snapshot ? $select($snapshot, ['id', 'number', 'hash']) : null,
             'progress' => $record['progress'], 'linkedCars' => $record['linkedCars'],
             'items' => $items, 'attachments' => $record['attachments'],
@@ -306,7 +361,7 @@ class AuditController extends Controller
                 $select($event, ['action', 'notes']) + [
                     'date' => $date($event['at'] ?? null),
                     'actor' => $record['people']->get((string) ($event['actor'] ?? ''))?->fullName,
-                    'previousAssignment' => $select($event['previousAssignment'] ?? [], ['title', 'schedule', 'scope', 'criteria']),
+                    'previousAssignment' => $select($event['previousAssignment'] ?? [], ['title', 'schedule', 'scope', 'criteria', 'auditorId']),
                     'previousItems' => collect($event['previousItems'] ?? [])->map(fn ($item) => $select($item, $itemFields))->values(),
                 ])->values(),
         ]])->header('Cache-Control', 'private, no-store');
@@ -345,8 +400,16 @@ class AuditController extends Controller
     public function itemEvidence(Request $request, string $id, string $itemId, \App\Services\AuditeeEvidenceService $evidence)
     {
         abort_unless($request->user()->isActive && (int) $request->user()->roleId === 2, 403);
-        $request->validate(['requestId' => 'nullable|uuid']);
-        $audit = $this->query($request)->where('_id', MongoId::parse($id))->firstOrFail();
+        $request->validate(['requestId' => 'nullable|uuid', 'knownVersion' => 'sometimes|integer|min:1']);
+        $query = $this->query($request)->where('_id', MongoId::parse($id));
+        // A response or review increments the audit version. Skip file verification
+        // on idle polls, but always enforce the assigned auditor and item scope.
+        if ($request->filled('knownVersion') && !$request->filled('requestId')
+            && (clone $query)->where('items.id', $itemId)->where('version', $request->integer('knownVersion'))->exists()) {
+            return response()->json(['data' => ['unchanged' => true, 'version' => $request->integer('knownVersion')]])
+                ->header('Cache-Control', 'private, no-store');
+        }
+        $audit = $query->firstOrFail();
         $data = $evidence->itemAttachments($request->user(), $audit, $itemId, $request->query('requestId'));
         return response()->json(['data' => $data])->header('Cache-Control', 'private, no-store');
     }
@@ -524,9 +587,15 @@ class AuditController extends Controller
                 if (empty($data['documentRevisionId'])) {
                     throw ValidationException::withMessages(['documentRevisionId' => 'Select the exact permitted document revision reviewed.']);
                 }
+                $revisionId = MongoId::parse($data['documentRevisionId']);
                 $document = app(\App\Services\QmsArchiveAccess::class)->documents($request->user())
-                    ->where('_id', MongoId::parse($data['documentRevisionId']))
-                    ->whereIn('recordType', ['file', 'digital-reference'])->firstOrFail();
+                    ->where('_id', $revisionId)->whereIn('recordType', ['file', 'digital-reference'])->first();
+                // Older uploads have no recordType. Only accept files the auditor can still open in this workspace.
+                if (!$document) {
+                    $document = $this->workspaceFiles($request->user(), $audit)
+                        ->where('_id', $revisionId)->whereNull('recordType')->first();
+                }
+                abort_unless($document, 404, 'This document is no longer available for review. Refresh the evidence list.');
                 abort_unless((string) $document->departmentId === (string) $audit->departmentId
                     || in_array((string) $audit->getKey(), array_map('strval', $document->sharedAuditIds ?? []), true), 403,
                     'The selected revision is not authorized for this audit assignment.');
@@ -542,6 +611,9 @@ class AuditController extends Controller
             $person = User::where('_id', MongoId::parse($data['auditeeId']))->where('departmentId', MongoId::parse((string) $audit->departmentId))->where('roleId', 3)->where('isActive', true)->firstOrFail();
             $changes['interviews'] = array_merge($audit->interviews ?? [], [$data + ['auditeeName' => $person->fullName, 'author' => (string) $request->user()->getKey(), 'at' => now()->utc()->toIso8601String()]]);
         } elseif ($action === 'submit') {
+            if ($this->hasPendingCar($audit)) {
+                throw ValidationException::withMessages(['car' => 'Close all pending CARs for this audit before submitting for review.']);
+            }
             AuditChecklist::validateSubmission($items, $audit->evidenceRequests ?? [], (string) $request->user()->getKey());
             $changes['status'] = 'submitted';
             $submission = app(AuditResultWorkflow::class)->snapshot($audit, $request->user());

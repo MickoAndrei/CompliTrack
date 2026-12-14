@@ -65,6 +65,7 @@ void main() {
     await show('acknowledge', status: 'open');
     await tap('Acknowledge Part 1');
     expect(calls, isEmpty);
+    expect(find.byType(BackdropFilter), findsWidgets);
     await tap('Confirm receipt');
     expect(calls.single.path,
         '/api/v1/auditee/finding-details/abc/acknowledge-part-1');

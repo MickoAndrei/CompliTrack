@@ -6,7 +6,7 @@ import '../../core/network/api_client.dart';
 import '../../core/network/api_response.dart';
 
 class ReportRepository {
-  ReportRepository({Dio? dio}) : _dio = dio ?? ApiClient().dio;
+  ReportRepository({Dio? dio}) : _dio = dio ?? ApiClient.shared.dio;
 
   final Dio _dio;
   Map<String, dynamic> _annual(int year, String planId) =>
@@ -21,8 +21,8 @@ class ReportRepository {
   Future<Uint8List> annualCsv(int year, String planId) async {
     final response = await _dio.get<List<int>>('/api/v1/reports',
         queryParameters: {..._annual(year, planId), 'format': 'csv'},
-        options: Options(responseType: ResponseType.bytes));
-    return Uint8List.fromList(response.data!);
+        options: ApiClient.downloadOptions());
+    return ApiClient.bytes(response.data!);
   }
 
   Future<Map<String, dynamic>> getReports({

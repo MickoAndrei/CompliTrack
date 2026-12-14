@@ -13,7 +13,7 @@ typedef UserPage = ({
 class UserRepository {
   final Dio _dio;
 
-  UserRepository({Dio? dio}) : _dio = dio ?? ApiClient().dio;
+  UserRepository({Dio? dio}) : _dio = dio ?? ApiClient.shared.dio;
 
   Future<List<UserModel>> getUsers({
     int? roleId,

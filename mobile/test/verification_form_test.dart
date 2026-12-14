@@ -3,6 +3,40 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('CAR verification covers the tab header and restores it on close',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            appBar: AppBar(title: const Text('CompliTrack')),
+            body: Navigator(
+                onGenerateRoute: (_) => MaterialPageRoute<void>(
+                    builder: (ctx) => Scaffold(
+                        body: TextButton(
+                            onPressed: () => auditForm(ctx, 'Verify correction',
+                                    'Record verification',
+                                    verification: true,
+                                    fields: const {
+                                      'method': 'Verification method',
+                                      'result': 'Outcome',
+                                      'remarks': 'Verification notes'
+                                    },
+                                    options: const {
+                                      'method': {'documentary': 'Documentary'},
+                                      'result': {'pass': 'Pass'}
+                                    }),
+                            child: const Text('Verify CAR'))))),
+            bottomNavigationBar: const Text('CAR tab bar'))));
+    await tester.tap(find.text('Verify CAR'));
+    await tester.pumpAndSettle();
+    expect(find.text('CompliTrack'), findsNothing);
+    expect(find.text('CAR tab bar'), findsNothing);
+    expect(find.text('Verify correction'), findsOneWidget);
+    await tester.tap(find.byType(CloseButton));
+    await tester.pumpAndSettle();
+    expect(find.text('CompliTrack'), findsOneWidget);
+    expect(find.text('Verify CAR'), findsOneWidget);
+  });
+
   for (final fail in [true, false]) {
     testWidgets('Verification corrections and submission at 320px, fail $fail',
         (t) async {

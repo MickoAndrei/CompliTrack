@@ -20,8 +20,16 @@ class AuditeeDashboard {
     actionCount = data['actionCount'];
     evidence = [
       for (final row in data['evidence'])
-        DashboardItem(row['code'], row['description'], row['status'],
-            '/auditee/evidence-requests')
+        <String, dynamic>{
+          'auditCode': row['code'] ?? '',
+          'title': row['title'] ?? 'Evidence request',
+          'status': row['statusCode'],
+          'statusLabel': row['status'] ?? '',
+          'referenceStandard': row['referenceStandard'],
+          'description': row['description'] ?? '',
+          'department': row['department'],
+          'auditor': row['auditor'],
+        }
     ];
     actions = [
       for (final row in data['actions'])
@@ -51,7 +59,8 @@ class AuditeeDashboard {
       pendingEvidence,
       actionCount;
   int get total => compliant + nonConforming + observations;
-  late final List<DashboardItem> evidence, actions, activity;
+  late final List<Map<String, dynamic>> evidence;
+  late final List<DashboardItem> actions, activity;
   late final Oversight? oversight;
 }
 

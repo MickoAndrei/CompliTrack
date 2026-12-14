@@ -1,10 +1,11 @@
+import 'dart:typed_data';
 import 'package:dio/dio.dart';
 
 import '../../core/network/api_client.dart';
 import '../models/audit_plan_model.dart';
 
 class AuditPlanRepository {
-  AuditPlanRepository({Dio? dio}) : _dio = dio ?? ApiClient().dio;
+  AuditPlanRepository({Dio? dio}) : _dio = dio ?? ApiClient.shared.dio;
 
   final Dio _dio;
 
@@ -57,6 +58,13 @@ class AuditPlanRepository {
         queryParameters: coverage,
         options: Options(listFormat: ListFormat.multiCompatible));
     return response.data!;
+  }
+
+  Future<Uint8List> supportingCopy(String id) async {
+    final response = await _dio.get<List<int>>(
+        '/api/v1/audit-plans/${Uri.encodeComponent(id)}/attachment/preview',
+        options: ApiClient.downloadOptions());
+    return ApiClient.bytes(response.data!);
   }
 
   Future<PlanJson> attach(String id, int version, String requestId,

@@ -10,6 +10,7 @@ class _PlanDetails extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final history = plan.plan.records('history');
     final scrollTabs = MediaQuery.textScalerOf(context).scale(1) > 1.3;
     return DefaultTabController(
       length: 4,
@@ -56,11 +57,24 @@ class _PlanDetails extends StatelessWidget {
                       child: Text(
                           'Viewing assignments requires plan approval permission.'))),
             _DetailList(children: [
-              const _Heading('Plan history', large: true),
-              if (plan.plan.records('history').isEmpty)
-                const Text('No decisions or revisions recorded yet.'),
-              for (final event in plan.plan.records('history'))
-                _HistoryEvent(event, assignment: false),
+              _Surface(children: [
+                const _Heading('Plan history'),
+                if (history.isEmpty)
+                  const Text('No decisions or revisions recorded yet.')
+                else
+                  HistoryTimeline(events: [
+                    for (final event in history)
+                      CarHistoryEvent(
+                        title: _planAction(event.text('decision')),
+                        actor: event.text('actorName'),
+                        date:
+                            event.text('at').isEmpty ? null : event.text('at'),
+                        remarks: event.text('remarks'),
+                        current: false,
+                        completed: true,
+                      ),
+                  ]),
+              ]),
               Builder(
                   builder: (context) => TextButton.icon(
                         onPressed: () =>
@@ -542,45 +556,51 @@ class _AssignmentCard extends StatelessWidget {
             style: Theme.of(context).textTheme.bodySmall),
       ExpansionTile(
         tilePadding: EdgeInsets.zero,
-        title: const Text('Assignment history'),
+        shape: const Border(),
+        collapsedShape: const Border(),
+        iconColor: AppColors.ustpNavy,
+        collapsedIconColor: AppColors.ustpNavy,
+        expansionAnimationStyle: MediaQuery.disableAnimationsOf(context)
+            ? AnimationStyle.noAnimation
+            : null,
+        leading: const Icon(Icons.history_rounded, color: AppColors.ustpNavy),
+        title: const _Heading('Assignment history'),
         expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (history.isEmpty) const Text('No assignment events recorded.'),
-          for (final event in history) _HistoryEvent(event, assignment: true),
+          if (history.isNotEmpty)
+            HistoryTimeline(events: [
+              for (final event in history)
+                CarHistoryEvent(
+                  title: assignmentActionLabel(event.text('action')),
+                  actor: event.text('actor'),
+                  date: event.text('at').isEmpty ? null : event.text('at'),
+                  remarks: event.text('notes'),
+                  completed: true,
+                  current: false,
+                ),
+            ]),
         ],
       ),
     ]);
   }
 }
 
-class _HistoryEvent extends StatelessWidget {
-  const _HistoryEvent(this.event, {required this.assignment});
-
-  final PlanJson event;
-  final bool assignment;
-
-  @override
-  Widget build(BuildContext context) {
-    final action = _humanize(event.text(assignment ? 'action' : 'decision'));
-    final actor = event.text(assignment ? 'actor' : 'actorName');
-    final notes = event.text(assignment ? 'notes' : 'remarks');
-    final date = _date(event.text('at'), 'MMM d, yyyy · h:mm a');
-    final content = [
-      _Heading(action.isEmpty ? 'Recorded event' : action),
-      if (actor.isNotEmpty || date.isNotEmpty)
-        Text([actor, date].where((value) => value.isNotEmpty).join(' · ')),
-      if (notes.isNotEmpty) Text(notes),
-    ];
-    return assignment
-        ? Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 4,
-                children: content),
-          )
-        : _Surface(children: content);
-  }
+String _planAction(String decision) {
+  final label = _humanize(decision.trim());
+  return switch (decision) {
+    'attached_supporting_copy' => 'Supporting copy attached',
+    'removed_supporting_copy' => 'Supporting copy removed',
+    'save' => 'Plan saved',
+    'submit' => 'Plan submitted',
+    'return' => 'Plan returned for revision',
+    'approve' => 'Plan approved',
+    'reject' => 'Plan rejected',
+    'publish' => 'Plan published',
+    _ => label.isEmpty
+        ? 'Recorded event'
+        : label[0].toUpperCase() + label.substring(1),
+  };
 }
 
 class _DetailList extends StatelessWidget {

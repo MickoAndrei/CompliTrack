@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:dio/dio.dart' show DioException, DioExceptionType;
 import 'package:file_picker/file_picker.dart';
 import 'dart:typed_data';
 import 'package:archive/archive.dart';
@@ -54,8 +55,8 @@ class _Preview extends StatefulWidget {
 }
 
 class _PreviewState extends State<_Preview> {
-  late final bytes = widget.load();
-  late final file = bytes.then(_render);
+  late Future<Uint8List> bytes = widget.load();
+  late Future<Widget> file = bytes.then(_render);
   bool saving = false;
   Future<void> _save() async {
     if (saving) return;
@@ -112,15 +113,64 @@ class _PreviewState extends State<_Preview> {
                   if (frame != null && !ready) loaded();
                   return child;
                 },
-                errorBuilder: (_, __, ___) => failure)));
+                errorBuilder: (_, error, ___) => failure(error))));
   }
 
-  Widget get failure => Center(
-      child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text(widget.review
-              ? 'Preview unavailable. Check file access and format. No review was recorded.'
-              : 'Preview unavailable. Check file access and format.')));
+  void retry() {
+    setState(() {
+      ready = false;
+      bytes = widget.load();
+      file = bytes.then(_render);
+    });
+  }
+
+  Widget failure(Object? error) {
+    final message = switch (error) {
+      DioException(response: final response) when response?.statusCode == 401 =>
+        'Sign in again to open this file.',
+      DioException(response: final response)
+          when response?.statusCode == 403 || response?.statusCode == 404 =>
+        'This file was removed or your account does not have access.',
+      DioException(
+        type: DioExceptionType.receiveTimeout ||
+            DioExceptionType.connectionTimeout
+      ) =>
+        'The download timed out. Check your connection and try again.',
+      DioException() =>
+        'Could not download the file. Check your connection and try again.',
+      _ =>
+        'This file could not be displayed. Check that the original opens correctly.',
+    };
+    return Center(
+        child: SingleChildScrollView(
+            padding: const EdgeInsets.all(28),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.description_outlined,
+                  size: 44, color: AppColors.ustpMuted),
+              const SizedBox(height: 14),
+              const Text('Unable to open file',
+                  style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 19,
+                      color: AppColors.ustpNavy)),
+              const SizedBox(height: 8),
+              Text(message,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AppColors.ustpMuted)),
+              if (widget.review)
+                const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text('No review was recorded.')),
+              const SizedBox(height: 16),
+              FilledButton.tonalIcon(
+                  onPressed: retry,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Try again'),
+                  style:
+                      FilledButton.styleFrom(minimumSize: const Size(150, 46))),
+            ])));
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
       appBar: AppBar(
@@ -140,9 +190,10 @@ class _PreviewState extends State<_Preview> {
                   const TextStyle(fontSize: 18, fontWeight: FontWeight.w600))),
       body: SafeArea(
           child: FutureBuilder<Widget>(
+              key: ObjectKey(file),
               future: file,
               builder: (_, s) => s.hasError
-                  ? failure
+                  ? failure(s.error)
                   : s.data ??
                       const Center(child: CircularProgressIndicator()))),
       bottomNavigationBar: widget.review

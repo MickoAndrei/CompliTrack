@@ -5,7 +5,7 @@ import '../../core/network/api_client.dart';
 typedef EvidenceData = Map<String, dynamic>;
 
 class EvidenceRepository {
-  EvidenceRepository({Dio? client}) : _dio = client ?? ApiClient().dio;
+  EvidenceRepository({Dio? client}) : _dio = client ?? ApiClient.shared.dio;
   final Dio _dio;
   static const _path = '/api/v1/auditee/evidence-requests';
 

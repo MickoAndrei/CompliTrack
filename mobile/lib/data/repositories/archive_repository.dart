@@ -79,7 +79,7 @@ class ArchiveRepository {
         }));
   }
 
-  ArchiveRepository({Dio? dio}) : _dio = dio ?? ApiClient().dio;
+  ArchiveRepository({Dio? dio}) : _dio = dio ?? ApiClient.shared.dio;
 
   Future<List<ArchiveDocumentModel>> getArchiveDocuments({
     String? department,
@@ -125,13 +125,13 @@ class ArchiveRepository {
       {bool preview = false}) async {
     final response = await _dio.get<List<int>>(
       '/api/v1/documents/${Uri.encodeComponent(fileId)}/${preview ? 'preview' : 'download'}',
-      options: Options(responseType: ResponseType.bytes),
+      options: ApiClient.downloadOptions(),
     );
     final data = response.data;
     if (data == null) {
       throw const FormatException('The server returned an empty archive.');
     }
-    return Uint8List.fromList(data);
+    return ApiClient.bytes(data);
   }
 
   Future<ArchiveDocumentModel> uploadEvidence({
@@ -146,6 +146,11 @@ class ArchiveRepository {
 
     final response = await _dio.post(
       '/api/v1/documents/upload',
+      options: Options(
+        connectTimeout: const Duration(seconds: 60),
+        sendTimeout: const Duration(minutes: 2),
+        receiveTimeout: const Duration(minutes: 2),
+      ),
       data: FormData.fromMap({
         'file': upload,
         'checkId': checkId,

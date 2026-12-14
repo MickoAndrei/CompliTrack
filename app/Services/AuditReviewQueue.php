@@ -25,7 +25,12 @@ class AuditReviewQueue
             'departmentId' => 'nullable|string|regex:/^[a-f0-9]{24}$/i']);
         $status = $request->query('status', 'submitted');
         abort_unless(in_array($status, ['submitted', 'returned', 'accepted'], true), 422);
-        $records = app(AtlWorkspace::class)->audits($request->user())->whereIn('status', ['submitted', 'returned', 'accepted'])->get();
+        $records = app(AtlWorkspace::class)->audits($request->user())->whereIn('status', ['submitted', 'returned', 'accepted'])->get([
+            'auditCode', 'title', 'status', 'departmentName', 'departmentId', 'auditorId', 'planId', 'cycle', 'process',
+            'currentSubmissionId', 'resultSubmissions.id', 'resultSubmissions.items.result', 'items.result',
+            'items.referenceRevisionIds', 'history.action', 'history.at', 'referenceRevisions',
+            'planAuthorizationSnapshot.referenceRevisions', 'planArchiveIds',
+        ]);
         $counts = collect(['submitted', 'returned', 'accepted'])->mapWithKeys(fn ($s) => [$s => $records->where('status', $s)->count()])->all();
         $people = User::whereIn('_id', $records->pluck('auditorId')->unique()->values()->all())->get(['fullName'])->keyBy(fn ($u) => (string) $u->getKey());
         $departments = $records->mapWithKeys(fn ($a) => [(string) $a->departmentId => $a->departmentName])->all();
@@ -44,12 +49,12 @@ class AuditReviewQueue
         });
         $consolidation = self::consolidateRows($consolidationRows);
         $plans = app(AtlWorkspace::class)->evidence($request->user(), $records->pluck('planId')->filter()->map('strval')->all());
-        $filtered = $records->filter(function ($audit) use ($request, $status) {
+        $search = mb_strtolower(trim($request->query('search', '')));
+        $filtered = $records->filter(function ($audit) use ($request, $status, $search) {
             if ($audit->status !== $status) { return false; }
             foreach (['planId', 'auditorId', 'departmentId'] as $field) {
                 if ($request->filled($field) && (string) $audit->$field !== $request->query($field)) { return false; }
             }
-            $search = mb_strtolower(trim($request->query('search', '')));
             return $search === '' || str_contains(mb_strtolower($audit->auditCode.' '.$audit->title.' '.$audit->departmentName), $search);
         })->sortBy(fn ($a) => (self::submission($a)['at'] ?? '9999').'|'.$a->getKey())->values();
         $perPage = min(max($request->integer('perPage', 20), 1), 100);

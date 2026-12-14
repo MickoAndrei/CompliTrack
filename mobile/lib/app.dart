@@ -1,3 +1,4 @@
+import 'presentation/widgets/blurred_dialog.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -20,8 +21,14 @@ class CompliTrackApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final auth = context.watch<AuthProvider>();
-    if (auth.isInitializing) {
+    final (initializing, loggedIn, role, id) =
+        context.select<AuthProvider, (bool, bool, int, String?)>((auth) => (
+              auth.isInitializing,
+              auth.isLoggedIn,
+              auth.roleId,
+              auth.currentUser?.id
+            ));
+    if (initializing) {
       return MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: UstpTheme.lightTheme,
@@ -32,9 +39,9 @@ class CompliTrackApp extends StatelessWidget {
     }
 
     return _SessionApp(
-      key: ValueKey((auth.isLoggedIn, auth.roleId, auth.currentUser?.id)),
-      roleId: auth.roleId,
-      isLoggedIn: auth.isLoggedIn,
+      key: ValueKey((loggedIn, role, id)),
+      roleId: role,
+      isLoggedIn: loggedIn,
       push: push,
     );
   }
@@ -103,9 +110,9 @@ class _SessionAppState extends State<_SessionApp> {
           showNotificationDetail(context, notification);
           return;
         }
-        showDialog<void>(
-          context: context,
-          builder: (context) => AlertDialog(
+        showBlurredDialog<void>(
+          context,
+          (context) => AlertDialog(
             title: Text(notification.title),
             content: SingleChildScrollView(child: Text(notification.message)),
             actions: [

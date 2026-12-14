@@ -37,7 +37,7 @@ final class AuditeeDashboard
         );
     }
 
-    public static function mobile(array $summary): array
+    public static function mobile(array $summary, array $auditorNames = []): array
     {
         // Only send display fields. Request records may also contain drafts and attachments.
         $pending = $summary['pendingRequests'];
@@ -52,6 +52,11 @@ final class AuditeeDashboard
             'pendingEvidence' => $pending->count(),
             'evidence' => $pending->sortByDesc('createdAt')->take(3)->values()->map(fn ($entry) => [
                 'code' => $entry['auditCode'],
+                'title' => $entry['title'] ?? 'Evidence for '.($entry['referenceStandard'] ?? $entry['auditCode']),
+                'referenceStandard' => $entry['referenceStandard'] ?? '',
+                'department' => $entry['department'] ?? '',
+                'auditor' => $auditorNames[$entry['auditorId'] ?? ''] ?? 'Not recorded',
+                'statusCode' => $entry['status'],
                 'description' => $entry['description'],
                 'status' => $entry['status'] !== 'response_submitted' && !in_array($entry['auditStatus'], ['draft', 'ready', 'returned'])
                     ? 'Read-only: audit under review or locked'

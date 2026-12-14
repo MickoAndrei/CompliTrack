@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 class ApiConstants {
@@ -16,6 +17,28 @@ class ApiConstants {
     _realtimeUrlOverride,
     'http://10.0.2.2:4000',
   );
+
+  // The repository's local Flutter preview and tunnel share the same proxy.
+  // Explicit launch overrides, deployed web builds and devices keep their hosts.
+  static String previewEndpoint(String url, Uri page,
+      {required bool debugWeb}) {
+    if (debugWeb &&
+        page.scheme == 'http' &&
+        page.host == '127.0.0.1' &&
+        page.port == 8091 &&
+        (url == 'https://undercook-ecosystem-detract.ngrok-free.dev' ||
+            url == 'https://undercook-ecosystem-detract.ngrok-free.dev/')) {
+      return 'http://127.0.0.1:8080';
+    }
+    return url;
+  }
+
+  static String apiEndpoint(String url) => _apiUrlOverride.isNotEmpty
+      ? url
+      : previewEndpoint(url, Uri.base, debugWeb: kIsWeb && kDebugMode);
+  static String get socketEndpoint => _realtimeUrlOverride.isNotEmpty
+      ? realtimeUrl
+      : previewEndpoint(realtimeUrl, Uri.base, debugWeb: kIsWeb && kDebugMode);
 
   static const apiPrefix = '/api/v1';
 

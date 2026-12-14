@@ -29,8 +29,14 @@ class AuditPlanController extends Controller
         $archives = $query->whereNull('deletedAt')->whereNotNull('auditPlan')->get();
         $authorization = app(AuditPlanAuthorization::class);
         $byPlan = $authorization->registerEvidence($archives);
-        $plans = $archives->map(function ($archive) use ($actor, $approve, $superAdmin, $workflow, $authorization, $byPlan) {
+        $mobile = $request->hasHeader('X-CT-Sync');
+        $plans = $archives->map(function ($archive) use ($mobile, $actor, $approve, $superAdmin, $workflow, $authorization, $byPlan) {
             $plan = $archive->auditPlan;
+            if ($mobile && isset($plan['history'])) {
+                // The register only renders event summaries. Full revisions stay in the archive.
+                $plan['history'] = collect($plan['history'])->map(fn ($event) =>
+                    \Illuminate\Support\Arr::only($event, ['decision', 'actorName', 'remarks', 'at']))->values()->all();
+            }
             $canPrepare = $workflow->canPrepare($actor, $archive);
             $snapshot = $byPlan[(string) $archive->getKey()];
             $evidence = $snapshot['cards'];
@@ -76,6 +82,7 @@ class AuditPlanController extends Controller
         $campuses = \App\Models\Campus::where('isActive', true)->whereIn('_id', app(QmsArchiveAccess::class)->ids($unitCampuses->filter()->all()))->get(['campusName']);
         $references = $prepare ? app(\App\Services\AuditPlanReference::class)->documents($actor, [], true)
             ->map(fn ($document) => app(\App\Services\AuditPlanReference::class)->card($document) + [
+                'referenceKind' => $document->referenceKind,
                 'revisionKind' => $document->revisionKind, 'revisionState' => $document->revisionState,
             ])->values() : collect();
         $today = now(config('system.timezone', 'Asia/Manila'))->toDateString();

@@ -93,6 +93,7 @@ class AuditeeEvidenceService
             ])->values()->all();
         return ['record' => $this->requestCard($audit, $audit->evidenceRequests[$index], User::find($audit->auditorId, ['fullName'])?->fullName),
             'entry' => $entry, 'version' => $audit->version, 'downloadIds' => $downloadIds,
+            'requiresDocumentRevision' => !empty($audit->publicationKey),
             'eligibleDocuments' => $eligibleDocuments];
     }
 

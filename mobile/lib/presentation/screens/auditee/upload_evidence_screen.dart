@@ -1,10 +1,8 @@
+import '../../widgets/blurred_dialog.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
-import 'scan_native.dart' if (dart.library.js_interop) 'scan_web.dart';
-import 'package:cross_file/cross_file.dart';
+import '../scanned_document.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -36,10 +34,9 @@ class UploadEvidenceScreen extends StatefulWidget {
     required String checkCode,
     required String referenceStandard,
   }) {
-    return showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => Dialog(
+    return showBlurredDialog<void>(
+      context,
+      (context) => Dialog(
         insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
         constraints: const BoxConstraints(maxWidth: 460),
         backgroundColor: Colors.transparent,
@@ -49,19 +46,20 @@ class UploadEvidenceScreen extends StatefulWidget {
           referenceStandard: referenceStandard,
         ),
       ),
+      barrierDismissible: false,
     );
   }
 
   static Future<void> showQuick(BuildContext context) {
-    return showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => const Dialog(
+    return showBlurredDialog<void>(
+      context,
+      (context) => const Dialog(
         insetPadding: EdgeInsets.symmetric(horizontal: 18, vertical: 24),
         constraints: const BoxConstraints(maxWidth: 460),
         backgroundColor: Colors.transparent,
         child: UploadEvidenceScreen(),
       ),
+      barrierDismissible: false,
     );
   }
 
@@ -120,32 +118,6 @@ class _UploadEvidenceScreenState extends State<UploadEvidenceScreen> {
   void dispose() {
     _name.dispose();
     super.dispose();
-  }
-
-  Future<PlatformFile> _scanFile() async {
-    if (!_asPdf)
-      return _ScannedPlatformFile(name: _uploadName, bytes: _pages.single);
-    final doc = pw.Document();
-    for (final page in _pages) {
-      final image = pw.MemoryImage(page);
-      final format = image.width! > image.height!
-          ? PdfPageFormat.a4.landscape
-          : PdfPageFormat.a4;
-      doc.addPage(pw.Page(
-        pageFormat: format,
-        margin: pw.EdgeInsets.zero,
-        build: (_) => pw.Image(image,
-            fit: pw.BoxFit.contain, width: format.width, height: format.height),
-      ));
-      await Future<void>.delayed(Duration.zero);
-    }
-    final bytes = await doc.save();
-    final error =
-        FileValidator.validate(extension: 'pdf', sizeInBytes: bytes.length);
-    if (error != null)
-      throw const FormatException(
-          'The combined PDF exceeds 20 MB. Remove a page or scan at a lower resolution.');
-    return _ScannedPlatformFile(name: _uploadName, bytes: bytes);
   }
 
   bool _rotating = false;
@@ -322,7 +294,8 @@ class _UploadEvidenceScreenState extends State<UploadEvidenceScreen> {
       _uploadProgress = _asPdf ? null : 0;
     });
     try {
-      final file = _selectedFile ?? await _scanFile();
+      final file =
+          _selectedFile ?? await buildScannedDocument(_pages, _uploadName);
       if (!mounted) return;
       await _archiveRepository.uploadEvidence(
         checkId: _selectedCheckId!,
@@ -342,9 +315,24 @@ class _UploadEvidenceScreenState extends State<UploadEvidenceScreen> {
       Navigator.pop(context);
     } on DioException catch (error) {
       final body = error.response?.data;
-      final message = body is Map && body['message'] is String
-          ? body['message'] as String
-          : 'The evidence upload failed. Please try again.';
+      final message = switch (error.response?.statusCode) {
+        413 => _pages.isNotEmpty
+            ? 'The server rejected the file size. Your scans are still here. Try fewer pages or a smaller file.'
+            : 'The server rejected the file size. Choose a smaller file.',
+        401 => 'Your session expired. Sign in again before uploading.',
+        403 => 'You do not have permission to upload evidence for this check.',
+        422 when body is Map && body['message'] is String =>
+          body['message'] as String,
+        _ => switch (error.type) {
+            DioExceptionType.connectionTimeout ||
+            DioExceptionType.receiveTimeout ||
+            DioExceptionType.sendTimeout =>
+              'The upload timed out. Check whether the file was saved before retrying.',
+            DioExceptionType.connectionError =>
+              'Connection lost. Check your connection and retry.',
+            _ => 'The evidence upload failed. Please try again.',
+          }
+      };
       if (mounted) setState(() => _errorMessage = message);
     } on FormatException catch (error) {
       if (mounted) setState(() => _errorMessage = error.message);
@@ -753,38 +741,4 @@ class _CheckSummary extends StatelessWidget {
                   ])),
             ])),
       );
-}
-
-base class _ScannedPlatformFile extends PlatformFile {
-  _ScannedPlatformFile({required String name, required Uint8List bytes})
-      : name = name,
-        _bytes = bytes,
-        uri = Uri.parse('memory://scanned/${Uri.encodeComponent(name)}');
-
-  @override
-  final String name;
-
-  final Uint8List _bytes;
-
-  @override
-  final Uri uri;
-
-  @override
-  XFile get xFile => XFile.fromData(
-        _bytes,
-        name: name,
-        mimeType: name.endsWith('.pdf') ? 'application/pdf' : 'image/png',
-      );
-
-  @override
-  int? lengthSync() => _bytes.length;
-
-  @override
-  Future<int?> length() async => _bytes.length;
-
-  @override
-  Future<Uint8List> readAsBytes() async => _bytes;
-
-  @override
-  Stream<Uint8List> readAsByteStream() => Stream<Uint8List>.value(_bytes);
 }

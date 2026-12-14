@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 // Match the audit workspace badges in public/css/audit-workspace.css.
 const _tones = {
+  'pending': (Color(0xff465970), Color(0xffe4eaf2)),
   'N': (Color(0xffdc2626), Color(0xfffef2f2)),
   'C': (Color(0xff16a34a), Color(0xfff0fdf4)),
   'O': (Color(0xffd97706), Color(0xfffffbeb)),

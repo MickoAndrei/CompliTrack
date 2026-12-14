@@ -1,3 +1,4 @@
+import 'package:archive/archive.dart';
 import 'package:complitrack/presentation/screens/auditor/audit_item_editor.dart';
 import 'package:complitrack/data/repositories/compliance_repository.dart';
 import 'package:complitrack/presentation/screens/auditor/audit_workspace.dart';
@@ -10,15 +11,27 @@ void main() {
   late Dio dio;
   late ComplianceRepository repo;
   late String state;
+  String? carState;
   bool empty = false;
+  var statuses = <String>[];
   late List<Map> posts;
   setUp(() {
+    carState = null;
+    statuses = [];
     empty = false;
     state = 'draft';
     posts = [];
     dio = Dio();
     repo = ComplianceRepository(dio: dio);
     dio.interceptors.add(InterceptorsWrapper(onRequest: (r, h) {
+      if (r.path == '/api/v1/documents/doc/download') {
+        h.resolve(Response<List<int>>(
+            requestOptions: r,
+            data: ZipEncoder().encode(Archive()
+              ..addFile(ArchiveFile.bytes('word/document.xml',
+                  '<p><t>Uploaded proof</t></p>'.codeUnits)))));
+        return;
+      }
       if (r.path.endsWith('compliance-checks')) {
         h.resolve(Response(requestOptions: r, data: {
           'meta': {'total': 1, 'lastPage': 1},
@@ -58,9 +71,9 @@ void main() {
           'state': state,
           'references': <Map<String, dynamic>>[],
           'prepared': !empty,
-          'canSubmit': !empty,
+          'canSubmit': !empty && statuses.isEmpty,
           'hasReviewer': true,
-          'pendingRequests': 0,
+          'pendingRequests': statuses.length,
           'progress': <String, dynamic>{
             'total': 1,
             'evaluated': 1,
@@ -71,6 +84,11 @@ void main() {
             if (!empty)
               <String, dynamic>{
                 'question': 'Records maintained?',
+                'requests': [
+                  for (final status in statuses) {'status': status}
+                ],
+                if (carState != null)
+                  'car': {'code': 'CAR-1', 'status': carState},
                 'reviewed': true,
                 if (state == 'ready')
                   'evidence': [
@@ -80,6 +98,13 @@ void main() {
                       'signature': 'verified',
                       'notes': 'Signed copy'
                     },
+                    if (carState != null)
+                      {
+                        'method': 'digital',
+                        'archiveId': 'doc',
+                        'requestId': 'req',
+                        'reference': 'sample.docx'
+                      },
                     {'method': 'restricted', 'notes': 'Reviewed in person'}
                   ],
                 'canEdit': state == 'draft',
@@ -102,6 +127,30 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('readiness distinguishes waiting from review at 320px',
+      (tester) async {
+    statuses = ['requested', 'needs_information', 'response_submitted'];
+    await show(tester);
+    await tester.scrollUntilVisible(find.text('Submit for review'), 180);
+    expect(
+        find.text('Item 1 · Waiting for 2 auditee responses'), findsOneWidget);
+    expect(find.text('Item 1 · Review 1 response'), findsOneWidget);
+    expect(find.textContaining('Missing'), findsNothing);
+    expect(
+        tester
+            .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Submit for review'))
+            .onPressed,
+        isNull);
+  });
+  testWidgets('waiting alone requires no auditor action', (tester) async {
+    statuses = ['requested'];
+    await show(tester);
+    await tester.scrollUntilVisible(find.text('Submit for review'), 180);
+    expect(
+        find.text('Item 1 · Waiting for 1 auditee response'), findsOneWidget);
+    expect(find.textContaining('Item 1 · Review'), findsNothing);
+  });
   testWidgets(
       'evaluation decisions stay on one row and update the finding and CAR actions',
       (tester) async {
@@ -180,6 +229,36 @@ void main() {
     expect(posts.last['result'], 'C');
     expect(posts.last['item'], 0);
   });
+  for (final status in [
+    'proposed',
+    'open',
+    'pending_official_closure',
+    'officially_closed'
+  ]) {
+    testWidgets('Checklist file preview and submission with $status CAR',
+        (tester) async {
+      state = 'ready';
+      carState = status;
+      await show(tester);
+      expect(find.text('Preview auditee file'), findsOneWidget);
+      if (status == 'open') {
+        await tester.ensureVisible(find.text('Preview auditee file'));
+        await tester.tap(find.text('Preview auditee file'));
+        await tester.pumpAndSettle();
+        expect(find.text('sample.docx'), findsOneWidget);
+        expect(find.text('Uploaded proof'), findsOneWidget);
+        expect(find.text('I reviewed this evidence'), findsNothing);
+        await tester.tap(find.byType(CloseButton));
+        await tester.pumpAndSettle();
+      }
+      await tester.scrollUntilVisible(find.text('Submit for review'), 200,
+          scrollable: find.byType(Scrollable).first);
+      final button = tester.widget<FilledButton>(
+          find.widgetWithText(FilledButton, 'Submit for review'));
+      expect(button.onPressed != null, status == 'officially_closed');
+      expect(posts, isEmpty);
+    });
+  }
   testWidgets('evidence is grouped and Add checklist fits its label',
       (tester) async {
     state = 'ready';
@@ -224,6 +303,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Submit for review'));
     await tester.pumpAndSettle();
+    expect(find.byType(BackdropFilter), findsWidgets);
     expect(find.text('Submit for review?'), findsOneWidget);
     expect(find.textContaining('Editing will be locked'), findsOneWidget);
     final submit = find.descendant(

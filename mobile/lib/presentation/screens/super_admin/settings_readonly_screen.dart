@@ -1,3 +1,4 @@
+import '../../widgets/blurred_dialog.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -16,9 +17,9 @@ class SettingsReadonlyScreen extends StatelessWidget {
   const SettingsReadonlyScreen({super.key});
 
   void _showManageOnWeb(BuildContext context, String title) {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
+    showBlurredDialog<void>(
+      context,
+      (context) => AlertDialog(
         title: Text(title),
         content: const Text(
           'Use the System Settings page in the web portal to make this change.',

@@ -1,4 +1,4 @@
-import 'dart:ui' show ImageFilter;
+import 'blurred_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../core/constants/app_colors.dart';
@@ -6,23 +6,7 @@ import '../../data/models/notification_model.dart';
 
 Future<void> showNotificationDetail(
     BuildContext context, NotificationModel item) {
-  final reduced = MediaQuery.disableAnimationsOf(context);
-  return showGeneralDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      barrierColor: const Color(0x6607132c),
-      transitionDuration:
-          reduced ? Duration.zero : const Duration(milliseconds: 210),
-      transitionBuilder: (_, animation, __, child) {
-        final t = Curves.easeOutCubic.transform(animation.value);
-        return BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 5 * t, sigmaY: 5 * t),
-            child: Opacity(
-                opacity: t,
-                child: Transform.scale(scale: .96 + .04 * t, child: child)));
-      },
-      pageBuilder: (_, __, ___) => SafeArea(child: _Detail(item)));
+  return showBlurredDialog<void>(context, (_) => _Detail(item));
 }
 
 class _Detail extends StatelessWidget {

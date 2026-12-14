@@ -1,3 +1,4 @@
+import '../../widgets/blurred_dialog.dart';
 import 'dart:math';
 
 import 'package:dio/dio.dart';
@@ -240,9 +241,9 @@ class _BroadcastNotificationDialogState
         _department.isNotEmpty ||
         _fields.values.any((controller) => controller.text.isNotEmpty);
     if (_success == null && dirty) {
-      final discard = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
+      final discard = await showBlurredDialog<bool>(
+        context,
+        (context) => AlertDialog(
           title: const Text('Discard announcement?'),
           actions: [
             TextButton(
@@ -657,9 +658,9 @@ class _BroadcastNotificationDialogState
     final users = _departmentUsers(options).toList();
     final draft = {..._selected};
     var search = '';
-    final selected = await showDialog<Set<String>>(
-      context: context,
-      builder: (context) => StatefulBuilder(
+    final selected = await showBlurredDialog<Set<String>>(
+      context,
+      (context) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
           title: const Text('Choose recipients'),
           content: SizedBox(

@@ -1,3 +1,4 @@
+import 'evidence_requests_screen.dart' show EvidenceRequestContent;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_colors.dart';
@@ -99,8 +100,19 @@ List<Widget> auditeeSections(AuditeeDashboard data, ValueChanged<String> open) {
     DashboardPanel(
         title: 'Evidence Requests',
         action: TextButton(onPressed: requests, child: const Text('View all')),
-        child: _Records(data.evidence, open,
-            empty: 'No pending requests', icon: Icons.inbox_outlined)),
+        child: data.evidence.isEmpty
+            ? _Records(const [], open,
+                empty: 'No pending requests', icon: Icons.inbox_outlined)
+            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                for (final (index, request) in data.evidence.indexed) ...[
+                  if (index > 0)
+                    const Divider(height: 26, color: Color(0xffe1e7ef)),
+                  InkWell(
+                      onTap: requests,
+                      borderRadius: BorderRadius.circular(10),
+                      child: EvidenceRequestContent(record: request)),
+                ]
+              ])),
     gap,
     DashboardPanel(
         title: 'My Next Actions',

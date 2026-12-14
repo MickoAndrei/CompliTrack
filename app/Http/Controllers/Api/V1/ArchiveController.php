@@ -245,6 +245,7 @@ class ArchiveController extends Controller
         $archive = null;
         try {
             $archive = ArchiveDocument::create([
+                'recordType' => 'file',
                 'fileCode' => $fileCode,
                 'originalName' => basename($file->getClientOriginalName()),
                 'encryptedPath' => $path,

@@ -1,3 +1,4 @@
+import '../../widgets/blurred_dialog.dart';
 import '../../../core/services/mobile_telemetry.dart';
 import 'dart:async';
 
@@ -174,9 +175,9 @@ class _SystemLogsScreenState extends State<SystemLogsScreen>
   }
 
   void _showExportDisabledNotice() {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
+    showBlurredDialog<void>(
+      context,
+      (context) => AlertDialog(
         title: const Text('Export CSV'),
         content: const Text(
           'Exporting system logs to CSV is restricted on mobile devices. Please use the Web Application to export full audit logs.',

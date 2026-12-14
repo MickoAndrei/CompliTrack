@@ -19,7 +19,13 @@ class AtlWorkspaceController extends Controller
     {
         $request->validate(['page' => 'sometimes|integer|min:1', 'perPage' => 'sometimes|integer|in:5,10,20,50,100',
             'cycle' => DashboardAuditFilter::RULE]);
-        return response()->json(['data' => $workspace->dashboard($request->user(), $request->integer('page', 1), $request->integer('perPage', 5), $request->query('cycle', 'all'))])
+        $summary = $workspace->dashboard($request->user(), $request->integer('page', 1), $request->integer('perPage', 5), $request->query('cycle', 'all'));
+        // The mobile dashboard has separate paginated registers. Exclude volatile
+        // generation times and duplicate rows so idle refreshes can match.
+        if ($request->hasHeader('X-CT-Sync')) {
+            unset($summary['generatedAt'], $summary['assignments'], $summary['attention']);
+        }
+        return response()->json(['data' => $summary])
             ->header('Cache-Control', 'no-store');
     }
 
