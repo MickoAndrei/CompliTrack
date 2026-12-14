@@ -178,7 +178,7 @@ class _UstpNotificationButtonState extends State<UstpNotificationButton>
   }
 
   Future<void> _refreshUnread() async {
-    if (!widget.showBadge) return;
+    if (!widget.showBadge || !mounted || !liveRouteVisible) return;
     if (_loading) {
       _refreshQueued = true;
       return;

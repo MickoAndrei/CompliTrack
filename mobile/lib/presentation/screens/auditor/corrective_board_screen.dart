@@ -81,6 +81,7 @@ class _CorrectiveBoardScreenState extends State<CorrectiveBoardScreen>
               : plan
                   ? 'Submit review'
                   : 'Record verification',
+          useRootNavigator: true,
           summary:
               "${d['auditeeName']} · ${d['departmentName']}\n${d['finding']}",
           details:
@@ -137,6 +138,7 @@ class _CorrectiveBoardScreenState extends State<CorrectiveBoardScreen>
       if (answer['result'] == 'fail') {
         final further = await auditForm(
             context, 'Further action', 'Return to auditee',
+            useRootNavigator: true,
             fields: const {'additionalAction': 'Further action required'});
         if (further == null || !mounted) return;
         answer.addAll(further);

@@ -1,3 +1,4 @@
+import '../../widgets/blurred_dialog.dart';
 import '../../../core/services/mobile_telemetry.dart';
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
@@ -203,9 +204,9 @@ class _UserManagementScreenState extends State<UserManagementScreen>
   }
 
   void _showDeactivateDialog(UserModel user) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
+    showBlurredDialog(
+      context,
+      (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text(user.isActive ? 'Deactivate User' : 'Activate User'),
         content: Text(
@@ -256,9 +257,9 @@ class _UserManagementScreenState extends State<UserManagementScreen>
   }
 
   void _showResetPasswordDialog(UserModel user) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
+    showBlurredDialog(
+      context,
+      (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text('Reset Password'),
         content: Text('Send a password reset link to ${user.email}?'),
@@ -710,9 +711,9 @@ class _UserManagementScreenState extends State<UserManagementScreen>
   }
 
   void _showUserDetails(UserModel user) {
-    showDialog<void>(
-      context: context,
-      builder: (context) => UserDetailsDialog(
+    showBlurredDialog<void>(
+      context,
+      (context) => UserDetailsDialog(
         user: user,
         repository: _userRepository,
         organizationOptions: _userOptions,

@@ -30,7 +30,12 @@ void main() {
                 'code': 'IQA-12345678901234567890',
                 'description':
                     'Provide supporting evidence for the document review.',
-                'status': 'Requested'
+                'status': 'Awaiting Response',
+                'statusCode': 'requested',
+                'title': 'Evidence for ISO9001-9.2',
+                'referenceStandard': 'ISO9001-9.2',
+                'department': 'Information Technology',
+                'auditor': 'Sample Auditor'
               }
           ],
           'activity': [
@@ -89,6 +94,21 @@ void main() {
           findsOneWidget);
       expect(find.text(populated ? 'New evidence request' : 'No activity yet'),
           findsOneWidget);
+      if (populated) {
+        expect(find.text('Awaiting Response'), findsOneWidget);
+        expect(find.byIcon(Icons.schedule_rounded), findsOneWidget);
+        expect(find.text('ISO9001-9.2'), findsOneWidget);
+        expect(find.text('Information Technology · Sample Auditor'),
+            findsOneWidget);
+        expect(
+            tester
+                .widget<Text>(find.textContaining('Provide supporting'))
+                .maxLines,
+            2);
+        await tester.tap(find.text('Evidence for ISO9001-9.2'));
+        expect(route, '/auditee/evidence-requests');
+        route = null;
+      }
       await tester.tap(find.text('View all'));
       expect(route, '/auditee/evidence-requests');
       await tester.tap(find.text('All results'));

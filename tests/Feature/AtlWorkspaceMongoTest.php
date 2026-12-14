@@ -378,6 +378,25 @@ class AtlWorkspaceMongoTest extends TestCase
         $this->get('/audits?view=reviews&planId='.new ObjectId)->assertOk()->assertSee('No audits match this queue');
     }
 
+    public function test_mobile_sync_sends_only_authorized_queue_changes(): void
+    {
+        $a = $this->audit('submitted', ['auditCode' => 'FIRST']);
+        $b = $this->audit('submitted', ['auditCode' => 'SECOND']);
+        $url = '/api/v1/admin/audit-reviews';
+        $plain = $this->actingAs($this->admin)->getJson($url)->assertOk()->json();
+        $first = $this->getJson($url, ['X-CT-Sync' => 'v1'])->assertOk()->json();
+        $this->assertSame($plain, $first['body']);
+        $header = ['X-CT-Sync' => implode(',', ['v1', $first['ctSyncV1'], ...array_column($first['rows'], 1)])];
+        $this->getJson($url, $header)->assertExactJson(['ctSyncV1' => $first['ctSyncV1']]);
+        $a->update(['title' => 'Revised title']);
+        $changed = $this->getJson($url, $header)->assertOk()->json();
+        $this->assertCount(2, $changed['body']['data']['records']);
+        $this->assertSame(['Revised title'], array_column($changed['body']['data']['records'], 'title'));
+        $b->update(['reviewerId' => $this->account(1)->getKey()]);
+        $this->getJson($url, $header)->assertOk()->assertJsonCount(1, 'body.data.records');
+        $this->actingAs($this->auditor)->getJson($url, $header)->assertForbidden();
+    }
+
     public function test_mobile_review_queue_and_detail_use_the_same_assigned_reviewer_scope(): void
     {
         $audit = $this->audit('submitted', ['auditCode' => 'MOBILE-REVIEW']);
@@ -393,7 +412,27 @@ class AtlWorkspaceMongoTest extends TestCase
             ->assertJsonPath('data.id', $id)
             ->assertJsonPath('data.status', 'submitted')
             ->assertJsonStructure(['data' => ['items', 'attachments', 'history', 'progress']]);
+        $decision = $url.'/'.$id.'/decision';
+        $this->postJson($decision, ['action' => 'add', 'version' => 1])->assertUnprocessable();
+        $this->postJson($decision, ['action' => 'return', 'version' => 1, 'reviewNotes' => 'fix'])->assertUnprocessable();
         $this->actingAs($anotherReviewer)->getJson($url.'/'.$id)->assertNotFound();
+        $this->postJson($decision, ['action' => 'accept', 'version' => 1])->assertNotFound();
+        $this->actingAs($this->admin)->postJson($decision, ['action' => 'accept', 'version' => 1])->assertOk();
+        $this->getJson($url.'/'.$id)->assertOk()->assertJsonPath('data.status', 'accepted')
+            ->assertJsonStructure(['data' => ['version', 'owners', 'deliberation' => ['summary', 'decisions']]]);
+        $path = $url.'/'.$id;
+        $this->postJson($path.'/deliberation', [
+            'version' => $audit->fresh()->version, 'submissionId' => $audit->currentSubmissionId,
+            'summary' => 'The review team confirmed the evidence.', 'status' => 'draft',
+            'decisions' => [['itemId' => 'question-N', 'decision' => 'confirmed']],
+        ])->assertOk();
+        $this->getJson($path)->assertOk()->assertJsonPath('data.deliberation.decisions.0.itemId', 'question-N');
+        $this->postJson($path.'/cars', [
+            'version' => $audit->fresh()->version, 'submissionId' => $audit->currentSubmissionId,
+            'itemId' => 'question-N', 'auditeeId' => (string) $this->auditee->getKey(),
+        ])->assertOk();
+        $this->getJson($path)->assertOk()->assertJsonPath('data.items.1.car.needsOwner', false);
+        $this->actingAs($this->auditor)->postJson($decision, ['action' => 'accept', 'version' => 1])->assertForbidden();
         $this->actingAs($this->auditor)->getJson($url)->assertForbidden();
         $this->getJson($url.'/'.$id)->assertForbidden();
     }

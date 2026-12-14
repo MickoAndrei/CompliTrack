@@ -13,7 +13,7 @@ class AuthRepository {
   AuthRepository({
     ApiClient? apiClient,
     SecureStorageService? storageService,
-  })  : _apiClient = apiClient ?? ApiClient(),
+  })  : _apiClient = apiClient ?? ApiClient.shared,
         _storageService = storageService ?? SecureStorageService();
 
   Future<List<String>> profileAssignment(String userId) async {
@@ -70,7 +70,7 @@ class AuthRepository {
         '/api/v1/auth/avatar',
         options: Options(responseType: ResponseType.bytes),
       );
-      return response.data == null ? null : Uint8List.fromList(response.data!);
+      return response.data == null ? null : ApiClient.bytes(response.data!);
     } on DioException catch (error) {
       if (error.response?.statusCode == 404) return null;
       rethrow;
@@ -146,19 +146,22 @@ class AuthRepository {
   Future<({String? token, int? roleId, UserModel? user})>
       getSavedSession() async {
     final token = await _storageService.getToken();
-    final roleId = await _storageService.getRoleId();
-    if (token == null ||
-        token.isEmpty ||
-        roleId == null ||
-        roleId < 0 ||
-        roleId > 3) {
+    if (token == null || token.isEmpty) {
+      await _storageService.clearAll();
+      return (token: null, roleId: null, user: null);
+    }
+    final (roleId, savedUser, userId) = await (
+      _storageService.getRoleId(),
+      _storageService.getUser(),
+      _storageService.getUserId()
+    ).wait;
+    if (roleId == null || roleId < 0 || roleId > 3) {
       await _storageService.clearAll();
       return (token: null, roleId: null, user: null);
     }
 
     try {
       UserModel user;
-      final savedUser = await _storageService.getUser();
       if (savedUser != null && savedUser.isNotEmpty) {
         final decoded = jsonDecode(savedUser);
         if (decoded is! Map<String, dynamic>) {
@@ -177,8 +180,7 @@ class AuthRepository {
         user = UserModel.fromJson(userJson);
         await _storageService.saveUser(jsonEncode(user.toJson()));
       }
-      if (user.roleId != roleId ||
-          user.id != await _storageService.getUserId()) {
+      if (user.roleId != roleId || user.id != userId) {
         await _storageService.clearAll();
         return (token: null, roleId: null, user: null);
       }

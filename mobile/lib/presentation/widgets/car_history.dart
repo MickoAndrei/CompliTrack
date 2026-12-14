@@ -55,16 +55,41 @@ class CarHistorySummary extends StatelessWidget {
   }
 }
 
+String assignmentActionLabel(String action) {
+  final label = action.trim().replaceAll('_', ' ');
+  return switch (action) {
+    'published_assignment' => 'Assignment published',
+    'add' => 'Checklist item added',
+    'edit' => 'Checklist item edited',
+    'remove' => 'Checklist item removed',
+    'move' => 'Checklist item reordered',
+    'ready' => 'Checklist marked ready',
+    'evaluate' => 'Checklist item evaluated',
+    'evidence' => 'Evidence recorded',
+    'interview' => 'Interview recorded',
+    'submit' => 'Audit submitted',
+    'accept' => 'Audit accepted',
+    'return' => 'Audit returned',
+    _ => label.isEmpty
+        ? 'Recorded event'
+        : label[0].toUpperCase() + label.substring(1),
+  };
+}
+
 class CarHistoryEvent {
   const CarHistoryEvent(
       {required this.title,
       required this.date,
       required this.current,
+      this.dateLabel,
+      this.details,
       this.completed = false,
       this.actor = '',
       this.remarks = '',
       this.upcoming = false});
   final String title, actor, remarks;
+  final String? dateLabel;
+  final Widget? details;
   final Object? date;
   final bool current, upcoming, completed;
 
@@ -93,12 +118,22 @@ class CarTimeline extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DashboardPanel(
       title: title,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (events.isEmpty) const Text('No status changes recorded.'),
+      child: events.isEmpty
+          ? const Text('No status changes recorded.')
+          : HistoryTimeline(events: events));
+}
+
+/// Shared timeline for histories that already have a heading or disclosure.
+class HistoryTimeline extends StatelessWidget {
+  const HistoryTimeline({super.key, required this.events});
+  final List<CarHistoryEvent> events;
+  @override
+  Widget build(BuildContext context) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         for (final (i, event) in events.indexed)
           _TimelineStep(
               event: event, first: i == 0, last: i == events.length - 1),
-      ]));
+      ]);
 }
 
 class CarTimelineMarker extends StatelessWidget {
@@ -177,9 +212,9 @@ class _TimelineStep extends StatelessWidget {
             Text(event.title,
                 style: text.titleSmall?.copyWith(
                     fontWeight: FontWeight.w600, color: AppColors.ustpNavy)),
-            if (event.date != null) ...[
+            if (event.date != null || event.dateLabel != null) ...[
               const SizedBox(height: 3),
-              Text(formatPortalDate(event.date),
+              Text(event.dateLabel ?? formatPortalDate(event.date),
                   style: text.bodySmall?.copyWith(color: _muted)),
             ],
             if (event.upcoming || event.actor.isNotEmpty) ...[
@@ -208,6 +243,7 @@ class _TimelineStep extends StatelessWidget {
                   style: text.bodyMedium
                       ?.copyWith(color: AppColors.ustpDark, height: 1.4)),
             ],
+            if (event.details != null) event.details!,
           ])),
     ]);
   }

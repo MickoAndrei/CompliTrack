@@ -36,7 +36,7 @@ class AtlWorkspace
     {
         $this->authorize($actor);
         $audits = $this->audits($actor)->get(['auditCode', 'title', 'departmentId', 'departmentName', 'auditorId',
-            'cycle', 'iqaNumber', 'scheduleStart', 'schedule', 'status', 'items', 'updatedAt']);
+            'cycle', 'iqaNumber', 'scheduleStart', 'schedule', 'status', 'items.result', 'updatedAt']);
         $cars = $this->cars($actor)->get(['checkCode', 'departmentId', 'correctiveStatus', 'dueDate', 'sourceAuditId']);
         ['audits' => $audits, 'checks' => $cars, 'filter' => $filter] = app(DashboardAuditFilter::class)->apply($audits, $cars, $cycle);
         $departments = $this->scopes->departments($actor)->orderBy('departmentName')->get(['departmentName', 'unitType']);
@@ -60,8 +60,9 @@ class AtlWorkspace
             'department' => $names[(string) $car->departmentId] ?? 'Department unavailable',
             'reason' => 'Overdue corrective action', 'status' => $car->correctiveStatus,
         ]))->values();
-        $comparison = $departments->whereIn('unitType', ['academic_department', 'office', 'system_office'])->map(function ($department) use ($audits) {
-            $completed = $audits->filter(fn ($a) => $a->status === 'accepted' && (string) $a->departmentId === (string) $department->getKey());
+        $acceptedByUnit = $audits->where('status', 'accepted')->groupBy(fn ($audit) => (string) $audit->departmentId);
+        $comparison = $departments->whereIn('unitType', ['academic_department', 'office', 'system_office'])->map(function ($department) use ($acceptedByUnit) {
+            $completed = $acceptedByUnit->get((string) $department->getKey(), collect());
             $counts = ['N' => 0, 'C' => 0, 'O' => 0];
             foreach ($completed as $audit) {
                 foreach ($audit->items ?? [] as $item) { if (isset($counts[$item['result'] ?? ''])) { $counts[$item['result']]++; } }

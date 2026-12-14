@@ -1,3 +1,4 @@
+import '../../../core/services/mobile_telemetry.dart';
 import 'car_evidence.dart';
 import 'package:flutter/material.dart';
 import 'package:dio/dio.dart';
@@ -17,19 +18,79 @@ class EvidenceReview extends StatefulWidget {
   State<EvidenceReview> createState() => _EvidenceReviewState();
 }
 
-class _EvidenceReviewState extends State<EvidenceReview> {
+class _EvidenceReviewState extends State<EvidenceReview>
+    with LiveScreen<EvidenceReview> {
   late Answers data = widget.workspace;
   late Future<Answers> result = load();
+  Future<Answers>? _background;
   bool busy = false;
   String query = '';
   String get base => 'auditor/audits/${widget.id}';
   int get index =>
       (data['items'] as List).indexWhere((i) => i['id'] == widget.itemId);
   Map get item => data['items'][index];
+  Future<({Answers workspace, Answers files})> _read(
+      {int? knownVersion, bool force = false}) async {
+    var workspace = data;
+    var files = await widget.repo
+        .evidenceFiles(widget.id, widget.itemId, knownVersion: knownVersion);
+    if (files['unchanged'] != true &&
+        (force ||
+            (files['version'] != null &&
+                files['version'] != workspace['version']))) {
+      workspace = await widget.repo.workspace(widget.id);
+      // A second response may have landed between the two reads.
+      if (files['version'] != null &&
+          files['version'] != workspace['version']) {
+        files = await widget.repo.evidenceFiles(widget.id, widget.itemId);
+        if (files['version'] != workspace['version'])
+          throw const FormatException();
+      }
+    }
+    if (!(workspace['items'] as List).any((i) => i['id'] == widget.itemId))
+      throw const FormatException();
+    return (workspace: workspace, files: files);
+  }
+
   Future<Answers> load({bool reload = false}) async {
-    if (reload) data = await widget.repo.workspace(widget.id);
-    if (index < 0) throw const FormatException();
-    return widget.repo.evidenceFiles(widget.id, widget.itemId);
+    final next = await _read(force: reload);
+    data = next.workspace;
+    return next.files;
+  }
+
+  @override
+  Future<void> refreshVisible() => _refresh();
+
+  Future<void> _refresh({bool manual = false}) async {
+    if (busy) return;
+    final previous = result;
+    bool current() =>
+        mounted && liveRouteVisible && !busy && identical(previous, result);
+    try {
+      final old = await previous.catchError((Object _) => <String, dynamic>{});
+      if (!current()) return;
+      final version = old['version'];
+      final next = await _read(
+          knownVersion:
+              !manual && version is int && version > 0 ? version : null,
+          force: manual || version == null);
+      if (!current() || next.files['unchanged'] == true) return;
+      setState(() {
+        data = next.workspace;
+        result = _background = Future.value(next.files);
+      });
+    } catch (error) {
+      if (!current()) return;
+      if (error is DioException &&
+          const {401, 403, 404}.contains(error.response?.statusCode)) {
+        setState(() {
+          result = Future.value({'denied': true});
+        });
+      } else if (manual) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Could not refresh evidence. Try again.')));
+      }
+    }
   }
 
   Future<void> save(Future<void> Function() action) async {
@@ -40,9 +101,11 @@ class _EvidenceReviewState extends State<EvidenceReview> {
       await action();
     } on DioException catch (e) {
       final body = e.response?.data;
-      message = body is Map
-          ? body['message'] ?? 'Reload and try again.'
-          : 'Could not confirm the change.';
+      message = e.response?.statusCode == 404
+          ? 'This evidence is no longer available. Check the refreshed list.'
+          : body is Map
+              ? body['message'] ?? 'Reload and try again.'
+              : 'Could not confirm the change.';
     } catch (_) {
       message = 'Could not confirm the change.';
     }
@@ -161,18 +224,25 @@ class _EvidenceReviewState extends State<EvidenceReview> {
   @override
   Widget build(BuildContext context) => Scaffold(
       backgroundColor: AppColors.ustpLight,
-      appBar: AppBar(title: const Text('Review evidence')),
+      appBar: AppBar(title: const Text('Review evidence'), actions: [
+        IconButton(
+            tooltip: 'Refresh evidence',
+            onPressed: busy ? null : () => _refresh(manual: true),
+            icon: const Icon(Icons.refresh_rounded))
+      ]),
       body: SafeArea(
           child: FutureBuilder<Answers>(
               future: result,
               builder: (_, snap) {
-                if (snap.connectionState != ConnectionState.done)
+                if (snap.connectionState != ConnectionState.done &&
+                    (!snap.hasData || !identical(result, _background)))
                   return const Center(child: CircularProgressIndicator());
-                if (snap.hasError)
+                if (snap.hasError || snap.data?['denied'] == true)
                   return Center(
                       child: TextButton(
-                          onPressed: () =>
-                              setState(() => result = load(reload: true)),
+                          onPressed: () => setState(() {
+                                result = load(reload: true);
+                              }),
                           child: const Text('Evidence unavailable · Retry')));
                 final files = snap.data!['files'] as List;
                 final requests = item['requests'] as List;

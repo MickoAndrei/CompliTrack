@@ -31,6 +31,8 @@ function Start-CompliTrackPhpServer {
             }
             $env:COMPLITRACK_DIAGNOSTIC_TOKEN = [IO.File]::ReadAllText($tokenPath)
         }
+        # Reserve space for multipart fields around the 20 MiB file limit.
+        $phpArgs += @('-d','upload_max_filesize=20M','-d','post_max_size=24M')
         $phpArgs += @('-S',"${ServerHost}:$Port",('"'+$router+'"'))
         $logDirectory = Join-Path $RepoRoot 'logs'
         New-Item -ItemType Directory -Force -Path $logDirectory | Out-Null

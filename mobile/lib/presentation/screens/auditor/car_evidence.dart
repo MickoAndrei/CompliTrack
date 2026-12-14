@@ -64,9 +64,11 @@ class EvidenceFileRow extends StatelessWidget {
       {super.key,
       required this.name,
       required this.open,
+      this.fileName,
       this.metadata = '',
       this.reviewed = false});
   final String name, metadata;
+  final String? fileName;
   final VoidCallback? open;
   final bool reviewed;
   static const divider =
@@ -74,8 +76,9 @@ class EvidenceFileRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final allowed = open != null;
+    final file = fileName ?? name;
     final extension =
-        name.contains('.') ? name.split('.').last.toLowerCase() : '';
+        file.contains('.') ? file.split('.').last.toLowerCase() : '';
     final (icon, label, color, tint) = switch (extension) {
       'pdf' => (
           Icons.picture_as_pdf_outlined,

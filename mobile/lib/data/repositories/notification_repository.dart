@@ -11,7 +11,7 @@ class NotificationRepository {
 
   final Dio _dio;
 
-  NotificationRepository({Dio? dio}) : _dio = dio ?? ApiClient().dio;
+  NotificationRepository({Dio? dio}) : _dio = dio ?? ApiClient.shared.dio;
 
   Future<({List<NotificationModel> items, int last, int unread})>
       notificationPage(int page) async {

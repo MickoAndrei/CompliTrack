@@ -1,3 +1,4 @@
+import '../../widgets/blurred_dialog.dart';
 import '../../../core/services/mobile_telemetry.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -111,9 +112,9 @@ class _DepartmentManagementScreenState extends State<DepartmentManagementScreen>
 
   Future<void> _deleteDepartment(DepartmentModel department) async {
     if (!_canManage) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
+    final confirmed = await showBlurredDialog<bool>(
+      context,
+      (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text('Delete Department'),
         content: Text(
@@ -570,9 +571,9 @@ class _DepartmentManagementScreenState extends State<DepartmentManagementScreen>
   }
 
   void _showDetails(DepartmentModel department) {
-    showDialog<void>(
-      context: context,
-      builder: (context) => OrganizationDetailsDialog(department: department),
+    showBlurredDialog<void>(
+      context,
+      (context) => OrganizationDetailsDialog(department: department),
     );
   }
 }

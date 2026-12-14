@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:complitrack/presentation/screens/auditee/scan_native.dart';
 import 'package:complitrack/data/repositories/evidence_repository.dart';
 import 'package:complitrack/presentation/screens/auditee/evidence_requests_screen.dart';
 import 'package:complitrack/presentation/screens/auditee/evidence_request_detail.dart';
@@ -57,6 +59,60 @@ void main() {
       }));
     repo = EvidenceRepository(client: dio);
   });
+  for (final available in [false, true]) {
+    testWidgets('Required revision, documents available: $available',
+        (t) async {
+      final data = fixture(true);
+      data['requiresDocumentRevision'] = true;
+      data['record']['allowUpload'] = true;
+      data['entry']['draft']['method'] = 'digital-reference';
+      if (available)
+        data['eligibleDocuments'] = [
+          {
+            'revisionId': 'r1',
+            'title': 'Manual',
+            'reference': 'QMS',
+            'revisionNumber': 1
+          }
+        ];
+      await t.binding.setSurfaceSize(const Size(320, 560));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(MaterialApp(
+          home: Scaffold(
+              body: SingleChildScrollView(
+                  child:
+                      EvidenceResponseForm(detail: data, repository: repo)))));
+      Future<void> tap(String label) async {
+        final f = find.text(label).last;
+        await t.ensureVisible(f);
+        await t.pumpAndSettle();
+        await t.tap(f);
+        await t.pumpAndSettle();
+      }
+
+      final warning = available
+          ? 'Select the document revision you will present.'
+          : 'Choose an available evidence method.';
+      for (final action in ['Save draft', 'Submit evidence']) {
+        await tap(action);
+        expect(calls, isEmpty);
+        expect(find.text(warning).hitTestable(), findsOneWidget);
+      }
+      if (available) {
+        await tap('Select a revision');
+        await tap('Manual · QMS · Rev 1');
+      } else {
+        await tap('Select evidence method');
+        expect(find.text('Digital document reference'), findsNothing);
+        await tap('Authorized digital file');
+        expect(find.text('Scan document'), findsOneWidget);
+      }
+      expect(find.text(warning), findsNothing);
+      expect(find.text('Demonstrate the review procedure.'), findsOneWidget);
+      expect(calls, isEmpty);
+    });
+  }
+
   test('Search and both status filters reach the API together', () async {
     await repo.list(
         page: 2,
@@ -144,6 +200,47 @@ void main() {
     });
   }
 
+  testWidgets(
+      'Scanned evidence needs permission and submits a multi-page PDF only after confirmation',
+      (t) async {
+    final detail = fixture(true);
+    detail['record']['allowUpload'] = true;
+    detail['entry']['draft']['method'] = 'file';
+    final png = (await t.runAsync(() => encodeScanPng(
+        base64Decode('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='))))!;
+    t.view.physicalSize = const Size(320, 720);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: SingleChildScrollView(
+                child: EvidenceResponseForm(
+                    detail: detail,
+                    repository: repo,
+                    scanner: (_) async* {
+                      yield png;
+                      yield png;
+                    })))));
+    Future<void> tap(Finder f) async {
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    await tap(find.text('Scan document'));
+    expect(find.text('Preview file'), findsOneWidget);
+    await tap(find.text('Submit evidence'));
+    expect(calls, isEmpty);
+    await tap(find.byType(Checkbox));
+    await tap(find.text('Submit evidence'));
+    expect(calls, isEmpty);
+    await tap(find.text('Submit'));
+    final form = calls.single.data as FormData;
+    expect(form.files.single.value.filename, endsWith('.pdf'));
+    expect(Map.fromEntries(form.fields)['copyAuthorized'], '1');
+  });
   for (final draft in [true, false]) {
     testWidgets(
         draft

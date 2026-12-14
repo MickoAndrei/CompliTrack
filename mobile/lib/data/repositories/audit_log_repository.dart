@@ -16,7 +16,7 @@ typedef AuditLogPage = ({
 class AuditLogRepository {
   final Dio _dio;
 
-  AuditLogRepository({Dio? dio}) : _dio = dio ?? ApiClient().dio;
+  AuditLogRepository({Dio? dio}) : _dio = dio ?? ApiClient.shared.dio;
 
   Future<AuditLogPage> getAuditLogs({
     String? userId,

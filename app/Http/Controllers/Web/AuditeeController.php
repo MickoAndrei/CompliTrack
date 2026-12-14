@@ -32,7 +32,7 @@ class AuditeeController extends Controller
         ['audits' => $audits, 'checks' => $checks, 'filter' => $auditFilter] = app(DashboardAuditFilter::class)
             ->apply($audits, $checks, $request->query('cycle', 'latest'), $publishedUnitCycles, $publishedPlans);
         $requests = $audits->flatMap(fn ($audit) => collect($audit->evidenceRequests ?? [])->filter(fn ($entry) => $entry['auditeeId'] === (string) $request->user()->getKey())
-                ->map(fn ($entry) => ['auditCode' => $audit->auditCode, 'auditTitle' => $audit->title, 'auditStatus' => $audit->status] + $entry));
+                ->map(fn ($entry) => ['auditCode' => $audit->auditCode, 'auditTitle' => $audit->title, 'auditStatus' => $audit->status, 'department' => $audit->departmentName, 'auditorId' => (string) $audit->auditorId] + $entry));
         $notifications = $this->scopes->notifications($request->user());
         if ($auditFilter['selected'] !== 'all') {
             $requestIds = $requests->pluck('id')->filter()->unique();
@@ -50,9 +50,12 @@ class AuditeeController extends Controller
         $oversight = app(\App\Services\QmsOversightService::class)->summary($request->user());
         if ($request->is('api/*')) {
             $summary = \App\Support\AuditeeDashboard::summary($checks, $published, $requests, $notifications);
+            $auditorIds = $summary['pendingRequests']->pluck('auditorId')->filter()->unique()->values()->all();
+            $auditorNames = $auditorIds ? User::whereIn('_id', $auditorIds)->get(['fullName'])
+                ->mapWithKeys(fn ($user) => [(string) $user->getKey() => $user->fullName])->all() : [];
             return response()->json([
                 'auditFilter' => $auditFilter,
-                'data' => \App\Support\AuditeeDashboard::mobile($summary),
+                'data' => \App\Support\AuditeeDashboard::mobile($summary, $auditorNames),
                 'oversight' => $oversight,
             ]);
         }

@@ -47,9 +47,9 @@ class _CarActionState extends State<_CarAction> {
     if (busy || !form.currentState!.validate()) return;
     final d = widget.data;
     FocusScope.of(context).unfocus();
-    final yes = await showDialog<bool>(
-        context: context,
-        builder: (_) => _CarConfirmation(
+    final yes = await showBlurredDialog<bool>(
+        context,
+        (_) => _CarConfirmation(
                 title: label,
                 reference: d.reference,
                 department: d.str('departmentName'),

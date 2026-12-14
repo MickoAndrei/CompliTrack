@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:complitrack/presentation/screens/auditee/scan_native.dart';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -29,6 +30,15 @@ class _Archive implements ArchiveRepository {
     expect(uploadName, file.name);
     onSendProgress?.call(1, 2);
     if (names.length == 1) throw const FormatException('Interrupted');
+    if (names.length == 2) {
+      final request = RequestOptions(path: '/api/v1/documents/upload');
+      throw DioException(
+          requestOptions: request,
+          response: Response(
+              requestOptions: request,
+              statusCode: 413,
+              data: '<html>Request too large</html>'));
+    }
     return ArchiveDocumentModel.fromJson({
       '_id': '1',
       'fileCode': 'A1',
@@ -108,7 +118,10 @@ void main() {
     expect(find.text('Interrupted'), findsOneWidget);
     expect(repository.names, ['Report.pdf']);
     await tap('Upload PDF');
-    expect(repository.names, ['Report.pdf', 'Report.pdf']);
+    expect(find.textContaining('Your scans are still here'), findsOneWidget);
+    expect(find.text('Saved as Report.pdf'), findsOneWidget);
+    await tap('Upload PDF');
+    expect(repository.names, ['Report.pdf', 'Report.pdf', 'Report.pdf']);
     expect(find.byType(UploadEvidenceScreen), findsNothing);
   });
 }

@@ -1,3 +1,4 @@
+import '../../widgets/blurred_dialog.dart';
 import '../../widgets/review_confirmation.dart';
 import '../../widgets/car_summary.dart';
 import '../../widgets/car_sections.dart';
@@ -473,6 +474,11 @@ class _Retry extends StatelessWidget {
           icon: const Icon(Icons.refresh),
           label: const Text('Could not load CAR data. Retry')));
 }
+
+Future<void> openReviewCar(
+        BuildContext context, CarRegisterRepository repo, String id) =>
+    Navigator.of(context, rootNavigator: true).push<void>(
+        MaterialPageRoute(builder: (_) => _Details(repo, {'_id': id})));
 
 class _Details extends StatefulWidget {
   const _Details(this.repo, this.row);

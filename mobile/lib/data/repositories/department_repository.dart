@@ -13,7 +13,7 @@ typedef DepartmentPage = ({
 class DepartmentRepository {
   final Dio _dio;
 
-  DepartmentRepository({Dio? dio}) : _dio = dio ?? ApiClient().dio;
+  DepartmentRepository({Dio? dio}) : _dio = dio ?? ApiClient.shared.dio;
 
   Future<Map<String, dynamic>> getOrganizationRegistry() async {
     final response = await _dio.get('/api/v1/organizations');

@@ -143,6 +143,9 @@ class CorrectiveActionWorkflow
                     ]]),
                 ]);
             abort_unless($updated === 1, 409, 'The CAR changed. Reload before acknowledging Part 1.');
+            app(NotificationDispatchService::class)->persist($check->auditorId, 'car:'.$check->getKey().':acknowledged',
+                'car_acknowledged', 'CAR Part 1 acknowledged',
+                $actor->fullName.' acknowledged receipt of '.$check->checkCode.'.', $actor->getKey(), $check->getKey(), '/auditor/corrective-actions');
             $this->logs->record($request, 'Acknowledged CAR Part 1', 'compliance_check', $check->getKey());
         });
     }

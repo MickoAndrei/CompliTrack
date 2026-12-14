@@ -120,7 +120,7 @@ class DatabaseHealthDetails {
 
 class SystemHealthRepository {
   final Dio _dio;
-  SystemHealthRepository({Dio? dio}) : _dio = dio ?? ApiClient().dio;
+  SystemHealthRepository({Dio? dio}) : _dio = dio ?? ApiClient.shared.dio;
 
   Future<SystemHealthStatus> check() async {
     try {

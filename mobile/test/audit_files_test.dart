@@ -1,3 +1,5 @@
+import 'package:complitrack/core/services/mobile_telemetry.dart';
+import 'package:provider/provider.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:archive/archive.dart';
@@ -15,6 +17,93 @@ Uint8List sample(Map<String, String> parts) {
 }
 
 void main() {
+  for (final notify in [true, false]) {
+    testWidgets(
+        'Auditee submission refreshes open evidence via ${notify ? 'notification' : 'poll'}',
+        (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final session = MobileTelemetry()..start(realtime: false);
+      final dio = Dio();
+      var submitted = false;
+      int requests = 0, checks = 0;
+      Map<String, dynamic> workspace() => {
+            'assignment': {'id': 'a'},
+            'version': submitted ? 4 : 3,
+            'state': 'draft',
+            'items': [
+              {
+                'id': 'b',
+                'question': 'Check files',
+                'requests': [
+                  {
+                    'id': 'request',
+                    'title': 'Evidence request',
+                    'status': submitted ? 'response_submitted' : 'requested',
+                    if (submitted)
+                      'response': {'method': 'file', 'archiveId': 'file'}
+                  }
+                ],
+                'evidence': [],
+                'reviewed': false
+              }
+            ],
+            'documents': []
+          };
+      dio.interceptors.add(InterceptorsWrapper(onRequest: (r, h) {
+        expectSync(r.method, 'GET');
+        final isFiles = r.path.endsWith('/auditee-evidence');
+        if (!isFiles) requests++;
+        if (r.queryParameters['knownVersion'] == 3) checks++;
+        final version = submitted ? 4 : 3;
+        h.resolve(Response(requestOptions: r, data: {
+          'data': !isFiles
+              ? workspace()
+              : r.queryParameters['knownVersion'] == version
+                  ? {'unchanged': true, 'version': version}
+                  : {
+                      'version': version,
+                      'files': [
+                        if (submitted)
+                          {
+                            'id': 'file',
+                            'filename': 'evidence.pdf',
+                            'requestId': 'request',
+                            'reviewed': false
+                          }
+                      ]
+                    }
+        }));
+      }));
+      await tester.pumpWidget(Provider<MobileTelemetry?>.value(
+          value: session,
+          child: MaterialApp(
+              home: EvidenceReview(
+                  ComplianceRepository(dio: dio), 'a', 'b', workspace()))));
+      await tester.pumpAndSettle();
+      expect(find.text('requested'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'proof');
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 20));
+      await tester.pumpAndSettle();
+      expect(checks, 1, reason: session.counters.toString());
+      expect(requests, 0);
+      submitted = true;
+      if (notify) session.schedule('notification');
+      await tester.pump(notify
+          ? const Duration(milliseconds: 400)
+          : const Duration(seconds: 20));
+      await tester.pumpAndSettle();
+      expect(find.text('evidence.pdf'), findsOneWidget);
+      expect(find.text('1 file'), findsOneWidget);
+      expect(find.text('response submitted'), findsOneWidget);
+      expect(find.text('Review response'), findsOneWidget);
+      expect(find.text('proof'), findsOneWidget);
+      expect(requests, 1);
+      await tester.pumpWidget(const SizedBox.shrink());
+      session.dispose();
+      dio.close();
+    });
+  }
   test('Word and PowerPoint preserve run and numeric slide order', () {
     expect(
         officeRows(
@@ -102,6 +191,7 @@ void main() {
       (tester) async {
     final dio = Dio();
     bool saved = false;
+    var attempts = 0;
     Map<String, dynamic> workspace() => {
           'version': saved ? 4 : 3,
           'assignment': {'id': 'a'},
@@ -119,6 +209,12 @@ void main() {
         };
     dio.interceptors.add(InterceptorsWrapper(onRequest: (r, h) {
       if (r.path.endsWith('/download')) {
+        expect(r.receiveTimeout, const Duration(minutes: 2));
+        if (++attempts == 1) {
+          h.reject(DioException(
+              requestOptions: r, type: DioExceptionType.receiveTimeout));
+          return;
+        }
         h.resolve(Response<List<int>>(
             requestOptions: r,
             data:
@@ -157,6 +253,15 @@ void main() {
     expect(tester.widget<FilledButton>(next).onPressed, isNull);
     await tester.tap(find.text('proof.docx'));
     await tester.pumpAndSettle();
+    expect(find.textContaining('download timed out'), findsOneWidget);
+    final confirm =
+        find.widgetWithText(FilledButton, 'I reviewed this evidence');
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+    expect(saved, isFalse);
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(attempts, 2);
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
     expect(find.text('Proof of audit'), findsOneWidget);
     expect(saved, isFalse);
     await tester.tap(find.text('I reviewed this evidence'));

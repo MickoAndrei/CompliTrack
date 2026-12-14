@@ -3,7 +3,8 @@ import 'package:google_fonts/google_fonts.dart';
 import '../constants/app_colors.dart';
 
 abstract final class UstpTheme {
-  static ThemeData get lightTheme {
+  static final ThemeData lightTheme = _build();
+  static ThemeData _build() {
     return ThemeData(
       useMaterial3: true,
       scaffoldBackgroundColor: AppColors.ustpLight,

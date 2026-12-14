@@ -28,7 +28,7 @@ class TechnicalDashboardMetrics {
 
 class SuperAdminRepository {
   final Dio _dio;
-  SuperAdminRepository({Dio? dio}) : _dio = dio ?? ApiClient().dio;
+  SuperAdminRepository({Dio? dio}) : _dio = dio ?? ApiClient.shared.dio;
 
   Future<TechnicalDashboardMetrics> getDashboardMetrics() async {
     final response = await _dio.get('/api/v1/system/dashboard');

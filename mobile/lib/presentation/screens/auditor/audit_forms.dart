@@ -9,11 +9,14 @@ Future<Answers?> auditForm(BuildContext context, String title, String action,
     Answers initial = const {},
     bool planReview = false,
     bool verification = false,
+    bool useRootNavigator = false,
     String? summary,
     Widget? details}) {
   final key = GlobalKey<FormState>();
   final values = Answers.from(initial);
-  return Navigator.of(context).push<Answers>(MaterialPageRoute(
+  final navigator =
+      Navigator.of(context, rootNavigator: verification || useRootNavigator);
+  return navigator.push<Answers>(MaterialPageRoute(
       fullscreenDialog: true,
       builder: (ctx) => Scaffold(
           backgroundColor: AppColors.ustpLight,

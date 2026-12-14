@@ -1,3 +1,4 @@
+import '../../core/network/mobile_sync.dart';
 import 'package:dio/dio.dart';
 
 import '../../core/network/api_client.dart';
@@ -5,7 +6,7 @@ import '../../core/network/api_response.dart';
 import '../models/atl_dashboard_model.dart';
 
 class AtlWorkspaceRepository {
-  AtlWorkspaceRepository({Dio? dio}) : _dio = dio ?? ApiClient().dio;
+  AtlWorkspaceRepository({Dio? dio}) : _dio = dio ?? ApiClient.shared.dio;
 
   final Dio _dio;
 
@@ -14,6 +15,7 @@ class AtlWorkspaceRepository {
       '/api/v1/admin/workspace',
       queryParameters: {'cycle': cycle},
     );
-    return AtlDashboard.fromJson(ApiResponse.object(response.data));
+    return MobileSync.dashboard(response,
+        () => AtlDashboard.fromJson(ApiResponse.object(response.data)));
   }
 }

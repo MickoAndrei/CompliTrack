@@ -1,3 +1,4 @@
+import '../../widgets/blurred_dialog.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -51,9 +52,9 @@ class _CarActionPanelState extends State<CarActionPanel> {
     try {
       String? message;
       if (c.auditeeStage == 'acknowledge') {
-        final confirmed = await showDialog<bool>(
-            context: context,
-            builder: (ctx) => AlertDialog(
+        final confirmed = await showBlurredDialog<bool>(
+            context,
+            (ctx) => AlertDialog(
                   title: const Text('Acknowledge Part 1?'),
                   content: Text(
                       'Confirm receipt of ${c.checkCode}. You can then prepare the corrective action plan.'),

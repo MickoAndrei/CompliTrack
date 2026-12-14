@@ -11,9 +11,18 @@ import '../../../core/constants/app_colors.dart';
 import '../../../data/repositories/audit_review_repository.dart';
 import '../../widgets/dashboard_heading.dart';
 import '../../widgets/ustp_app_bar.dart';
-import 'admin_portal_section_screen.dart';
+import 'dart:ui' show ImageFilter;
+import 'car_register_screen.dart' show openReviewCar;
+import '../auditor/audit_file_preview.dart' show previewBytes;
+import '../../widgets/review_confirmation.dart';
+
+import '../../widgets/car_history.dart';
+import '../auditor/car_evidence.dart' show EvidenceFileRow, EvidenceCount;
+import '../auditee/evidence_request_detail.dart' show EvidenceStatus;
+import '../auditee/evidence_response_form.dart' show evidenceMethods;
 
 part 'audit_review_detail.dart';
+part 'audit_review_action.dart';
 
 typedef _ReviewData = Map<String, dynamic>;
 
@@ -62,6 +71,8 @@ class _AuditReviewsScreenState extends State<AuditReviewsScreen>
   String _query = '';
   String _status = 'submitted';
   int _page = 1;
+  // Lazy list rows can be disposed when they scroll out of view.
+  bool _resultsOpen = false;
   Map<String, String> _filters = const {};
 
   Future<_ReviewData> _getQueue() {
@@ -191,7 +202,8 @@ class _AuditReviewsScreenState extends State<AuditReviewsScreen>
                   onRefresh: _reload,
                   child: _ReviewList(controller: _top.scroll, topPadding: 16, [
                     const DashboardHeading.workspace('Audit Reviews'),
-                    if (snapshot.connectionState == ConnectionState.waiting)
+                    if (queue == null &&
+                        snapshot.connectionState == ConnectionState.waiting)
                       const LinearProgressIndicator(
                           semanticsLabel: 'Loading audit reviews'),
                     if (snapshot.hasError)
@@ -280,38 +292,108 @@ class _AuditReviewsScreenState extends State<AuditReviewsScreen>
                               title: Text(car.text('code')),
                               subtitle:
                                   Text(_line(car, ['department', 'status'])),
-                              trailing: const Icon(Icons.open_in_new_rounded),
-                              onTap: () => openAdminPortal(context,
-                                  '/admin/compliance-records?monitor=1&car=${Uri.encodeComponent(car.text('id'))}#car-history'),
+                              trailing: const Icon(Icons.chevron_right_rounded),
+                              onTap: () async {
+                                await openReviewCar(
+                                    context, _repository.cars, car.text('id'));
+                                if (mounted) await _reload();
+                              },
                             ),
                         ]),
-                      _ReviewCard([
-                        ExpansionTile(
-                          tilePadding: EdgeInsets.zero,
-                          expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                          title: const Text(
-                              'Scoped accepted-result consolidation'),
-                          children: [
-                            if (queue.records('consolidation').isEmpty)
-                              const Text(
-                                  'No accepted audits are available in your authorized scope.'),
-                            for (final row
-                                in queue.records('consolidation')) ...[
-                              const Divider(),
-                              _ReviewFact(row.text('unit'),
-                                  _line(row, ['cycle', 'campus', 'process'])),
-                              Text(
-                                  "${row.number('audits')} audits · N ${row.number('N')} · C ${row.number('C')} · O ${row.number('O')}"),
-                            ],
-                          ],
-                        ),
-                      ]),
+                      _AcceptedResults(queue.records('consolidation'),
+                          expanded: _resultsOpen,
+                          onChanged: (open) => _resultsOpen = open),
                     ],
                   ]),
                 );
               },
             )),
       );
+}
+
+class _AcceptedResults extends StatelessWidget {
+  const _AcceptedResults(this.rows,
+      {required this.expanded, required this.onChanged});
+  final List<_ReviewData> rows;
+  final bool expanded;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = rows.fold<int>(0, (sum, row) => sum + row.number('audits'));
+    const muted =
+        TextStyle(fontSize: 13, height: 1.4, color: Color(0xff52647e));
+    return _ReviewCard([
+      ExpansionTile(
+        initiallyExpanded: expanded,
+        onExpansionChanged: onChanged,
+        expansionAnimationStyle: MediaQuery.disableAnimationsOf(context)
+            ? AnimationStyle.noAnimation
+            : null,
+        shape: const Border(),
+        collapsedShape: const Border(),
+        tilePadding: EdgeInsets.zero,
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+        iconColor: AppColors.ustpNavy,
+        collapsedIconColor: AppColors.ustpNavy,
+        leading: Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+                color: const Color(0xffedf3fc),
+                borderRadius: BorderRadius.circular(12)),
+            child: const Icon(Icons.fact_check_outlined,
+                color: AppColors.ustpNavy, size: 22)),
+        title: _title(context, 'Accepted results'),
+        subtitle: Text(
+            '$total ${total == 1 ? "audit" : "audits"} in your scope',
+            style: muted),
+        children: [
+          if (rows.isEmpty)
+            const Padding(
+                padding: EdgeInsets.only(top: 12),
+                child: Text(
+                    'No accepted audits are available in your authorized scope.',
+                    style: muted)),
+          for (final row in rows) ...[
+            const Divider(height: 26, thickness: .7, color: Color(0xffdce3ec)),
+            Text(row.text('unit', 'Unit not recorded'),
+                style: const TextStyle(
+                    color: AppColors.ustpNavy,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -.2)),
+            const SizedBox(height: 4),
+            Text(row.text('cycle', 'Cycle not recorded'),
+                style: const TextStyle(
+                    fontSize: 14, height: 1.35, color: AppColors.ustpDark)),
+            if (_location(row).isNotEmpty)
+              Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Text(_location(row), style: muted)),
+            const SizedBox(height: 10),
+            Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  Text(
+                      "${row.number('audits')} ${row.number('audits') == 1 ? 'audit' : 'audits'}",
+                      style: muted.copyWith(fontWeight: FontWeight.w600)),
+                  AuditCounts(
+                      row.number('N'), row.number('C'), row.number('O')),
+                ]),
+          ],
+        ],
+      ),
+    ]);
+  }
+
+  String _location(_ReviewData row) => [
+        if (row.text('campus') != 'Campus not recorded') row.text('campus'),
+        if (row.text('process') != 'Process not recorded') row.text('process'),
+      ].where((v) => v.isNotEmpty).join(' · ');
 }
 
 class _ReviewCounts extends StatelessWidget {
