@@ -30,6 +30,7 @@ class CorrectiveActionPresenter
         $context = $this->context($checks, $request->user());
         $workflow = app(CorrectiveActionWorkflow::class);
         $rows = $checks->map(fn ($check) => $this->card($check, $context) + [
+            'canReviewPlan' => self::canReviewPlan($request->user(), $check),
             'canVerify' => (int) $request->user()->roleId === 2 && $workflow->isAwaitingVerification($check)
                 && (string) ($check->verifierId ?: $check->auditorId) === (string) $request->user()->getKey(),
         ]);
@@ -54,6 +55,12 @@ class CorrectiveActionPresenter
         $page = min((int) $request->query('page', 1), $lastPage);
         return ['data' => $rows->values()->forPage($page, $perPage)->values(), 'summary' => $summary, 'departments' => $departments,
             'meta' => ['total' => $rows->count(), 'currentPage' => $page, 'lastPage' => $lastPage, 'perPage' => $perPage]];
+    }
+
+    private static function canReviewPlan(User $actor, ComplianceCheck $check): bool
+    {
+        return $actor->isActive && (int) $actor->roleId === 2 && $check->correctiveStatus === 'in_progress'
+            && ($check->planReview['decision'] ?? null) === 'pending' && (string) $check->auditorId === (string) $actor->getKey();
     }
 
     protected function context(Collection $checks, User $actor): array
@@ -110,10 +117,19 @@ class CorrectiveActionPresenter
             'createdAt' => CarTimeline::date($check->createdAt)?->toIso8601String(), 'dueDate' => CarTimeline::date($check->dueDate)?->toIso8601String()];
     }
 
-    public function detail(User $actor, string $id): array
+    /** The caller has already resolved the check through the user's check scope. */
+    public function auditeePresentation(User $actor, ComplianceCheck $check): array
     {
-        $check = $this->scope($actor)->where('_id', MongoId::parse($id))->firstOrFail();
+        abort_unless((int) $actor->roleId === 3 && $actor->isActive, 403);
         $context = $this->context(collect([$check]), $actor);
+        $card = $this->card($check, $context);
+        $evidence = app(AtlWorkspace::class)->evidence($actor, $check->linkedArchiveIds ?? []);
+        return ['carSummary' => CarRegister::summaryFields($check, $card),
+            'timeline' => $this->timeline($check, $context, $evidence, $card)];
+    }
+
+    private function timeline(ComplianceCheck $check, array $context, array $evidence, array $card): Collection
+    {
         $history = collect($check->statusHistory ?? [])->filter(fn ($event) => !empty($event['status']))->values();
         $roles = $context['people']->mapWithKeys(fn ($person) => [(string) $person->getKey() => $person->roleId])->all();
         $timeline = collect(CarTimeline::forCheck($check, $roles))->map(function ($event) use ($history, $check, $context) {
@@ -125,15 +141,6 @@ class CorrectiveActionPresenter
                 'at' => $event['at']?->toIso8601String(), 'actor' => $context['people']->get((string) $actorId)?->fullName,
                 'role' => $event['role'], 'remarks' => $source['remarks'] ?? null];
         });
-        $ids = array_merge($check->linkedArchiveIds ?? [], collect($check->evidenceResponses ?? [])->pluck('archiveId')->filter()->all());
-        $evidence = app(AtlWorkspace::class)->evidence($actor, $ids);
-        $responses = collect($check->evidenceResponses ?? [])->map(fn ($response) => [
-            'method' => $response['method'] ?? null, 'reference' => $response['reference'] ?? null, 'notes' => $response['notes'] ?? null,
-            'immediateCorrection' => $response['immediateCorrection'] ?? false,
-            'availability' => $response['availability'] ?? null, 'at' => CarTimeline::date($response['at'] ?? null)?->toIso8601String(),
-            'actor' => $context['people']->get((string) ($response['author'] ?? ''))?->fullName,
-            'review' => isset($response['review']) ? ['feedback' => $response['review']['feedback'] ?? null,
-                'at' => CarTimeline::date($response['review']['at'] ?? null)?->toIso8601String()] : null]);
         foreach ($evidence as $file) {
             $archive = $context['archives']->get($file['id']);
             if ($archive && (string) $archive->uploadedByUserId === (string) $check->auditeeId) {
@@ -144,7 +151,6 @@ class CorrectiveActionPresenter
         }
         $timeline = $timeline->reject(fn ($event) => $event['kind'] === 'upcoming')->sortBy(fn ($event) => $event['at'] ?? '9999')->values()
             ->merge($timeline->where('kind', 'upcoming'))->values();
-        $card = $this->card($check, $context);
         if ($card['displayStatus'] === 'awaiting_verification') {
             $lastEvidence = $timeline->search(fn ($event) => $event['kind'] === 'evidence' && $event['at'] === $timeline->where('kind', 'evidence')->pluck('at')->filter()->max());
             if ($lastEvidence !== false) {
@@ -154,6 +160,27 @@ class CorrectiveActionPresenter
                     return $event;
                 });
             }
+        }
+        return $timeline;
+    }
+
+    public function detail(User $actor, string $id): array
+    {
+        $check = $this->scope($actor)->where('_id', MongoId::parse($id))->firstOrFail();
+        $context = $this->context(collect([$check]), $actor);
+        $ids = array_merge($check->linkedArchiveIds ?? [], collect($check->evidenceResponses ?? [])->pluck('archiveId')->filter()->all());
+        $evidence = app(AtlWorkspace::class)->evidence($actor, $ids);
+        $responses = collect($check->evidenceResponses ?? [])->map(fn ($response) => [
+            'method' => $response['method'] ?? null, 'reference' => $response['reference'] ?? null, 'notes' => $response['notes'] ?? null,
+            'immediateCorrection' => $response['immediateCorrection'] ?? false,
+            'availability' => $response['availability'] ?? null, 'at' => CarTimeline::date($response['at'] ?? null)?->toIso8601String(),
+            'actor' => $context['people']->get((string) ($response['author'] ?? ''))?->fullName,
+            'review' => isset($response['review']) ? ['feedback' => $response['review']['feedback'] ?? null,
+                'at' => CarTimeline::date($response['review']['at'] ?? null)?->toIso8601String()] : null]);
+        $card = $this->card($check, $context);
+        $timeline = $this->timeline($check, $context, $evidence, $card);
+        if ((int) $actor->roleId === 2) {
+            $card['carSummary'] = CarRegister::summaryFields($check, $card);
         }
         $transitions = (int) $actor->roleId === 2 ? ComplianceCheckService::allowedTransitions($check) : [];
         $workflow = app(CorrectiveActionWorkflow::class);
@@ -172,8 +199,7 @@ class CorrectiveActionPresenter
         return $card + ['timeline' => $timeline, 'evidence' => $evidence, 'responses' => $responses, 'allowedTransitions' => $transitions,
             'recordVersion' => (int) ($check->recordVersion ?? 0), 'workflowVersion' => (int) ($check->workflowVersion ?? 1),
             'carPart1' => $check->carPart1, 'part2' => $check->part2, 'planReview' => $check->planReview,
-            'canReviewPlan' => (int) $actor->roleId === 2 && $check->correctiveStatus === 'in_progress'
-                && ($check->planReview['decision'] ?? null) === 'pending' && (string) $check->auditorId === (string) $actor->getKey(),
+            'canReviewPlan' => self::canReviewPlan($actor, $check),
             'immediateCorrectionArchiveIds' => array_map('strval', $check->immediateCorrectionArchiveIds ?? []),
             'verificationHistory' => array_values($check->verificationHistory ?? []),
             'atlReviewHistory' => array_values($check->atlReviewHistory ?? []), 'canVerify' => $canVerify,

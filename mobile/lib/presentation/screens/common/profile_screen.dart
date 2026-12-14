@@ -23,6 +23,8 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   bool _isLoggingOut = false;
+  String? _assignmentKey;
+  Future<List<String>>? _assignedNames;
   void _notice(String message) {
     if (mounted)
       ScaffoldMessenger.of(context)
@@ -73,8 +75,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final user = auth.currentUser;
     final name = user?.fullName.trim() ?? '';
     final role = RoleHelper.getRoleName(auth.roleId);
-    final unit = {user?.departmentName ?? '', user?.officeName ?? ''}
-      ..removeWhere((v) => v.trim().isEmpty);
+    final system = auth.roleId == RoleHelper.roleSuperAdmin;
+    final badgeColor = switch (auth.roleId) {
+      RoleHelper.roleSuperAdmin => AppColors.roleSuperAdmin,
+      RoleHelper.roleAdmin => AppColors.roleAdmin,
+      RoleHelper.roleAuditor => AppColors.roleAuditor,
+      _ => AppColors.roleAuditee,
+    };
+    final key = user?.id;
+    if (_assignmentKey != key) {
+      _assignmentKey = key;
+      _assignedNames =
+          key == null || key.isEmpty ? null : auth.profileAssignment(key);
+    }
     final text = Theme.of(context).textTheme;
     return Scaffold(
       backgroundColor: AppColors.ustpLight,
@@ -83,8 +96,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           padding: EdgeInsets.fromLTRB(
               16, 10, 16, 28 + MediaQuery.paddingOf(context).bottom),
           children: [
-            Row(children: [
-              const Expanded(child: DashboardHeading.workspace('Profile')),
+            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
               TextButton(
                   onPressed: user == null ? null : () => _edit(),
                   style: TextButton.styleFrom(
@@ -139,22 +151,50 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                     decoration: BoxDecoration(
-                        color: const Color(0xffe3ebf8),
+                        color: system
+                            ? badgeColor
+                            : badgeColor.withValues(alpha: .10),
                         borderRadius: BorderRadius.circular(20)),
                     child: Text(role,
                         style: text.labelLarge?.copyWith(
-                            color: _navy, fontWeight: FontWeight.w600)))),
+                            color: system ? _navy : badgeColor,
+                            fontWeight: FontWeight.w600)))),
             const SizedBox(height: 22),
             const _Heading('Account information'),
-            _Group([
-              _Info(Icons.mail_outline_rounded, 'Email address',
-                  user?.email ?? ''),
-              if (user?.userCode.isNotEmpty == true)
-                _Info(Icons.badge_outlined, 'User code', user!.userCode),
-              if (unit.isNotEmpty)
-                _Info(Icons.apartment_rounded, 'Department / office',
-                    unit.join(' · ')),
-            ]),
+            FutureBuilder<List<String>>(
+                key: ValueKey(key),
+                future: _assignedNames,
+                builder: (context, snapshot) {
+                  final names = <String, String>{};
+                  for (final raw in snapshot.data ??
+                      [user?.departmentName, user?.officeName]) {
+                    final value = raw?.trim() ?? '';
+                    if ({
+                      '',
+                      'n/a',
+                      'unassigned',
+                      'not assigned',
+                      'none',
+                      'not recorded',
+                      '—',
+                      '-'
+                    }.contains(value.toLowerCase())) continue;
+                    final normalized = value
+                        .toLowerCase()
+                        .replaceFirst(RegExp(r'^department of\s+'), '');
+                    if (value.length > (names[normalized]?.length ?? 0))
+                      names[normalized] = value;
+                  }
+                  return _Group([
+                    _Info(Icons.mail_outline_rounded, 'Email address',
+                        user?.email ?? ''),
+                    if (user?.userCode.isNotEmpty == true)
+                      _Info(Icons.badge_outlined, 'User code', user!.userCode),
+                    if (names.isNotEmpty)
+                      _Info(Icons.apartment_rounded, 'Department / office',
+                          names.values.join(' · ')),
+                  ]);
+                }),
             const SizedBox(height: 20),
             const _Heading('Security'),
             _Group([
@@ -164,13 +204,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   title: const Text('Change Password'),
                   trailing:
                       const Icon(Icons.chevron_right_rounded, color: _muted)),
-              if (auth.roleId == RoleHelper.roleSuperAdmin)
-                ListTile(
-                    onTap: () => context.go('/super-admin/settings'),
-                    leading: const _Symbol(Icons.settings_outlined),
-                    title: const Text('System Settings'),
-                    trailing:
-                        const Icon(Icons.chevron_right_rounded, color: _muted))
+              ListTile(
+                  onTap: () {
+                    if (system) {
+                      context.go('/super-admin/settings');
+                    } else if (auth.roleId == RoleHelper.roleAdmin) {
+                      context.go('/admin/settings');
+                    } else {
+                      context.push(auth.roleId == RoleHelper.roleAuditor
+                          ? '/auditor/settings'
+                          : '/auditee/settings');
+                    }
+                  },
+                  leading: const _Symbol(Icons.settings_outlined),
+                  title: Text(system ? 'System Settings' : 'Settings'),
+                  trailing:
+                      const Icon(Icons.chevron_right_rounded, color: _muted))
             ]),
             const SizedBox(height: 20),
             _Group([

@@ -59,7 +59,12 @@ class _CurrentUserAvatarState extends State<CurrentUserAvatar> {
                             color: const Color(0xFFCBD5E1),
                           ),
                         )
-                      : Image.memory(snapshot.data!, fit: BoxFit.cover),
+                      : Image.memory(snapshot.data!,
+                          fit: BoxFit.cover,
+                          cacheWidth: (widget.radius *
+                                  2 *
+                                  MediaQuery.devicePixelRatioOf(context))
+                              .ceil()),
             ),
           ),
         ),

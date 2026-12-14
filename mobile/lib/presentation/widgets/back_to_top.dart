@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
 
 class BackToTopController {
+  BackToTopController({this.showAfter});
+  final double? showAfter;
   final scroll = ScrollController();
   final _topMode = ValueNotifier(_TopMode.hidden);
 
@@ -27,7 +29,7 @@ class BackToTopController {
   void _updateMode({bool ended = false}) {
     final position = scroll.position;
     if (!position.hasContentDimensions) return;
-    _topMode.value = position.pixels < position.viewportDimension
+    _topMode.value = position.pixels < (showAfter ?? position.viewportDimension)
         ? _TopMode.hidden
         : !ended && position.isScrollingNotifier.value
             ? _TopMode.compact
@@ -112,7 +114,10 @@ class _BackToTop extends StatelessWidget {
 
 /// Keeps the floating control inside the list bounds, including in a dialog.
 class BackToTopList extends StatefulWidget {
-  const BackToTopList({super.key, required this.builder});
+  const BackToTopList(
+      {super.key, required this.builder, this.footer, this.showAfter});
+  final double? showAfter;
+  final Widget? footer;
   final Widget Function(ScrollController controller) builder;
 
   @override
@@ -120,7 +125,7 @@ class BackToTopList extends StatefulWidget {
 }
 
 class _BackToTopListState extends State<BackToTopList> {
-  final _top = BackToTopController();
+  late final _top = BackToTopController(showAfter: widget.showAfter);
   @override
   void dispose() {
     _top.dispose();
@@ -128,12 +133,28 @@ class _BackToTopListState extends State<BackToTopList> {
   }
 
   @override
-  Widget build(BuildContext context) => Stack(children: [
-        NotificationListener<Notification>(
-            onNotification: _top.trackList, child: widget.builder(_top.scroll)),
-        Positioned(
-            right: 16,
-            bottom: 16 + MediaQuery.paddingOf(context).bottom,
-            child: _top.button)
+  Widget build(BuildContext context) {
+    final list = NotificationListener<Notification>(
+        onNotification: _top.trackList, child: widget.builder(_top.scroll));
+    if (widget.footer case final footer?) {
+      return Column(children: [
+        Expanded(child: list),
+        const Divider(height: 1),
+        Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Row(children: [
+              const SizedBox(width: 50),
+              Expanded(child: footer),
+              _top.button
+            ])),
       ]);
+    }
+    return Stack(children: [
+      list,
+      Positioned(
+          right: 16,
+          bottom: 16 + MediaQuery.paddingOf(context).bottom,
+          child: _top.button)
+    ]);
+  }
 }

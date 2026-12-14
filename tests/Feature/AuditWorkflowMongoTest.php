@@ -85,7 +85,11 @@ class AuditWorkflowMongoTest extends TestCase
         $url = '/api/v1/auditor/audits/'.$audit->getKey();
         $this->actingAs($auditor)->getJson($url)->assertOk()->assertJsonPath('data.items.0.reviewed', false)
             ->assertJsonPath('data.items.0.owners.0.id', (string) $owner->getKey());
-        $this->getJson($url.'/items/'.$item.'/auditee-evidence')->assertOk()->assertJsonPath('data.files', []);
+        $filesUrl = $url.'/items/'.$item.'/auditee-evidence';
+        $this->getJson($filesUrl)->assertOk()->assertJsonPath('data.files', []);
+        $this->getJson($filesUrl.'?knownVersion=1')->assertOk()->assertJsonPath('data.unchanged', true);
+        $this->getJson($filesUrl.'?knownVersion=2')->assertOk()->assertJsonPath('data.files', []);
+        $this->getJson($url.'/items/missing/auditee-evidence?knownVersion=1')->assertNotFound();
         $evaluation = ['action' => 'evaluate', 'item' => 0, 'result' => 'N', 'remarks' => 'Missing signatures',
             'finding' => 'Two approvals missing', 'shareEvaluation' => true, 'evaluationAuditeeId' => (string) $owner->getKey(),
             'carPart1' => ['auditDate' => '2026-11-06', 'scope' => 'Register', 'criterion' => 'Manual',
@@ -95,6 +99,8 @@ class AuditWorkflowMongoTest extends TestCase
             'signature' => 'missing-incomplete', 'notes' => 'Viewed register'])->assertOk();
         $this->postJson($url, $evaluation + ['version' => 2])->assertOk();
         $car = ComplianceCheck::firstOrFail();
+        $this->getJson($url)->assertOk()->assertJsonPath('data.canSubmit', false)->assertJsonPath('data.hasPendingCar', true);
+        $this->postJson($url, ['action' => 'submit', 'version' => 3])->assertUnprocessable()->assertJsonValidationErrors('car');
         $release = '/api/v1/auditor/cars/'.$car->getKey().'/release';
         $this->postJson($release, ['version' => 1])->assertConflict();
         $this->actingAs($admin)->postJson('/api/v1/admin/cars/'.$car->getKey().'/issue-part-1',
@@ -104,9 +110,11 @@ class AuditWorkflowMongoTest extends TestCase
         $this->postJson($release, ['version' => 2])->assertOk();
         $this->postJson($release, ['version' => 2])->assertConflict();
         $this->assertSame('open', $car->fresh()->correctiveStatus);
+        $this->getJson($url)->assertOk()->assertJsonPath('data.canSubmit', false);
+        $this->postJson($url, ['action' => 'submit', 'version' => 3])->assertUnprocessable()->assertJsonValidationErrors('car');
         $car->refresh()->forceFill(['correctiveStatus' => 'officially_closed', 'verificationHistory' => [['result' => 'pass']],
             'officialClosure' => ['approvalReference' => 'TEST']])->save();
-        $this->getJson($url)->assertOk()->assertJsonPath('data.items.0.result', 'N')->assertJsonPath('data.items.0.car.resolved', true);
+        $this->getJson($url)->assertOk()->assertJsonPath('data.items.0.result', 'N')->assertJsonPath('data.items.0.car.resolved', true)->assertJsonPath('data.hasPendingCar', false)->assertJsonPath('data.canSubmit', true);
     }
 
     private function fixture(): array
@@ -321,6 +329,9 @@ class AuditWorkflowMongoTest extends TestCase
         $this->postJson($detail.'/acknowledge-part-1', ['version' => $car->recordVersion])->assertConflict();
         $car->refresh();
         $this->assertSame('in_progress', $car->correctiveStatus);
+        $notice = \App\Models\Notification::where('type', 'car_acknowledged')->sole();
+        $this->assertSame((string) $auditor->getKey(), (string) $notice->recipientUserId);
+        $this->assertSame((string) $car->getKey(), (string) $notice->relatedCheckId);
         $this->assertNotNull($car->acknowledgedAt);
         $this->assertSame((string) $owner->getKey(), (string) $car->acknowledgedByUserId);
         $acknowledgedVersion = $car->recordVersion;
@@ -412,10 +423,8 @@ class AuditWorkflowMongoTest extends TestCase
             ->assertViewHas('summary', fn ($summary) => $summary === ['total' => 2, 'nonconformities' => 0, 'openCars' => 1]);
         $this->actingAs($auditor);
         $this->saveAction($audit, 'evaluate', $evaluation)->assertRedirect()->assertSessionHasNoErrors();
-        $this->saveAction($audit, 'submit')->assertRedirect()->assertSessionHasNoErrors();
+        $this->saveAction($audit, 'submit')->assertRedirect()->assertSessionHasErrors('car');
         $this->actingAs($admin);
-        $this->saveAction($audit, 'accept')->assertRedirect()->assertSessionHasNoErrors();
-        $this->assertSame(1, \App\Models\ComplianceCheck::count());
         $this->assertSame('closure_recommended', $car->fresh()->correctiveStatus);
 
         $closedDate = now(config('system.timezone', 'Asia/Manila'));
@@ -461,6 +470,11 @@ class AuditWorkflowMongoTest extends TestCase
         $this->assertSame($closure['closedDate'], $car->closedAt->setTimezone($closedDate->timezone)->toDateString());
         $this->postJson($closeUrl, $closure)->assertConflict();
         $this->get($auditReviews)->assertOk()->assertDontSee($car->checkCode);
+        $this->actingAs($auditor);
+        $this->saveAction($audit, 'submit')->assertRedirect()->assertSessionHasNoErrors();
+        $this->actingAs($admin);
+        $this->saveAction($audit, 'accept')->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame(1, \App\Models\ComplianceCheck::count());
         $closedNotice = \App\Models\Notification::where('type', 'car_officially_closed')->sole();
         $this->assertSame((string) $owner->getKey(), (string) $closedNotice->recipientUserId);
         $this->actingAs($owner)->get($detail, ['X-Requested-With' => 'XMLHttpRequest'])->assertOk()

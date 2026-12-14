@@ -88,201 +88,207 @@ class _LoginScreenState extends State<LoginScreen> {
       systemNavigationBarIconBrightness: Brightness.dark,
     );
 
+    final size = MediaQuery.sizeOf(context);
+    final compact = size.width < 360 || size.height < 620;
+    final availableHeight =
+        size.height - MediaQuery.viewInsetsOf(context).bottom;
+    final formHeight = compact ? 480.0 : 450.0;
+
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlayStyle,
       child: Scaffold(
         backgroundColor: AppColors.ustpWhite,
         body: Column(
           children: [
-            const AuthBrandHeader(),
+            SizedBox(
+              height: (availableHeight - formHeight).clamp(92.0, 220.0),
+              child: const AuthBrandHeader(),
+            ),
             Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) => SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 25, 20, 24),
-                  child: ConstrainedBox(
-                    constraints:
-                        BoxConstraints(minHeight: constraints.maxHeight - 36),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'USTP Claveria Campus',
-                          style: TextStyle(
-                            fontFamily: 'Poppins',
-                            fontSize: 20,
-                            height: 1.35,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.ustpDark,
-                          ),
+              child: SingleChildScrollView(
+                // Allow movement only when the keyboard or content needs it.
+                physics: const ClampingScrollPhysics(),
+                padding: compact
+                    ? const EdgeInsets.symmetric(horizontal: 20, vertical: 12)
+                    : const EdgeInsets.fromLTRB(20, 25, 20, 24),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'USTP Claveria Campus',
+                        style: TextStyle(
+                          fontFamily: 'Poppins',
+                          fontSize: 20,
+                          height: 1.35,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.ustpDark,
                         ),
-                        const SizedBox(height: 3),
-                        const Text(
-                          'Regulatory Compliance & Accountability in one place.',
-                          style: TextStyle(
-                            fontFamily: 'Inter',
-                            fontSize: 12,
-                            height: 1.4,
-                            color: AppColors.ustpMuted,
-                          ),
+                      ),
+                      const SizedBox(height: 3),
+                      const Text(
+                        'Regulatory Compliance & Accountability in one place.',
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 12,
+                          height: 1.4,
+                          color: AppColors.ustpMuted,
                         ),
-                        const SizedBox(height: 24),
-                        const _LoginFieldLabel('Email'),
-                        const SizedBox(height: 4),
-                        TextFormField(
-                          key: _emailKey,
-                          controller: _emailController,
-                          autovalidateMode: AutovalidateMode.onUnfocus,
-                          validator: (value) => (value ?? '').trim().isEmpty
-                              ? 'Enter your email.'
-                              : null,
-                          onChanged: (_) => _changed(_emailKey.currentState),
-                          keyboardType: TextInputType.emailAddress,
-                          textInputAction: TextInputAction.next,
-                          style: const TextStyle(
-                            fontFamily: 'Inter',
-                            fontSize: 11,
-                            color: AppColors.ustpDark,
-                          ),
-                          decoration: _loginInputDecoration(
-                            hintText: 'username@ustp.edu.ph',
-                          ),
+                      ),
+                      const SizedBox(height: 24),
+                      const _LoginFieldLabel('Email'),
+                      const SizedBox(height: 4),
+                      TextFormField(
+                        key: _emailKey,
+                        controller: _emailController,
+                        autovalidateMode: AutovalidateMode.onUnfocus,
+                        validator: (value) => (value ?? '').trim().isEmpty
+                            ? 'Enter your email.'
+                            : null,
+                        onChanged: (_) => _changed(_emailKey.currentState),
+                        keyboardType: TextInputType.emailAddress,
+                        textInputAction: TextInputAction.next,
+                        style: const TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 11,
+                          color: AppColors.ustpDark,
                         ),
-                        const SizedBox(height: 16),
-                        const _LoginFieldLabel('Password'),
-                        const SizedBox(height: 4),
-                        TextFormField(
-                          key: _passwordKey,
-                          controller: _passwordController,
-                          autovalidateMode: AutovalidateMode.onUnfocus,
-                          validator: (value) => (value ?? '').trim().isEmpty
-                              ? 'Enter your password.'
-                              : null,
-                          onChanged: (_) => _changed(_passwordKey.currentState),
-                          obscureText: _obscurePassword,
-                          textInputAction: TextInputAction.done,
-                          onFieldSubmitted: (_) {
-                            if (!_isLoading) _handleLogin();
-                          },
-                          style: const TextStyle(
-                            fontFamily: 'Inter',
-                            fontSize: 11,
-                            color: AppColors.ustpDark,
-                          ),
-                          decoration: _loginInputDecoration(
-                            hintText: 'Password',
-                            suffixIcon: IconButton(
-                              visualDensity: VisualDensity.compact,
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints.tightFor(
-                                width: 36,
-                                height: 36,
-                              ),
-                              icon: Icon(
-                                _obscurePassword
-                                    ? Icons.visibility_outlined
-                                    : Icons.visibility_off_outlined,
-                                color: AppColors.ustpMuted,
-                                size: 16,
-                              ),
-                              onPressed: () => setState(
-                                () => _obscurePassword = !_obscurePassword,
-                              ),
+                        decoration: _loginInputDecoration(
+                          hintText: 'username@ustp.edu.ph',
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      const _LoginFieldLabel('Password'),
+                      const SizedBox(height: 4),
+                      TextFormField(
+                        key: _passwordKey,
+                        controller: _passwordController,
+                        autovalidateMode: AutovalidateMode.onUnfocus,
+                        validator: (value) => (value ?? '').trim().isEmpty
+                            ? 'Enter your password.'
+                            : null,
+                        onChanged: (_) => _changed(_passwordKey.currentState),
+                        obscureText: _obscurePassword,
+                        textInputAction: TextInputAction.done,
+                        onFieldSubmitted: (_) {
+                          if (!_isLoading) _handleLogin();
+                        },
+                        style: const TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 11,
+                          color: AppColors.ustpDark,
+                        ),
+                        decoration: _loginInputDecoration(
+                          hintText: 'Password',
+                          suffixIcon: IconButton(
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints.tightFor(
+                              width: 36,
+                              height: 36,
+                            ),
+                            icon: Icon(
+                              _obscurePassword
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                              color: AppColors.ustpMuted,
+                              size: 16,
+                            ),
+                            onPressed: () => setState(
+                              () => _obscurePassword = !_obscurePassword,
                             ),
                           ),
                         ),
-                        const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            SizedBox(
-                              width: 20,
-                              height: 22,
-                              child: Checkbox(
-                                value: _rememberMe,
-                                activeColor: AppColors.ustpNavy,
-                                materialTapTargetSize:
-                                    MaterialTapTargetSize.shrinkWrap,
-                                visualDensity: VisualDensity.compact,
-                                onChanged: (value) => setState(
-                                  () => _rememberMe = value ?? false,
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          SizedBox(
+                            width: 20,
+                            height: 22,
+                            child: Checkbox(
+                              value: _rememberMe,
+                              activeColor: AppColors.ustpNavy,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              visualDensity: VisualDensity.compact,
+                              onChanged: (value) => setState(
+                                () => _rememberMe = value ?? false,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          const Text(
+                            'Remember Me',
+                            style: TextStyle(
+                              fontFamily: 'Inter',
+                              fontSize: 9,
+                              color: AppColors.ustpMuted,
+                            ),
+                          ),
+                          const Spacer(),
+                          GestureDetector(
+                            onTap: () => context.push('/forgot-password'),
+                            child: const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 4),
+                              child: Text(
+                                'Forgot password?',
+                                style: TextStyle(
+                                  fontFamily: 'Inter',
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.ustpNavy,
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 4),
-                            const Text(
-                              'Remember Me',
-                              style: TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 9,
-                                color: AppColors.ustpMuted,
-                              ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 44,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.ustpGold,
+                            foregroundColor: AppColors.ustpDark,
+                            padding: EdgeInsets.zero,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
                             ),
-                            const Spacer(),
-                            GestureDetector(
-                              onTap: () => context.push('/forgot-password'),
-                              child: const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 4),
-                                child: Text(
-                                  'Forgot password?',
+                          ),
+                          onPressed:
+                              _isLoading || !_complete ? null : _handleLogin,
+                          child: _isLoading
+                              ? const SizedBox(
+                                  width: 17,
+                                  height: 17,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: AppColors.ustpDark,
+                                  ),
+                                )
+                              : const Text(
+                                  'Log In',
                                   style: TextStyle(
                                     fontFamily: 'Inter',
-                                    fontSize: 9,
+                                    fontSize: 13,
                                     fontWeight: FontWeight.w700,
-                                    color: AppColors.ustpNavy,
                                   ),
                                 ),
-                              ),
-                            ),
-                          ],
                         ),
-                        const SizedBox(height: 12),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 44,
-                          child: ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.ustpGold,
-                              foregroundColor: AppColors.ustpDark,
-                              padding: EdgeInsets.zero,
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                            onPressed:
-                                _isLoading || !_complete ? null : _handleLogin,
-                            child: _isLoading
-                                ? const SizedBox(
-                                    width: 17,
-                                    height: 17,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: AppColors.ustpDark,
-                                    ),
-                                  )
-                                : const Text(
-                                    'Log In',
-                                    style: TextStyle(
-                                      fontFamily: 'Inter',
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                          ),
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Accounts are provisioned by your Department Admin. Contact your Super Admin if you need access.',
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 10,
+                          height: 1.45,
+                          color: AppColors.ustpMuted,
                         ),
-                        const SizedBox(height: 16),
-                        const Text(
-                          'Accounts are provisioned by your Department Admin. Contact your Super Admin if you need access.',
-                          style: TextStyle(
-                            fontFamily: 'Inter',
-                            fontSize: 10,
-                            height: 1.45,
-                            color: AppColors.ustpMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+                      ),
+                    ]),
               ),
             ),
           ],

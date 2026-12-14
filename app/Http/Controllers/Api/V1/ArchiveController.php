@@ -187,7 +187,10 @@ class ArchiveController extends Controller
             'auditId' => ['required_without:checkId', 'nullable', 'string', 'regex:/^[a-f0-9]{24}$/'],
             'requestId' => ['required_with:auditId', 'string', 'uuid'],
             'copyAuthorized' => ['sometimes', 'accepted'],
-            'referenceStandard' => ['required', 'in:ARTA-3days,ARTA-7days,ARTA-20days,ISO9001-9.2'],
+            // Findings store the auditor's criterion. The exact check match below is authoritative.
+            'referenceStandard' => $request->filled('auditId')
+                ? ['required', 'string', 'in:ARTA-3days,ARTA-7days,ARTA-20days,ISO9001-9.2']
+                : ['required', 'string', 'max:2000'],
             'tags' => ['sometimes', 'array'],
             'tags.*' => ['string', 'max:50'],
         ]);
@@ -242,6 +245,7 @@ class ArchiveController extends Controller
         $archive = null;
         try {
             $archive = ArchiveDocument::create([
+                'recordType' => 'file',
                 'fileCode' => $fileCode,
                 'originalName' => basename($file->getClientOriginalName()),
                 'encryptedPath' => $path,

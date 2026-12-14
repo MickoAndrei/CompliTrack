@@ -1,3 +1,4 @@
+import 'package:complitrack/presentation/navigation/sliding_branches.dart';
 import 'package:complitrack/presentation/navigation/auditor_shell.dart';
 import 'package:complitrack/presentation/navigation/admin_shell.dart';
 import 'package:complitrack/presentation/navigation/app_router.dart';
@@ -30,7 +31,8 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     final router = GoRouter(initialLocation: '/auditor', routes: [
-      StatefulShellRoute.indexedStack(
+      StatefulShellRoute(
+          navigatorContainerBuilder: slidingBranchContainer,
           builder: (context, state, shell) =>
               AuditorShell(navigationShell: shell),
           branches: [
@@ -49,7 +51,7 @@ void main() {
         .widget<MobileNavigationFrame>(find.byType(MobileNavigationFrame));
     expect(bar().floating, isTrue);
     expect(bar().destinations.map((d) => d.label),
-        ['Dashboard', 'My Audits', 'Documents', 'CARs', 'More']);
+        ['Dashboard', 'My\nAudits', 'Documents', 'CARs', 'More']);
     expect(bar().destinations.take(4).map((d) => d.icon), [
       AdminSection.dashboard.icon,
       AdminSection.plans.icon,
@@ -61,7 +63,9 @@ void main() {
         await tester.tap(find.byTooltip('More sections'));
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.text(section.label));
+      await tester.tap(find.text(section.index < 4
+          ? bar().destinations[section.index].label
+          : section.label));
       await tester.pumpAndSettle();
       expect(find.text(section.path), findsOneWidget);
       expect(bar().selectedIndex, section.index.clamp(0, 4));

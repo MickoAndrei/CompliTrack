@@ -1,557 +1,261 @@
+import 'evidence_requests_screen.dart' show EvidenceRequestContent;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:percent_indicator/circular_percent_indicator.dart';
 import '../../../core/constants/app_colors.dart';
-import '../../../data/models/compliance_check_model.dart';
+import '../../../data/models/auditee_dashboard_model.dart';
 import '../../../data/repositories/compliance_repository.dart';
-import 'upload_evidence_screen.dart';
-import '../../widgets/ustp_app_bar.dart';
+import '../../widgets/admin_totals.dart';
+import '../../widgets/anchored_picker.dart';
+import '../../widgets/audit_dashboard.dart';
+import 'my_findings_screen.dart';
+import '../../../data/models/audit_results_page.dart';
 
 class AuditeeDashboardScreen extends StatefulWidget {
-  const AuditeeDashboardScreen({super.key});
+  const AuditeeDashboardScreen({super.key, this.repository});
+  final ComplianceRepository? repository;
 
   @override
   State<AuditeeDashboardScreen> createState() => _AuditeeDashboardScreenState();
 }
 
 class _AuditeeDashboardScreenState extends State<AuditeeDashboardScreen> {
-  final _repository = ComplianceRepository();
-  late Future<List<ComplianceCheckModel>> _checks;
+  late final _repository = widget.repository ?? ComplianceRepository();
 
   @override
-  void initState() {
-    super.initState();
-    _checks = _repository.getChecks();
-  }
-
-  Future<void> _refresh() async {
-    final next = _repository.getChecks();
-    setState(() => _checks = next);
-    await next;
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        backgroundColor: AppColors.ustpLight,
-        appBar: UstpAppBar(
-          onProfileTap: () => context.go('/auditee/profile'),
-        ),
-        body: FutureBuilder<List<ComplianceCheckModel>>(
-          future: _checks,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting &&
-                !snapshot.hasData) {
-              return const Center(
-                child: CircularProgressIndicator(color: AppColors.ustpNavy),
-              );
-            }
-            if (snapshot.hasError) {
-              return Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text(
-                        'Could not load your compliance data.',
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 12),
-                      OutlinedButton(
-                        onPressed: _refresh,
-                        child: const Text('Try again'),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }
-
-            final checks = snapshot.data ?? const <ComplianceCheckModel>[];
-            final compliant =
-                checks.where((check) => check.result == 'compliant').length;
-            final openChecks = checks
-                .where((check) => check.correctiveStatus == 'open')
-                .toList();
-            final inProgress = checks
-                .where((check) => check.correctiveStatus == 'in_progress')
-                .length;
-            final closed = checks
-                .where((check) => check.correctiveStatus == 'closed')
-                .length;
-            final percentage =
-                checks.isEmpty ? 0.0 : compliant * 100 / checks.length;
-            final overdue = openChecks
-                .where((check) =>
-                    DateTime.now()
-                        .difference(check.createdAt.toLocal())
-                        .inDays >=
-                    7)
-                .toList();
-
-            return RefreshIndicator(
-              color: AppColors.ustpNavy,
-              onRefresh: _refresh,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-                children: [
-                  if (overdue.isNotEmpty) ...[
-                    _OverdueBanner(check: overdue.first),
-                    const SizedBox(height: 16),
-                  ],
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                          child: _PersonalStatusCard(percentage: percentage)),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _IssueCountCard(count: openChecks.length),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _ProgressCountCard(
-                          label: 'IN PROGRESS',
-                          count: inProgress,
-                          color: const Color(0xFFEA8A00),
-                          tint: const Color(0xFFFFFBEB),
-                          icon: Icons.schedule_rounded,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _ProgressCountCard(
-                          label: 'CLOSED',
-                          count: closed,
-                          color: const Color(0xFF16A34A),
-                          tint: const Color(0xFFF0FDF4),
-                          icon: Icons.check_circle_outline_rounded,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  _QuickUploadCard(
-                    onTap: () => UploadEvidenceScreen.showQuick(context),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Latest Findings',
-                        style: TextStyle(
-                          fontFamily: 'Poppins',
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.ustpDark,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  if (checks.isEmpty)
-                    const _EmptyFindingsCard()
-                  else
-                    for (final check in checks.take(2)) ...[
-                      _LatestFindingCard(check: check),
-                      const SizedBox(height: 10),
-                    ],
-                ],
-              ),
-            );
-          },
-        ),
+  Widget build(BuildContext context) => AuditDashboard<AuditeeDashboard>(
+        title: 'Auditee Dashboard',
+        load: _repository.auditeeDashboard,
+        cycles: (data) => data.cycles,
+        selected: (data) => data.selectedCycle,
+        sections: (context, data) => auditeeSections(data, _open),
       );
+
+  Future<void> _open(String url) async {
+    if (url.startsWith('/auditee/finding-details/')) {
+      try {
+        final item =
+            await _repository.getCheck(Uri.parse(url).pathSegments.last);
+        if (!mounted) return;
+        await AuditResultScreen.open(
+            context,
+            AuditResultItem.fromJson({
+              'code': item.checkCode,
+              'subtitle': item.referenceStandard,
+              'result': item.result,
+              'carStatus': item.correctiveStatus,
+              'checkId': item.id,
+              'carCode': item.checkCode,
+              'date':
+                  item.createdAt.toLocal().toIso8601String().split('T').first,
+            }),
+            _repository);
+      } catch (_) {
+        if (mounted)
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('Could not load this audit result.')));
+      }
+    } else if (url == '/auditee/notifications') {
+      await context.push(url);
+    } else {
+      context.go(Uri.parse(url).path);
+    }
+  }
 }
 
-class _OverdueBanner extends StatelessWidget {
-  const _OverdueBanner({required this.check});
-  final ComplianceCheckModel check;
-
-  @override
-  Widget build(BuildContext context) {
-    final days = DateTime.now().difference(check.createdAt.toLocal()).inDays;
-    return Container(
-      height: 41,
-      padding: const EdgeInsets.symmetric(horizontal: 11),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFF5F5),
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: const Color(0xFFFFA3A3)),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.warning_rounded, size: 18, color: Color(0xFFB42318)),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              '${check.checkCode} Open for $days days – please upload evidence.',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 10,
-                color: Color(0xFFB42318),
-              ),
-            ),
+List<Widget> auditeeSections(AuditeeDashboard data, ValueChanged<String> open) {
+  void results() => open('/auditee/status');
+  void requests() => open('/auditee/evidence-requests');
+  const gap = SizedBox(height: 12);
+  const green = Color(0xff00745a);
+  return [
+    AdminTotals(children: [
+      AdminTotal('Audit\nResults', data.total, AppColors.ustpNavy,
+          onTap: results),
+      AdminTotal('Open\nCARs', data.openCars, const Color(0xffbc3434),
+          onTap: results),
+      AdminTotal(
+          'Pending\nEvidence', data.pendingEvidence, const Color(0xff7546bb),
+          onTap: requests),
+      AdminTotal('Closed\nCARs', data.closedCars, green, onTap: results),
+    ]),
+    gap,
+    DashboardPanel(
+        title: 'Compliance Summary',
+        action:
+            TextButton(onPressed: results, child: const Text('All results')),
+        child: DashboardBreakdown(totalLabel: 'Results', entries: [
+          (label: 'Compliant', count: data.compliant, color: green),
+          (
+            label: 'Non-conforming',
+            count: data.nonConforming,
+            color: AppColors.error
           ),
-        ],
-      ),
-    );
-  }
+          (
+            label: 'Observations',
+            count: data.observations,
+            color: const Color(0xffc17b09)
+          ),
+        ])),
+    gap,
+    DashboardPanel(
+        title: 'Evidence Requests',
+        action: TextButton(onPressed: requests, child: const Text('View all')),
+        child: data.evidence.isEmpty
+            ? _Records(const [], open,
+                empty: 'No pending requests', icon: Icons.inbox_outlined)
+            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                for (final (index, request) in data.evidence.indexed) ...[
+                  if (index > 0)
+                    const Divider(height: 26, color: Color(0xffe1e7ef)),
+                  InkWell(
+                      onTap: requests,
+                      borderRadius: BorderRadius.circular(10),
+                      child: EvidenceRequestContent(record: request)),
+                ]
+              ])),
+    gap,
+    DashboardPanel(
+        title: 'My Next Actions',
+        subtitle:
+            '${data.actionCount} ${data.actionCount == 1 ? 'action' : 'actions'}',
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _Records(data.actions, open,
+              empty: "You're up to date", icon: Icons.check_circle_outline),
+          if (data.actionCount > 4)
+            Wrap(children: [
+              TextButton(
+                  onPressed: results,
+                  child: const Text('All corrective actions')),
+              TextButton(
+                  onPressed: requests,
+                  child: const Text('All evidence requests')),
+            ]),
+        ])),
+    if (data.oversight case final oversight?) ...[
+      gap,
+      _OversightPanel(oversight, open)
+    ],
+    gap,
+    DashboardPanel(
+        title: 'Recent Activity',
+        action: TextButton(
+            onPressed: () => open('/auditee/notifications'),
+            child: const Text('Notifications')),
+        child: _Records(data.activity, open,
+            empty: 'No activity yet', icon: Icons.notifications_none)),
+  ];
 }
 
-class _PersonalStatusCard extends StatelessWidget {
-  const _PersonalStatusCard({required this.percentage});
-  final double percentage;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        height: 64,
-        padding: const EdgeInsets.symmetric(horizontal: 11),
-        decoration: _dashboardCardDecoration(),
-        child: Row(
-          children: [
-            CircularPercentIndicator(
-              radius: 20,
-              lineWidth: 4,
-              percent: (percentage / 100).clamp(0.0, 1.0),
-              center: Text(
-                '${percentage.round()}%',
-                style: const TextStyle(
-                  fontFamily: 'Poppins',
-                  fontSize: 9,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.ustpNavy,
-                ),
-              ),
-              progressColor: AppColors.ustpNavy,
-              backgroundColor: const Color(0xFFE9EEF5),
-              circularStrokeCap: CircularStrokeCap.round,
-            ),
-            const SizedBox(width: 10),
-            const Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'COMPLIANCE',
-                    style: TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 9,
-                      color: AppColors.ustpMuted,
-                    ),
-                  ),
-                  Text(
-                    'Personal Status',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontFamily: 'Poppins',
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.ustpNavy,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-}
-
-class _IssueCountCard extends StatelessWidget {
-  const _IssueCountCard({required this.count});
-  final int count;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        height: 78,
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-        decoration: BoxDecoration(
-          color: const Color(0xFFFFF5F5),
-          borderRadius: BorderRadius.circular(13),
-          border: Border.all(color: const Color(0xFFFFA3A3)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'MY OPEN ISSUES',
-              style: TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 9,
-                color: Color(0xFFB42318),
-              ),
-            ),
-            const Spacer(),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  '$count',
-                  style: const TextStyle(
-                    fontFamily: 'Poppins',
-                    fontSize: 23,
-                    height: 1,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFFB42318),
-                  ),
-                ),
-                const Icon(Icons.error_outline_rounded,
-                    size: 20, color: Color(0xFFFF3B3B)),
-              ],
-            ),
-          ],
-        ),
-      );
-}
-
-class _ProgressCountCard extends StatelessWidget {
-  const _ProgressCountCard({
-    required this.label,
-    required this.count,
-    required this.color,
-    required this.tint,
-    required this.icon,
-  });
-
-  final String label;
-  final int count;
-  final Color color;
-  final Color tint;
+class _Records extends StatelessWidget {
+  const _Records(this.rows, this.open,
+      {required this.empty, required this.icon});
+  final List<DashboardItem> rows;
+  final ValueChanged<String> open;
+  final String empty;
   final IconData icon;
 
   @override
-  Widget build(BuildContext context) => Container(
-        height: 78,
-        padding: const EdgeInsets.fromLTRB(11, 10, 12, 8),
-        decoration: BoxDecoration(
-          color: tint,
-          borderRadius: BorderRadius.circular(13),
-          border: Border.all(color: color.withValues(alpha: .4)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 9,
-                color: color == const Color(0xFFEA8A00)
-                    ? const Color(0xFF7A4A00)
-                    : const Color(0xFF166534),
-              ),
-            ),
-            const Spacer(),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  '$count',
-                  style: TextStyle(
-                    fontFamily: 'Poppins',
-                    fontSize: 23,
-                    height: 1,
-                    fontWeight: FontWeight.w700,
-                    color: color == const Color(0xFFEA8A00)
-                        ? AppColors.ustpDark
-                        : const Color(0xFF166534),
-                  ),
-                ),
-                Icon(icon, size: 20, color: color),
-              ],
-            ),
-          ],
-        ),
-      );
-}
-
-class _QuickUploadCard extends StatelessWidget {
-  const _QuickUploadCard({required this.onTap});
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: AppColors.ustpNavy,
-          borderRadius: BorderRadius.circular(13),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Ready to upload evidence?',
-              style: TextStyle(
-                fontFamily: 'Poppins',
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                color: AppColors.ustpGold,
-              ),
-            ),
-            const SizedBox(height: 3),
-            const Text(
-              'File scanned docs directly to the audit pool.',
-              style: TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 10,
-                color: Color(0xFFD6E0F1),
-              ),
-            ),
-            const SizedBox(height: 11),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton(
-                onPressed: onTap,
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.cloud_upload_outlined, size: 22),
-                    SizedBox(width: 8),
-                    Text('Quick Upload', maxLines: 1, softWrap: false),
-                  ],
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.ustpGold,
-                  foregroundColor: AppColors.ustpNavy,
-                  elevation: 0,
-                  textStyle: const TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-}
-
-class _LatestFindingCard extends StatelessWidget {
-  const _LatestFindingCard({required this.check});
-  final ComplianceCheckModel check;
-
-  @override
   Widget build(BuildContext context) {
-    final status = switch (check.correctiveStatus) {
-      'open' => ('Open', const Color(0xFFB42318), const Color(0xFFFFF5F5)),
-      'closed' => ('Closed', const Color(0xFF15803D), const Color(0xFFF0FDF4)),
-      'in_progress' => (
-          'In Progress',
-          const Color(0xFF854D0E),
-          const Color(0xFFFFFBEB)
-        ),
-      _ => ('Compliant', const Color(0xFF15803D), const Color(0xFFF0FDF4)),
-    };
-
-    return Container(
-      padding: const EdgeInsets.fromLTRB(11, 10, 11, 11),
-      decoration: _dashboardCardDecoration(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  check.checkCode,
-                  style: const TextStyle(
-                    fontFamily: 'Poppins',
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.ustpNavy,
-                  ),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: status.$3,
-                  border: Border.all(color: status.$2.withValues(alpha: .35)),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Text(
-                  status.$1,
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 9,
-                    color: status.$2,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            _displayStandard(check.referenceStandard),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 11,
-              color: AppColors.ustpDark,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            check.remarks ?? check.departmentName ?? '',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 10,
-              color: AppColors.ustpMuted,
-            ),
-          ),
-        ],
-      ),
-    );
+    final text = Theme.of(context).textTheme;
+    if (rows.isEmpty)
+      return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(children: [
+            Icon(icon, color: AppColors.ustpMuted, size: 21),
+            const SizedBox(width: 10),
+            Expanded(child: Text(empty, style: text.bodyMedium)),
+          ]));
+    return Column(children: [
+      for (final row in rows) ...[
+        if (row != rows.first)
+          const Divider(height: 1, color: Color(0xffe1e7ef)),
+        InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => open(row.url),
+            child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Row(children: [
+                  Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 4,
+                          children: [
+                        Text(row.title,
+                            style: text.titleSmall?.copyWith(
+                                color: AppColors.ustpNavy,
+                                fontWeight: FontWeight.w600)),
+                        if (row.detail.isNotEmpty)
+                          Text(row.detail, style: text.bodyMedium),
+                        if (row.caption.isNotEmpty)
+                          Text(row.caption,
+                              style: text.bodySmall
+                                  ?.copyWith(color: const Color(0xff516480))),
+                      ])),
+                  const SizedBox(width: 8),
+                  const Icon(Icons.chevron_right_rounded,
+                      color: AppColors.ustpMuted, size: 20),
+                ]))),
+      ]
+    ]);
   }
 }
 
-String _displayStandard(String value) => switch (value) {
-      'ISO9001-9.2' => 'ISO 9001',
-      'ARTA-3days' => 'ARTA Compliance 3',
-      'ARTA-7days' => 'ARTA Compliance 7',
-      'ARTA-20days' => 'ARTA Compliance 20',
-      _ => value,
-    };
-
-class _EmptyFindingsCard extends StatelessWidget {
-  const _EmptyFindingsCard();
-
+class _OversightPanel extends StatefulWidget {
+  const _OversightPanel(this.data, this.open);
+  final Oversight data;
+  final ValueChanged<String> open;
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(16),
-        decoration: _dashboardCardDecoration(),
-        child: const Text(
-          'No checks assigned yet.',
-          style: TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 12,
-            color: AppColors.ustpMuted,
-          ),
-        ),
-      );
+  State<_OversightPanel> createState() => _OversightPanelState();
 }
 
-BoxDecoration _dashboardCardDecoration() => BoxDecoration(
-      color: AppColors.ustpWhite,
-      borderRadius: BorderRadius.circular(13),
-      border: Border.all(color: const Color(0xFFE2E8F0)),
-    );
+class _OversightPanelState extends State<_OversightPanel> {
+  String query = '', status = '';
+  @override
+  Widget build(BuildContext context) {
+    final data = widget.data;
+    final statuses = data.records.map((r) => r.caption).toSet();
+    final selected = statuses.contains(status) ? status : '';
+    final records = data.records
+        .where((r) =>
+            (selected.isEmpty || r.caption == selected) &&
+            '${r.title} ${r.detail}'.toLowerCase().contains(query))
+        .toList();
+    return DashboardPanel(
+        title: data.responsibility,
+        subtitle: 'Authorized Oversight · Read-only access',
+        child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 10,
+            children: [
+              AdminTotals(children: [
+                AdminTotal('Authorized\nUnits', data.units, AppColors.ustpNavy,
+                    semanticLabel: 'Authorized departments or offices'),
+                AdminTotal(
+                    'Department\nAudits', data.audits, const Color(0xff205bbc)),
+                AdminTotal(
+                    'Open\nCARs', data.openCars, const Color(0xffbc3434)),
+              ]),
+              Text('Department Audits',
+                  style: Theme.of(context).textTheme.titleSmall),
+              TextField(
+                  decoration: const InputDecoration(
+                      hintText: 'Search reference or department',
+                      prefixIcon: Icon(Icons.search)),
+                  onChanged: (s) =>
+                      setState(() => query = s.trim().toLowerCase())),
+              PickerField<String>(
+                  key: ValueKey(selected),
+                  options: {'': 'All statuses', for (final s in statuses) s: s},
+                  value: selected,
+                  decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.filter_list_rounded)),
+                  onChanged: (s) => setState(() => status = s)),
+              _Records(records, widget.open,
+                  empty: 'No matching audits', icon: Icons.search_off),
+              TextButton(
+                  onPressed: () => widget.open('/auditee/documents'),
+                  child: const Text('Browse archives')),
+            ]));
+  }
+}

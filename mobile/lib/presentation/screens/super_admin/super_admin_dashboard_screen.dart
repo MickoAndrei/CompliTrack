@@ -1,4 +1,4 @@
-import 'dart:async';
+import '../../../core/services/mobile_telemetry.dart';
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +11,8 @@ import '../../../data/repositories/super_admin_repository.dart';
 import '../../../data/repositories/system_health_repository.dart';
 import '../admin/admin_notifications_screen.dart';
 import '../../widgets/dashboard_heading.dart';
+import '../../widgets/audit_dashboard.dart' show DashboardPanel;
+import '../../widgets/admin_totals.dart';
 import '../../widgets/ustp_app_bar.dart';
 
 class SuperAdminDashboardScreen extends StatefulWidget {
@@ -29,38 +31,29 @@ class SuperAdminDashboardScreen extends StatefulWidget {
 }
 
 class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen>
-    with WidgetsBindingObserver {
+    with LiveScreen<SuperAdminDashboardScreen> {
+  @override
+  Future<void> refreshVisible() async {
+    if (_health?.checkedAt == null ||
+        DateTime.now().difference(_health!.checkedAt!).inMinutes >= 1)
+      _checkHealth();
+    await refreshFuture(() => _dashboardFuture, _repository.getDashboardMetrics,
+        (next) => _dashboardFuture = next);
+  }
+
   late final _repository = widget.repository ?? SuperAdminRepository();
   late Future<TechnicalDashboardMetrics> _dashboardFuture;
   late final _healthRepository =
       widget.healthRepository ?? SystemHealthRepository();
   SystemHealthStatus? _health;
   bool _checkingHealth = false;
-  Timer? _healthTimer;
 
   @override
   void initState() {
     super.initState();
     _dashboardFuture = _repository.getDashboardMetrics();
-    WidgetsBinding.instance.addObserver(this);
+
     _checkHealth();
-    _healthTimer = Timer.periodic(const Duration(minutes: 1), (_) {
-      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
-        _checkHealth();
-      }
-    });
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _checkHealth();
-  }
-
-  @override
-  void dispose() {
-    _healthTimer?.cancel();
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
   }
 
   Future<void> _checkHealth() async {
@@ -92,182 +85,73 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen>
         onProfileTap: () => context.go('/common/profile'),
         onNotificationTap: () => AdminNotificationsScreen.showOverlay(context),
       ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const DashboardHeading('Super Admin Dashboard'),
-          Expanded(child: _buildMetrics()),
-        ],
-      ),
+      body: _buildMetrics(),
     );
   }
 
   Widget _buildMetrics() {
     return FutureBuilder<TechnicalDashboardMetrics>(
-      future: _dashboardFuture,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(
-            child: CircularProgressIndicator(color: AppColors.ustpNavy),
-          );
-        }
-        if (snapshot.hasError || snapshot.data == null) {
-          return Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'Could not load dashboard metrics',
-                  style: TextStyle(color: AppColors.ustpDark),
-                ),
-                const SizedBox(height: 12),
-                FilledButton(onPressed: _reload, child: const Text('Retry')),
-              ],
-            ),
-          );
-        }
-        final metrics = snapshot.data!;
-        return RefreshIndicator(
-          color: AppColors.ustpNavy,
-          onRefresh: _reload,
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(17, 0, 17, 24),
-            children: [
-              Row(
-                spacing: 5,
-                children: [
-                  Expanded(
-                    child: _MetricCard(
-                      value: metrics.totalUsers?.toString() ?? 'Unknown',
-                      label: 'Total\nAccounts',
-                      icon: Icons.people_outline_rounded,
-                      color: const Color(0xFF7C3AED),
-                      tint: const Color(0xFFF5F3FF),
-                    ),
-                  ),
-                  Expanded(
-                    child: _MetricCard(
-                      value: metrics.activeUsers?.toString() ?? 'Unknown',
-                      label: 'Active\nAccounts',
-                      icon: Icons.people_outline_rounded,
-                      color: const Color(0xFF2563EB),
-                      tint: const Color(0xFFEFF6FF),
-                    ),
-                  ),
-                  Expanded(
-                    child: _MetricCard(
-                      value: metrics.inactiveAccounts?.toString() ?? 'Unknown',
-                      label: 'Inactive\nAccounts',
-                      icon: Icons.people_outline_rounded,
-                      color: const Color(0xFF475569),
-                      tint: const Color(0xFFF1F5F9),
-                    ),
-                  ),
-                  Expanded(
-                    child: _MetricCard(
-                      value: _health?.overallAt(DateTime.now()) ??
-                          (_checkingHealth ? 'Checking…' : 'Unknown'),
-                      label: 'System\nHealth',
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              _GrowthCard(data: metrics.userGrowth),
-              const SizedBox(height: 14),
-              _SystemHealthCard(
-                status: _health,
-                checking: _checkingHealth,
-                onCheck: _checkHealth,
-              ),
-              const SizedBox(height: 14),
-              _DatabaseOverviewCard(status: _health),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _MetricCard extends StatelessWidget {
-  const _MetricCard({
-    required this.value,
-    required this.label,
-    this.icon,
-    this.color,
-    this.tint,
-  });
-  final String value, label;
-  final IconData? icon;
-  final Color? color, tint;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-      decoration: _cardDecoration(),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            height: MediaQuery.textScalerOf(context).scale(24),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                label,
-                semanticsLabel: label.replaceAll('\n', ' '),
-                textAlign: TextAlign.center,
-                softWrap: false,
-                style: const TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 10,
-                  height: 1.15,
-                  color: AppColors.ustpMuted,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 4),
-          SizedBox(
-            height: MediaQuery.textScalerOf(context).scale(22),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(
+        future: _dashboardFuture,
+        builder: (context, snapshot) {
+          if (!snapshot.hasData &&
+              snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(
+              child: CircularProgressIndicator(color: AppColors.ustpNavy),
+            );
+          }
+          if (snapshot.hasError || snapshot.data == null) {
+            return Center(
+              child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    value,
-                    style: const TextStyle(
-                      fontFamily: 'Poppins',
-                      fontSize: 16,
-                      height: 1.2,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.ustpDark,
-                    ),
+                  const Text(
+                    'Could not load dashboard metrics',
+                    style: TextStyle(color: AppColors.ustpDark),
                   ),
-                  if (icon != null) ...[
-                    const SizedBox(width: 4),
-                    Container(
-                      width: 19,
-                      height: 19,
-                      decoration: BoxDecoration(
-                        color: tint,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(icon, size: 12, color: color),
-                    ),
-                  ],
+                  const SizedBox(height: 12),
+                  FilledButton(onPressed: _reload, child: const Text('Retry')),
                 ],
               ),
-            ),
-          ),
-        ],
-      ),
-    );
+            );
+          }
+          final metrics = snapshot.data!;
+          return RefreshIndicator.adaptive(
+              onRefresh: _reload,
+              child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: EdgeInsets.fromLTRB(
+                      16, 16, 16, 20 + MediaQuery.paddingOf(context).bottom),
+                  children: [
+                    const DashboardHeading.workspace('Super Admin Dashboard'),
+                    const SizedBox(height: 16),
+                    AdminTotals(children: [
+                      AdminTotal.formatted(
+                          'Total accounts',
+                          metrics.totalUsers?.toString() ?? '—',
+                          AppColors.ustpNavy),
+                      AdminTotal.formatted(
+                          'Active',
+                          metrics.activeUsers?.toString() ?? '—',
+                          const Color(0xff057857)),
+                      AdminTotal.formatted('Inactive',
+                          metrics.inactiveAccounts?.toString() ?? '—', _muted),
+                    ]),
+                    const SizedBox(height: 16),
+                    _GrowthCard(data: metrics.userGrowth),
+                    const SizedBox(height: 16),
+                    _SystemHealthCard(
+                        status: _health,
+                        checking: _checkingHealth,
+                        onCheck: _checkHealth),
+                    const SizedBox(height: 16),
+                    _DatabaseOverviewCard(status: _health),
+                  ]));
+        });
   }
 }
+
+const _muted = Color(0xff516480);
+const _rule = Color(0xffe5ebf3);
 
 class _GrowthCard extends StatelessWidget {
   const _GrowthCard({required this.data});
@@ -275,166 +159,151 @@ class _GrowthCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final compact = MediaQuery.sizeOf(context).width < 340;
-    final hasGrowthData = data.any((point) => point.count > 0);
-    final counts = data.map((point) => point.count).toList();
-    final minCount =
-        counts.isEmpty ? 0 : counts.reduce((a, b) => a < b ? a : b);
-    final maxCount =
-        counts.isEmpty ? 0 : counts.reduce((a, b) => a > b ? a : b);
-    final padding = ((maxCount - minCount) * .15).ceil().clamp(1, 1000000);
-    final minY = (minCount - padding).clamp(0, maxCount).toDouble();
-    final maxY = (maxCount + padding).toDouble();
-    return Container(
-      height: compact ? 164 : 209,
-      padding: EdgeInsets.fromLTRB(
-        compact ? 12 : 16,
-        compact ? 12 : 16,
-        compact ? 8 : 12,
-        compact ? 8 : 12,
-      ),
-      decoration: _cardDecoration(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
+    final peak = data.fold(0, (v, p) => p.count > v ? p.count : v);
+    if (peak == 0)
+      return const DashboardPanel(
+          title: 'User Growth', child: Text('No user growth data available.'));
+    final first = data.first;
+    final last = data.last;
+    final range =
+        data.length == 1 ? first.month : '${first.month} – ${last.month}';
+    final delta = last.count - first.count;
+    final change =
+        delta == 0 ? 'No change' : '${delta > 0 ? "+" : ""}$delta accounts';
+    final color = delta > 0 ? const Color(0xff057857) : _muted;
+    return DashboardPanel(
+        title: 'User Growth',
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                Text(range,
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodySmall
+                        ?.copyWith(color: _muted)),
+                if (data.length > 1)
+                  Text(change,
+                      style: TextStyle(
+                          color: color,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13)),
+              ]),
+          const SizedBox(height: 14),
+          Semantics(
+              label: data.map((p) => '${p.month}: ${p.count}').join(', '),
+              child: SizedBox(
+                  height: 122,
+                  child: LineChart(
+                      LineChartData(
+                          minX: -.35,
+                          maxX: data.length - .65,
+                          minY: 0,
+                          maxY: peak * 1.15,
+                          borderData: FlBorderData(show: false),
+                          gridData: FlGridData(
+                              drawVerticalLine: false,
+                              horizontalInterval: peak / 3,
+                              getDrawingHorizontalLine: (_) =>
+                                  const FlLine(color: _rule, strokeWidth: 1)),
+                          titlesData: const FlTitlesData(show: false),
+                          lineBarsData: [
+                            LineChartBarData(
+                                spots: [
+                                  for (final (i, p) in data.indexed)
+                                    FlSpot(i.toDouble(), p.count.toDouble())
+                                ],
+                                color: AppColors.ustpNavy,
+                                barWidth: 2.5,
+                                belowBarData: BarAreaData(
+                                    show: true,
+                                    gradient: const LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: [
+                                          Color(0x263466da),
+                                          Color(0x033466da)
+                                        ])),
+                                dotData: FlDotData(
+                                    getDotPainter: (_, __, ___, ____) =>
+                                        FlDotCirclePainter(
+                                            radius: 3,
+                                            color: Colors.white,
+                                            strokeWidth: 2,
+                                            strokeColor: AppColors.ustpNavy)))
+                          ]),
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 240)))),
+          const SizedBox(height: 10),
+          Row(children: [
+            for (final p in data)
               Expanded(
-                child: Text(
-                  hasGrowthData
-                      ? 'User Growth Trend (${data.first.count} -> ${data.last.count})'
-                      : 'User Growth Trend',
-                  style: TextStyle(
-                    fontFamily: 'Poppins',
-                    fontSize: compact ? 10.5 : 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.ustpDark,
-                  ),
-                ),
-              ),
-              Text(
-                data.length < 2
-                    ? ''
-                    : '${data.first.month} - ${data.last.month}',
-                style: TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: compact ? 9 : 11,
-                  color: AppColors.ustpMuted,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          if (!hasGrowthData)
-            const Expanded(
-              child: Center(
-                child: Text(
-                  'No user growth data available',
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 11,
-                    color: AppColors.ustpMuted,
-                  ),
-                ),
-              ),
-            )
-          else
-            Expanded(
-              child: LineChart(
-                LineChartData(
-                  // Give every month a full label slot, including both endpoints.
-                  minX: -.5,
-                  maxX: data.length - .5,
-                  minY: minY,
-                  maxY: maxY,
-                  gridData: FlGridData(
-                    show: true,
-                    drawVerticalLine: true,
-                    horizontalInterval: (maxY - minY) / 4,
-                    verticalInterval: 1,
-                    getDrawingHorizontalLine: (_) =>
-                        const FlLine(color: Color(0xFFE8EDF4), strokeWidth: 1),
-                    getDrawingVerticalLine: (_) =>
-                        const FlLine(color: Color(0xFFF1F4F8), strokeWidth: 1),
-                  ),
-                  borderData: FlBorderData(show: false),
-                  titlesData: FlTitlesData(
-                    topTitles: const AxisTitles(
-                      sideTitles: SideTitles(showTitles: false),
-                    ),
-                    rightTitles: const AxisTitles(
-                      sideTitles: SideTitles(showTitles: false),
-                    ),
-                    leftTitles: const AxisTitles(
-                      sideTitles: SideTitles(showTitles: false),
-                    ),
-                    bottomTitles: AxisTitles(
-                      sideTitles: SideTitles(
-                        showTitles: true,
-                        interval: 1,
-                        reservedSize: 18,
-                        minIncluded: false,
-                        maxIncluded: false,
-                        getTitlesWidget: (v, meta) {
-                          if (v != v.roundToDouble()) {
-                            return const SizedBox.shrink();
-                          }
-                          final i = v.toInt();
-                          if (i < 0 || i >= data.length) {
-                            return const SizedBox.shrink();
-                          }
-                          return SideTitleWidget(
-                            meta: meta,
-                            space: 3,
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth:
-                                    meta.parentAxisSize / data.length * .95,
-                              ),
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  data[i].month,
-                                  style: const TextStyle(
-                                    fontFamily: 'Inter',
-                                    fontSize: 10,
-                                    color: AppColors.ustpMuted,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                  lineBarsData: [
-                    LineChartBarData(
-                      spots: List.generate(
-                        data.length,
-                        (i) => FlSpot(i.toDouble(), data[i].count.toDouble()),
-                      ),
-                      isCurved: false,
-                      color: AppColors.ustpNavy,
-                      barWidth: 1.5,
-                      dotData: FlDotData(
-                        show: true,
-                        getDotPainter: (_, __, ___, ____) => FlDotCirclePainter(
-                          radius: 2,
-                          color: AppColors.ustpWhite,
-                          strokeWidth: 1.2,
-                          strokeColor: AppColors.ustpNavy,
-                        ),
-                      ),
-                      belowBarData: BarAreaData(show: false),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Column(children: [
+                        Text(p.month.split(' ').first,
+                            style:
+                                const TextStyle(fontSize: 12, color: _muted)),
+                        Text('${p.count}',
+                            style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.ustpNavy))
+                      ])))
+          ])
+        ]));
+  }
+}
+
+Color _statusColor(String value) => switch (value) {
+      'Operational' || 'Configured' => const Color(0xff057857),
+      'Unavailable' => AppColors.error,
+      'Degraded' || 'Not Configured' => const Color(0xff995000),
+      _ => _muted
+    };
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow(this.label, this.value, {this.health = false});
+  final String label, value;
+  final bool health;
+  @override
+  Widget build(BuildContext context) {
+    final color = health ? _statusColor(value) : AppColors.ustpDark;
+    final name =
+        Text(label, style: const TextStyle(fontSize: 13, color: _muted));
+    final detail = Text(value,
+        style:
+            TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color));
+    return Container(
+        decoration:
+            const BoxDecoration(border: Border(top: BorderSide(color: _rule))),
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: MediaQuery.textScalerOf(context).scale(13) > 17
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [name, detail])
+            : Row(children: [
+                Expanded(flex: 3, child: name),
+                const SizedBox(width: 10),
+                Flexible(
+                    flex: 2,
+                    child: Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          if (health) ...[
+                            Icon(Icons.circle, size: 7, color: color),
+                            const SizedBox(width: 6)
+                          ],
+                          Flexible(
+                              child: DefaultTextStyle.merge(
+                                  textAlign: TextAlign.end, child: detail))
+                        ]))
+              ]));
   }
 }
 
@@ -451,72 +320,53 @@ class _SystemHealthCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final components = status?.components ?? const <String, String>{};
-    final isChecking = checking || status == null;
-
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 9),
-      decoration: _cardDecoration(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'System Health',
-                  style: TextStyle(
-                    fontFamily: 'Poppins',
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.ustpDark,
-                  ),
-                ),
-              ),
-              TextButton.icon(
-                onPressed: checking ? null : onCheck,
-                icon: const Icon(Icons.refresh_rounded, size: 12),
-                label: const Text('Check now'),
-                style: TextButton.styleFrom(
-                  minimumSize: Size.zero,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 2,
-                  ),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  textStyle: const TextStyle(fontFamily: 'Inter', fontSize: 8),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 3),
-          for (final name in SystemHealthStatus.dashboardServiceNames)
-            _HealthRow(
-              label: name,
-              status: isChecking ? 'Checking' : components[name] ?? 'Unknown',
-              healthy: const [
-                'Operational',
-                'Configured',
-                'Not monitored',
-              ].contains(components[name]),
-              checking:
-                  isChecking || (components[name] ?? 'Unknown') == 'Unknown',
-            ),
-          const SizedBox(height: 6),
-          Text(
-            status?.error ??
-                (status?.checkedAt == null
-                    ? 'Refreshes every minute'
-                    : 'Checked ${DateFormat('MMM d, h:mm a').format(status!.checkedAt!.toLocal())} · Refreshes every minute'),
-            style: const TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 9,
-              color: AppColors.ustpMuted,
-            ),
-          ),
-        ],
-      ),
-    );
+    final fresh = status?.isFreshAt(DateTime.now()) ?? false;
+    final overall = checking
+        ? 'Checking…'
+        : fresh
+            ? status!.overall
+            : 'Unknown';
+    final checked = status?.checkedAt?.toLocal();
+    return DashboardPanel(
+        title: 'System Health',
+        action: IconButton(
+            tooltip: 'Check now',
+            onPressed: checking ? null : onCheck,
+            icon: checking
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.refresh_rounded, color: AppColors.ustpNavy)),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (status?.error != null && !checking)
+            Text(status!.error!, style: const TextStyle(color: _muted))
+          else ...[
+            Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Text(overall,
+                    style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        color: _statusColor(overall)))),
+            for (final name in SystemHealthStatus.dashboardServiceNames)
+              _InfoRow(
+                  name,
+                  fresh
+                      ? status!.components[name] ?? 'Unknown'
+                      : checking
+                          ? 'Checking…'
+                          : 'Unknown',
+                  health: true),
+            if (checked != null)
+              Text(
+                  'Checked ${DateFormat('MMM d, h:mm a').format(checked)} · Refreshes every minute',
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(color: _muted))
+          ]
+        ]));
   }
 }
 
@@ -530,86 +380,33 @@ class _DatabaseOverviewCard extends StatelessWidget {
     final fresh = status?.isFreshAt(DateTime.now()) ?? false;
     final details = fresh ? status?.database : null;
     final mongoStatus = fresh ? status?.components['MongoDB'] : null;
-    final statusColor = switch (mongoStatus) {
-      'Operational' => AppColors.success,
-      'Unavailable' => AppColors.error,
-      'Degraded' => const Color(0xFF9A5700),
-      _ => AppColors.ustpMuted,
-    };
     final rows = [
-      ('MongoDB connection', mongoStatus ?? 'Unknown', statusColor),
-      (
-        'Storage and index allocation',
-        _bytes(details?.allocatedBytes),
-        AppColors.ustpDark
-      ),
+      ('MongoDB connection', mongoStatus ?? 'Unknown'),
+      ('Storage and index allocation', _bytes(details?.allocatedBytes)),
       (
         'Storage capacity',
-        _bytes(details?.capacityBytes, fallback: 'Not monitored'),
-        AppColors.ustpDark
+        _bytes(details?.capacityBytes, fallback: 'Not monitored')
       ),
-      (
-        'Available database storage',
-        _bytes(details?.availableBytes),
-        AppColors.ustpDark
-      ),
-      (
-        'Last successful backup',
-        _date(status?.database?.lastSuccessfulBackup),
-        AppColors.ustpDark
-      ),
+      ('Available database storage', _bytes(details?.availableBytes)),
+      ('Last successful backup', _date(status?.database?.lastSuccessfulBackup)),
       (
         'Last successful restoration test',
-        _date(status?.database?.lastSuccessfulRestorationTest),
-        AppColors.ustpDark
+        _date(status?.database?.lastSuccessfulRestorationTest)
       ),
     ];
 
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: _cardDecoration(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Database Overview',
-            style: TextStyle(
-              fontFamily: 'Poppins',
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: AppColors.ustpDark,
-            ),
-          ),
-          const SizedBox(height: 8),
-          for (final (label, value, color) in rows)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: Text(label, style: const TextStyle(fontSize: 11)),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    flex: 2,
-                    child: Text(
-                      value,
-                      textAlign: TextAlign.end,
-                      style: TextStyle(
-                        color: color,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
+    return DashboardPanel(
+        title: 'Database Overview',
+        child: !fresh
+            ? Text(
+                status == null
+                    ? 'Checking database…'
+                    : 'Database details are unavailable until the next successful health check.',
+                style: const TextStyle(color: _muted))
+            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                for (final (label, value) in rows)
+                  _InfoRow(label, value, health: label == 'MongoDB connection')
+              ]));
   }
 
   String _bytes(int? bytes, {String fallback = 'Unknown'}) {
@@ -628,64 +425,3 @@ class _DatabaseOverviewCard extends StatelessWidget {
   String _date(DateTime? date) =>
       date == null ? 'Not recorded' : DateFormat.yMMMd().format(date.toLocal());
 }
-
-class _HealthRow extends StatelessWidget {
-  const _HealthRow({
-    required this.label,
-    required this.status,
-    required this.healthy,
-    required this.checking,
-  });
-
-  final String label;
-  final String status;
-  final bool healthy;
-  final bool checking;
-  @override
-  Widget build(BuildContext context) {
-    final color = checking
-        ? AppColors.ustpMuted
-        : healthy
-            ? const Color(0xFF00A874)
-            : AppColors.error;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: const TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 9,
-                color: AppColors.ustpDark,
-              ),
-            ),
-          ),
-          Icon(Icons.circle, size: 7, color: color),
-          const SizedBox(width: 5),
-          SizedBox(
-            width: 90,
-            child: Text(
-              status,
-              textAlign: TextAlign.left,
-              style: TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 8.5,
-                color: color,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-BoxDecoration _cardDecoration() => BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(11),
-      border: Border.all(color: const Color(0xFFE3EAF2)),
-    );

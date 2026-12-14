@@ -1,4 +1,7 @@
+import '../../core/network/mobile_sync.dart';
 import 'dart:typed_data';
+import '../models/audit_results_page.dart';
+import '../models/auditee_dashboard_model.dart';
 import '../models/auditor_dashboard_model.dart';
 import 'package:dio/dio.dart';
 import '../../core/network/api_client.dart';
@@ -7,19 +10,23 @@ import '../models/assigned_audit_model.dart';
 import '../models/compliance_check_model.dart';
 
 class ComplianceRepository {
-  ComplianceRepository({Dio? dio}) : _dio = dio ?? ApiClient().dio;
+  ComplianceRepository({Dio? dio}) : _dio = dio ?? ApiClient.shared.dio;
 
   final Dio _dio;
   Future<Uint8List> auditFile(String id) async {
     final r = await _dio.get<List<int>>(
         '/api/v1/documents/${Uri.encodeComponent(id)}/download',
-        options: Options(responseType: ResponseType.bytes));
-    return Uint8List.fromList(r.data!);
+        options: ApiClient.downloadOptions());
+    return ApiClient.bytes(r.data!);
   }
 
-  Future<Map<String, dynamic>> evidenceFiles(String id, String item) async =>
-      ApiResponse.object((await _dio
-              .get('/api/v1/auditor/audits/$id/items/$item/auditee-evidence'))
+  Future<Map<String, dynamic>> evidenceFiles(String id, String item,
+          {int? knownVersion}) async =>
+      ApiResponse.object((await _dio.get(
+              '/api/v1/auditor/audits/$id/items/$item/auditee-evidence',
+              queryParameters: {
+            if (knownVersion != null) 'knownVersion': knownVersion
+          }))
           .data);
   Future<Map<String, dynamic>> carDetails(String id) async =>
       ApiResponse.object((await _dio.get('/api/v1/compliance-checks/$id',
@@ -72,10 +79,41 @@ class ComplianceRepository {
     );
   }
 
+  Future<AuditResultsPage> auditeeResults({
+    required String search,
+    required String result,
+    required String sort,
+    required int page,
+  }) async {
+    final response =
+        await _dio.get('/api/v1/auditee/my-findings', queryParameters: {
+      if (search.isNotEmpty) 'search': search,
+      if (result.isNotEmpty) 'result': result,
+      'sort': sort,
+      'page': page,
+    });
+    return AuditResultsPage.fromJson(response.data as Map<String, dynamic>);
+  }
+
+  Future<Map<String, dynamic>> linkedRequest(
+      String auditId, String requestId) async {
+    final response = await _dio.get('/api/v1/auditee/evidence-requests',
+        queryParameters: {'auditId': auditId, 'requestId': requestId});
+    return response.data as Map<String, dynamic>;
+  }
+
+  Future<AuditeeDashboard> auditeeDashboard(String cycle) async {
+    final response = await _dio
+        .get('/api/v1/auditee/metrics', queryParameters: {'cycle': cycle});
+    return MobileSync.dashboard(response,
+        () => AuditeeDashboard.fromJson(response.data as Map<String, dynamic>));
+  }
+
   Future<AuditorDashboard> auditorDashboard(String cycle) async {
     final response = await _dio
         .get('/api/v1/auditor/metrics', queryParameters: {'cycle': cycle});
-    return AuditorDashboard.fromJson(response.data as Map<String, dynamic>);
+    return MobileSync.dashboard(response,
+        () => AuditorDashboard.fromJson(response.data as Map<String, dynamic>));
   }
 
   Future<AssignedAuditsResponseModel> getAssignedAudits({

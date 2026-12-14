@@ -76,6 +76,63 @@ Future<String?> _name(BuildContext context, String title, String initial) {
           ]);
 }
 
+bool _inlineFile(QmsRow doc) => const {
+      'application/pdf',
+      'image/jpeg',
+      'image/png'
+    }.contains(doc['mimeType']);
+bool _canPreview(QmsRow doc) =>
+    doc['canDownload'] == true &&
+    doc['kind'] == null &&
+    doc.str('recordType', 'file') == 'file' &&
+    (_inlineFile(doc) ||
+        const {'docx', 'xlsx', 'pptx', 'pdf', 'jpg', 'jpeg', 'png'}.contains(
+            doc.str('originalName', doc.name).split('.').last.toLowerCase()));
+void _preview(BuildContext context, ArchiveRepository repo, QmsRow doc) {
+  if (!_canPreview(doc)) return;
+  previewBytes(
+      context,
+      () => repo.downloadArchive(doc.id, preview: _inlineFile(doc)),
+      doc.id,
+      doc.name);
+}
+
+Widget _history(String title, IconData icon, List<Widget> entries) =>
+    DashboardPanel(
+        child: ExpansionTile(
+            shape: const Border(),
+            collapsedShape: const Border(),
+            tilePadding: EdgeInsets.zero,
+            minTileHeight: 44,
+            leading: Icon(icon, color: _navy, size: 21),
+            title: Text(title,
+                style: const TextStyle(
+                    fontWeight: FontWeight.w700, fontSize: 15, color: _navy)),
+            children: [
+          for (var i = 0; i < entries.length; i++) ...[
+            const Divider(height: 1, color: Color(0xffe5ebf3)),
+            Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: entries[i])
+          ]
+        ]));
+Widget _entry(String title, String subtitle, {Widget? trailing}) =>
+    Row(children: [
+      Expanded(
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 5,
+              children: [
+            Text(title,
+                style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ustpDark)),
+            Text(subtitle, style: const TextStyle(fontSize: 12, color: _muted))
+          ])),
+      if (trailing != null) trailing
+    ]);
+
 class _Details extends StatefulWidget {
   const _Details(this.repo, this.row, this.details);
   final ArchiveRepository repo;
@@ -118,100 +175,163 @@ class _DetailsState extends State<_Details> {
         final doc = snapshot.data?.obj('data') ?? widget.row;
         final versions = snapshot.data?.rows('versions') ?? [];
         final activity = snapshot.data?.rows('activity') ?? [];
-        return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 12,
-            children: [
-              Text(doc.name,
-                  style: Theme.of(ctx)
-                      .textTheme
-                      .titleMedium
-                      ?.copyWith(color: _navy, fontWeight: FontWeight.w700)),
-              if (snapshot.connectionState == ConnectionState.waiting || busy)
-                const LinearProgressIndicator(),
-              if (snapshot.hasError)
-                const Text('Unable to load the full document history.'),
-              if (doc['canDownload'] == true)
-                Wrap(spacing: 8, children: [
-                  FilledButton.icon(
-                      onPressed: busy ? null : () => _run(doc),
-                      icon: const Icon(Icons.download_rounded),
-                      label: const Text('Download')),
-                  TextButton(
-                      onPressed: busy ? null : () => _run(doc, verify: true),
-                      child: const Text('Verify checksum'))
-                ]),
-              if (feedback.isNotEmpty)
-                Semantics(liveRegion: true, child: Text(feedback)),
-              for (final field in {
-                'File code': doc.str('fileCode'),
-                'Location': doc.str('location', doc.str('departmentName')),
-                'Record type': recordTypes[doc.str('recordType', 'file')] ?? '',
-                'Document class': doc.str('documentClass').replaceAll('_', ' '),
-                'Revision': doc
-                    .str('revisionState', doc.str('revisionKind'))
-                    .replaceAll('_', ' '),
-                'Document reference': doc.str('documentReference'),
-                'Physical location': doc.str('physicalLocation'),
-                'Description': doc.str('description'),
-                'Reference standard': doc.str('referenceStandard'),
-                'Uploaded by': doc.str('uploadedBy'),
-                'Date added': _date(doc.str('createdAt')),
-                'File size': doc['fileSize'] is num
-                    ? '${((doc["fileSize"] as num) / 1024).toStringAsFixed(1)} KB'
-                    : '',
-                'Visibility': doc.str('visibility')
-              }.entries)
-                if (field.value.isNotEmpty)
-                  Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(field.key,
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelMedium
-                                ?.copyWith(color: _muted)),
-                        SelectableText(field.value)
-                      ]),
-              if (doc['canRename'] == true)
-                OutlinedButton(
-                    onPressed: () async {
-                      final name =
-                          await _name(context, 'Rename document', doc.name);
-                      if (ctx.mounted && name != null) Navigator.pop(ctx, name);
-                    },
-                    child: const Text('Rename document')),
-              if (versions.isNotEmpty)
-                ExpansionTile(
-                    tilePadding: EdgeInsets.zero,
-                    title: const Text('Version history'),
-                    children: [
-                      for (final v in versions)
-                        ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(
-                                'Version ${v.str("versionNumber")} · ${v.name}'),
-                            subtitle: Text(_date(v.str('createdAt'))),
-                            trailing: v['canDownload'] == true
-                                ? IconButton(
-                                    tooltip: 'Download version',
-                                    onPressed: () => _run(v),
-                                    icon: const Icon(Icons.download_rounded))
-                                : null)
-                    ]),
-              if (activity.isNotEmpty)
-                ExpansionTile(
-                    tilePadding: EdgeInsets.zero,
-                    title: const Text('Activity'),
-                    children: [
-                      for (final a in activity)
-                        ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(a.str('action')),
-                            subtitle: Text(
-                                '${a.str("actor")} · ${_date(a.str("at"))}'))
-                    ])
-            ]);
+        return Scaffold(
+            backgroundColor: AppColors.ustpLight,
+            appBar: AppBar(
+                backgroundColor: _navy,
+                foregroundColor: Colors.white,
+                title: const Text('Document details',
+                    style:
+                        TextStyle(fontWeight: FontWeight.w700, fontSize: 18))),
+            body: SafeArea(
+                child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 12,
+                        children: [
+                          DashboardPanel(
+                              child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  spacing: 12,
+                                  children: [
+                                Row(children: [
+                                  const Icon(Icons.description_outlined,
+                                      color: _navy, size: 26),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                      child: Text(doc.name,
+                                          style: const TextStyle(
+                                              color: _navy,
+                                              fontSize: 17,
+                                              fontWeight: FontWeight.w700)))
+                                ]),
+                                if (snapshot.connectionState ==
+                                        ConnectionState.waiting ||
+                                    busy)
+                                  const LinearProgressIndicator(),
+                                if (snapshot.hasError)
+                                  const Text(
+                                      'Unable to load the full document history.'),
+                                if (doc['canDownload'] == true) ...[
+                                  Wrap(spacing: 8, runSpacing: 6, children: [
+                                    if (_canPreview(doc))
+                                      FilledButton.icon(
+                                          onPressed: busy
+                                              ? null
+                                              : () => _preview(
+                                                  ctx, widget.repo, doc),
+                                          icon: const Icon(
+                                              Icons.visibility_outlined,
+                                              size: 19),
+                                          label: const Text('Preview')),
+                                    OutlinedButton.icon(
+                                        onPressed:
+                                            busy ? null : () => _run(doc),
+                                        icon: const Icon(Icons.download_rounded,
+                                            size: 19),
+                                        label: const Text('Download'))
+                                  ]),
+                                  Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: TextButton.icon(
+                                          onPressed: busy
+                                              ? null
+                                              : () => _run(doc, verify: true),
+                                          icon: const Icon(
+                                              Icons.verified_user_outlined,
+                                              size: 18),
+                                          label: const Text('Verify checksum')))
+                                ],
+                                if (feedback.isNotEmpty)
+                                  Semantics(
+                                      liveRegion: true, child: Text(feedback))
+                              ])),
+                          DashboardPanel(
+                              title: 'File information',
+                              child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  spacing: 12,
+                                  children: [
+                                    for (final field in {
+                                      'File code': doc.str('fileCode'),
+                                      'Location': doc.str('location',
+                                          doc.str('departmentName')),
+                                      'Record type': recordTypes[
+                                              doc.str('recordType', 'file')] ??
+                                          '',
+                                      'Document class': doc
+                                          .str('documentClass')
+                                          .replaceAll('_', ' '),
+                                      'Revision': doc
+                                          .str('revisionState',
+                                              doc.str('revisionKind'))
+                                          .replaceAll('_', ' '),
+                                      'Document reference':
+                                          doc.str('documentReference'),
+                                      'Physical location':
+                                          doc.str('physicalLocation'),
+                                      'Description': doc.str('description'),
+                                      'Reference standard':
+                                          doc.str('referenceStandard'),
+                                      'Uploaded by': doc.str('uploadedBy'),
+                                      'Date added': _date(doc.str('createdAt')),
+                                      'File size': doc['fileSize'] is num
+                                          ? '${((doc["fileSize"] as num) / 1024).toStringAsFixed(1)} KB'
+                                          : '',
+                                      'Visibility': doc.str('visibility')
+                                    }.entries)
+                                      if (field.value.isNotEmpty)
+                                        Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(field.key,
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .labelMedium
+                                                      ?.copyWith(
+                                                          color: _muted)),
+                                              SelectableText(field.value)
+                                            ]),
+                                    if (doc['canRename'] == true)
+                                      OutlinedButton(
+                                          onPressed: () async {
+                                            final name = await _name(context,
+                                                'Rename document', doc.name);
+                                            if (ctx.mounted && name != null)
+                                              Navigator.pop(ctx, name);
+                                          },
+                                          child: const Text('Rename document')),
+                                  ])),
+                          if (versions.isNotEmpty)
+                            _history('Version history', Icons.history_rounded, [
+                              for (final v in versions)
+                                _entry(
+                                    'Version ${v.str("versionNumber")} · ${v.name}',
+                                    _date(v.str('createdAt')),
+                                    trailing: v['canDownload'] == true
+                                        ? IconButton(
+                                            tooltip: 'Download version',
+                                            onPressed:
+                                                busy ? null : () => _run(v),
+                                            icon: const Icon(
+                                                Icons.download_rounded,
+                                                color: _navy))
+                                        : null)
+                            ]),
+                          if (activity.isNotEmpty)
+                            _history('Activity', Icons.timeline_rounded, [
+                              for (final a in activity)
+                                _entry(
+                                    a.str('action'),
+                                    [a.str('actor'), _date(a.str('at'))]
+                                        .where((v) => v.isNotEmpty)
+                                        .join(' · '))
+                            ])
+                        ]))));
       });
 }
 

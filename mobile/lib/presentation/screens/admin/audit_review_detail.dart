@@ -9,8 +9,23 @@ class _ReviewDetail extends StatefulWidget {
   State<_ReviewDetail> createState() => _ReviewDetailState();
 }
 
-class _ReviewDetailState extends State<_ReviewDetail> {
+class _ReviewDetailState extends State<_ReviewDetail>
+    with LiveScreen<_ReviewDetail> {
+  @override
+  Future<void> refreshVisible() => refreshFuture(() => _detail,
+      () => widget.repository.detail(widget.id), (next) => _detail = next);
   late Future<_ReviewData> _detail = widget.repository.detail(widget.id);
+
+  Future<void> _act(_ReviewData detail, [_ReviewData? item]) async {
+    final result = await Navigator.push<String>(
+        context,
+        MaterialPageRoute(
+            fullscreenDialog: true,
+            builder: (_) => _ReviewAction(detail, widget.repository, item)));
+    if (!mounted || result == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result)));
+    await _refresh();
+  }
 
   Future<void> _refresh() async {
     final next = widget.repository.detail(widget.id);
@@ -62,12 +77,35 @@ class _ReviewDetailState extends State<_ReviewDetail> {
                 ],
               ),
             ),
+            bottomNavigationBar: ['submitted', 'accepted']
+                    .contains(detail.text('status'))
+                ? SafeArea(
+                    minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                    child: detail.object('snapshot').text('id').isEmpty ||
+                            detail['version'] == null
+                        ? const Text(
+                            'The result version is unavailable. Refresh the checklist before reviewing.')
+                        : FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 48),
+                                shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14))),
+                            onPressed:
+                                snapshot.connectionState == ConnectionState.done
+                                    ? () => _act(detail)
+                                    : null,
+                            icon: const Icon(Icons.fact_check_outlined),
+                            label: Text(detail['status'] == 'submitted'
+                                ? 'Review decision'
+                                : 'Deliberation')))
+                : null,
             body: TabBarView(children: [
               RefreshIndicator.adaptive(
                   onRefresh: _refresh,
                   child: _ReviewList(_checklist(context, detail))),
-              _ReviewList(_evidence(context, detail)),
-              _ReviewList(_findings(context, detail)),
+              _ReviewList(_evidence(context, detail, widget.repository)),
+              _ReviewList(_findings(context, detail, widget.repository,
+                  (item) => _act(detail, item))),
               _ReviewList(_history(context, detail)),
             ]),
           ),
@@ -80,7 +118,7 @@ class _ReviewDetailState extends State<_ReviewDetail> {
 List<Widget> _checklist(BuildContext context, _ReviewData detail) {
   final progress = detail.object('progress');
   final number = detail.object('snapshot').text('number');
-  final status = detail.text('status');
+
   return [
     _ReviewCard([
       Text(detail.text('code'), style: Theme.of(context).textTheme.labelLarge),
@@ -114,14 +152,6 @@ List<Widget> _checklist(BuildContext context, _ReviewData detail) {
       AuditCounts(
           progress.number('N'), progress.number('C'), progress.number('O')),
       Text("Linked CARs ${detail.number('linkedCars')}"),
-      if (status == 'submitted' || status == 'accepted')
-        OutlinedButton.icon(
-          onPressed: () => _openWebReview(context, detail),
-          icon: const Icon(Icons.open_in_new_rounded),
-          label: Text(status == 'submitted'
-              ? 'Review decision on web'
-              : 'Deliberation on web'),
-        ),
     ]),
     _title(context, 'Checklist Evaluation'),
     if (detail.records('items').isEmpty)
@@ -148,27 +178,35 @@ List<Widget> _checklist(BuildContext context, _ReviewData detail) {
   ];
 }
 
-List<Widget> _evidence(BuildContext context, _ReviewData detail) => [
-      _title(context, 'Evidence Reviewed'),
+List<Widget> _evidence(
+        BuildContext context, _ReviewData detail, AuditReviewRepository repo) =>
+    [
       _ReviewCard([
-        _title(context, 'Authorized evidence references'),
+        Row(children: [
+          Expanded(child: _title(context, 'Evidence files')),
+          EvidenceCount(detail.records('attachments').length)
+        ]),
         if (detail.records('attachments').isEmpty)
           const Text(
               'No linked files are available within your archive permissions.'),
-        for (final entry in detail.records('attachments'))
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(entry.text('name')),
-            subtitle: Text(entry['canDownload'] == true
-                ? 'Open review on web for downloads'
-                : 'Download not authorized'),
-            trailing: entry['canDownload'] == true
-                ? const Icon(Icons.open_in_new_rounded)
-                : null,
-            onTap: entry['canDownload'] == true
-                ? () => _openWebReview(context, detail)
-                : null,
-          ),
+        Column(children: [
+          for (final (index, entry)
+              in detail.records('attachments').indexed) ...[
+            if (index > 0) EvidenceFileRow.divider,
+            EvidenceFileRow(
+                name: entry.text('name', entry.text('fileName', 'Evidence')),
+                fileName: entry.text('fileName', entry.text('name')),
+                open:
+                    entry['canDownload'] == true && entry.text('id').isNotEmpty
+                        ? () => previewBytes(
+                            context,
+                            () => repo.files.auditFile(entry.text('id')),
+                            entry.text('id'),
+                            entry.text('fileName', entry.text('name')),
+                            allowSave: true)
+                        : null),
+          ],
+        ]),
       ]),
       _title(context, 'Submitted evidence responses'),
       if (detail.records('evidenceRequests').isEmpty)
@@ -179,7 +217,16 @@ List<Widget> _evidence(BuildContext context, _ReviewData detail) => [
               context,
               entry.text(
                   'title', entry.text('description', 'Evidence request'))),
-          Text(entry.text('status', 'Not recorded').replaceAll('_', ' ')),
+          EvidenceStatus({
+            'status': entry['status'],
+            'statusLabel': switch (entry['status']) {
+              'reviewed' => 'Reviewed',
+              'response_submitted' => 'Response submitted',
+              'needs_information' => 'More information requested',
+              'requested' => 'Awaiting response',
+              _ => entry.text('status', 'Not recorded').replaceAll('_', ' '),
+            }
+          }),
           if (entry.records('responses').isEmpty)
             const Text('No submitted responses recorded.'),
           for (final response in entry.records('responses')) ...[
@@ -209,9 +256,10 @@ List<Widget> _evidence(BuildContext context, _ReviewData detail) => [
         ]),
     ];
 
-List<Widget> _findings(BuildContext context, _ReviewData detail) {
-  final items =
-      detail.records('items').where((item) => item.text('finding').isNotEmpty);
+List<Widget> _findings(BuildContext context, _ReviewData detail,
+    AuditReviewRepository repo, ValueChanged<_ReviewData> prepare) {
+  final items = detail.records('items').where(
+      (item) => item.text('finding').isNotEmpty || item['result'] == 'N');
   return [
     _title(context, 'Findings and Corrective Actions'),
     if (items.isEmpty) const Text('No checklist findings recorded.'),
@@ -219,7 +267,30 @@ List<Widget> _findings(BuildContext context, _ReviewData detail) {
       _ReviewCard([
         _title(context, item.text('question', 'Question not recorded')),
         auditBadge(item["result"], _result(item)),
-        Text(item.text('finding')),
+        Text(item.text('finding', 'No finding recorded')),
+        if (detail['status'] == 'accepted' &&
+            item['result'] == 'N' &&
+            detail.object('snapshot').isNotEmpty) ...[
+          if (item.object('car').isNotEmpty)
+            ListTile(
+                contentPadding: EdgeInsets.zero,
+                title:
+                    Text(item.object('car').text('code', 'Review CAR Part 1')),
+                subtitle: Text(item.object('car').text('label')),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => openReviewCar(
+                    context, repo.cars, item.object('car').text('id'))),
+          if (item.object('car').isEmpty ||
+              item.object('car')['needsOwner'] == true)
+            if (detail.object('deliberation').records('decisions').any((d) =>
+                d['itemId'] == item['id'] && d['decision'] == 'confirmed'))
+              OutlinedButton(
+                  onPressed: () => prepare(item),
+                  child: const Text('Create or link CAR'))
+            else
+              const Text(
+                  'Confirm this finding in Deliberation and save the draft to assign a CAR.'),
+        ],
       ]),
     Text(
         "${detail.number('linkedCars')} checklist-linked CARs in Corrective Monitoring."),
@@ -227,35 +298,130 @@ List<Widget> _findings(BuildContext context, _ReviewData detail) {
 }
 
 List<Widget> _history(BuildContext context, _ReviewData detail) => [
-      _title(context, 'Submission and Review History'),
-      if (detail.records('history').isEmpty)
-        const Text('No submission or review history recorded.'),
-      for (final event in detail.records('history'))
-        _ReviewCard([
-          _ReviewExpansion(
-              _line(event, ['action', 'date']).replaceAll('_', ' '), [
-            _ReviewFact('Actor', event.text('actor', 'Account unavailable')),
-            if (event.text('notes').isNotEmpty) Text(event.text('notes')),
-            if (event.object('previousAssignment').isNotEmpty) ...[
-              _title(context, 'Previous assignment'),
-              ..._facts(event.object('previousAssignment'), {
-                'title': 'Audit title',
-                'schedule': 'Schedule',
-                'scope': 'Scope',
-                'criteria': 'Criteria',
-              }),
-            ],
-            if (event.records('previousItems').isNotEmpty) ...[
-              _title(context, 'Previous evaluation snapshot'),
-              for (final item in event.records('previousItems')) ...[
-                const Divider(),
-                Text(item.text('question', 'Question not recorded')),
-                ..._itemText(item),
-              ],
-            ],
+      _ReviewCard([
+        _title(context, 'Submission and Review History'),
+        if (detail.records('history').isEmpty)
+          const Text('No submission or review history recorded.')
+        else
+          HistoryTimeline(events: [
+            for (final event in detail.records('history'))
+              CarHistoryEvent(
+                title: assignmentActionLabel(event.text('action')),
+                date: null,
+                dateLabel: event.text('date', 'Not recorded'),
+                actor: event.text('actor', 'Account unavailable'),
+                remarks: event.text('notes'),
+                current: false,
+                completed: true,
+                details: event.object('previousAssignment').isEmpty &&
+                        event.records('previousItems').isEmpty
+                    ? null
+                    : _PreviousDetails(event),
+              ),
           ]),
-        ]),
+      ]),
     ];
+
+class _PreviousDetails extends StatelessWidget {
+  const _PreviousDetails(this.event);
+  final _ReviewData event;
+
+  @override
+  Widget build(BuildContext context) {
+    final assignment = event.object('previousAssignment');
+    final items = event.records('previousItems');
+    final label = assignment.isEmpty
+        ? 'Previous evaluation'
+        : items.isEmpty
+            ? 'Previous assignment'
+            : 'Previous details';
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: const EdgeInsets.only(bottom: 4),
+      shape: const Border(),
+      collapsedShape: const Border(),
+      iconColor: AppColors.ustpNavy,
+      collapsedIconColor: AppColors.ustpMuted,
+      expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+      expansionAnimationStyle: MediaQuery.disableAnimationsOf(context)
+          ? AnimationStyle.noAnimation
+          : null,
+      title: Text(label,
+          style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: AppColors.ustpNavy)),
+      children: [
+        Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              if (assignment.isNotEmpty)
+                _SnapshotSection([
+                  if (items.isNotEmpty)
+                    const Text('Assignment',
+                        style: TextStyle(fontWeight: FontWeight.w600)),
+                  ..._facts(assignment, {
+                    'title': 'Audit title',
+                    'schedule': 'Schedule',
+                    'auditorId': 'Auditor ID',
+                    'scope': 'Scope',
+                    'criteria': 'Criteria'
+                  }),
+                ]),
+              for (final (index, item) in items.indexed)
+                _SnapshotSection([
+                  Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        Text('Item ${index + 1} of ${items.length}',
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelMedium
+                                ?.copyWith(
+                                    color: AppColors.ustpMuted,
+                                    fontWeight: FontWeight.w600)),
+                        auditBadge(
+                            _result(item) == 'Pending'
+                                ? 'pending'
+                                : item['result'],
+                            _result(item)),
+                      ]),
+                  Text(item.text('question', 'Question not recorded'),
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.ustpDark,
+                          height: 1.35)),
+                  ..._facts(item, {
+                    'reference': 'Reference',
+                    'remarks': 'Auditor remarks',
+                    'finding': 'Finding'
+                  }),
+                ]),
+            ]),
+      ],
+    );
+  }
+}
+
+class _SnapshotSection extends StatelessWidget {
+  const _SnapshotSection(this.children);
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+            color: AppColors.ustpLight,
+            borderRadius: BorderRadius.circular(13)),
+        child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: children),
+      );
+}
 
 class _ReviewExpansion extends StatelessWidget {
   const _ReviewExpansion(this.title, this.children);
@@ -283,7 +449,9 @@ List<Widget> _facts(_ReviewData row, Map<String, String> fields) => [
     ];
 
 List<Widget> _evidenceEntry(_ReviewData row, String label) => [
-      Text(row.text('method', label),
+      Text(
+          evidenceMethods[row.text('method')] ??
+              row.text('method', label).replaceAll('-', ' '),
           style: const TextStyle(fontWeight: FontWeight.w600)),
       ..._facts(row, {
         'reference': 'Reference',
@@ -304,12 +472,3 @@ String _result(_ReviewData item) => switch (item['result']) {
       'O' => 'Observation',
       _ => 'Pending',
     };
-
-void _openWebReview(BuildContext context, _ReviewData detail) {
-  final query = Uri(queryParameters: {
-    'view': 'reviews',
-    'status': detail.text('status'),
-    'search': detail.text('code'),
-  }).query;
-  openAdminPortal(context, '/audits?$query');
-}

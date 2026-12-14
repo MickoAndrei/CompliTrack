@@ -32,7 +32,20 @@ Route::prefix('v1')->group(function () {
     Route::post('/auth/reset-password', [AuthController::class, 'resetPassword']);
     Route::post('/auth/password-reset-status', [AuthController::class, 'resetStatus'])->middleware('throttle:60,1');
 
-    Route::middleware(['auth:sanctum,api', EnsureUserIsActive::class, \App\Http\Middleware\SystemAccess::class])->group(function () {
+    Route::middleware(['auth:sanctum,api', EnsureUserIsActive::class, \App\Http\Middleware\SystemAccess::class, \App\Http\Middleware\MobileSync::class])->group(function () {
+        Route::middleware('role:3')->get('/auditee/my-findings', [\App\Http\Controllers\Web\AuditeeController::class, 'results']);
+        Route::middleware('role:3')->prefix('auditee/finding-details/{id}')
+            ->where(['id' => '[a-fA-F0-9]{24}'])->group(function () {
+                Route::post('/acknowledge-part-1', [\App\Http\Controllers\Web\AuditeeController::class, 'acknowledgePart1']);
+                Route::post('/corrective-action', [\App\Http\Controllers\Web\AuditeeController::class, 'correctivePlan']);
+            });
+        Route::middleware('role:3')->prefix('auditee/evidence-requests/{id}/{requestId}')
+            ->where(['id' => '[a-fA-F0-9]{24}', 'requestId' => '[a-fA-F0-9-]{36}'])->group(function () {
+                Route::get('/', [\App\Http\Controllers\Web\AuditeeController::class, 'requestDetails']);
+                Route::post('/', [\App\Http\Controllers\Web\AuditeeController::class, 'respond']);
+            });
+        Route::middleware('role:3')->get('/auditee/metrics', [\App\Http\Controllers\Web\AuditeeController::class, 'dashboard']);
+        Route::middleware('role:3')->get('/auditee/evidence-requests', [\App\Http\Controllers\Web\AuditeeController::class, 'requests']);
         Route::get('/auth/me', [AuthController::class, 'me']);
         Route::patch('/auth/profile', [\App\Http\Controllers\Web\ProfileController::class, 'updateProfile']);
         Route::get('/organizations', [\App\Http\Controllers\Api\V1\OrganizationController::class, 'index']);
@@ -65,6 +78,9 @@ Route::prefix('v1')->group(function () {
             Route::get('/admin/cars/{id}', [\App\Http\Controllers\Web\AtlWorkspaceController::class, 'carDetail'])->where('id', '[a-fA-F0-9]{24}');
             Route::get('/admin/audit-reviews', [\App\Http\Controllers\Web\AuditController::class, 'reviewQueueJson']);
             Route::get('/admin/audit-reviews/{id}', [\App\Http\Controllers\Web\AuditController::class, 'reviewJson']);
+            Route::post('/admin/audit-reviews/{id}/decision', [\App\Http\Controllers\Web\AuditController::class, 'mobileReviewDecision']);
+            Route::post('/admin/audit-reviews/{id}/deliberation', [\App\Http\Controllers\Web\AuditController::class, 'deliberate']);
+            Route::post('/admin/audit-reviews/{id}/cars', [\App\Http\Controllers\Web\AuditController::class, 'prepareCar']);
         });
         Route::middleware(['role:0', 'throttle:60,1'])->group(function () {
             Route::get('/designation-references', [\App\Http\Controllers\Api\V1\DesignationReferenceController::class, 'index']);

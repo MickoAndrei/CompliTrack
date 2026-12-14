@@ -1,3 +1,4 @@
+import '../../../core/services/mobile_telemetry.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -24,7 +25,15 @@ class ReportsViewScreen extends StatefulWidget {
   State<ReportsViewScreen> createState() => _ReportsViewScreenState();
 }
 
-class _ReportsViewScreenState extends State<ReportsViewScreen> {
+class _ReportsViewScreenState extends State<ReportsViewScreen>
+    with LiveScreen<ReportsViewScreen> {
+  @override
+  Future<void> refreshVisible() async {
+    if (_saving) return;
+    await refreshFuture(() => _report, () => _repository.annual(_year, _plan),
+        (next) => _report = next);
+  }
+
   late final _repository = widget.repository ?? ReportRepository();
   final _top = BackToTopController();
   int _year = DateTime.now().year;

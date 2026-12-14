@@ -1,3 +1,5 @@
+import 'package:provider/provider.dart';
+import 'package:complitrack/core/services/mobile_telemetry.dart';
 import 'package:complitrack/data/repositories/notification_repository.dart';
 import 'package:complitrack/presentation/widgets/ustp_app_bar.dart';
 import 'package:complitrack/presentation/widgets/ustp_logo.dart';
@@ -51,13 +53,17 @@ void main() {
       ));
     }));
     final repository = NotificationRepository(dio: dio);
-    await tester.pumpWidget(MaterialApp(
-      home: Center(
-          child: UstpNotificationButton(
-        repository: repository,
-        onPressed: () {},
-      )),
-    ));
+    final telemetry = MobileTelemetry()..start(realtime: false);
+
+    await tester.pumpWidget(Provider<MobileTelemetry?>.value(
+        value: telemetry,
+        child: MaterialApp(
+          home: Center(
+              child: UstpNotificationButton(
+            repository: repository,
+            onPressed: () {},
+          )),
+        )));
     await tester.pumpAndSettle();
     expect(find.text('99+'), findsOneWidget);
     expect(find.byTooltip('Notifications, 121 unread'), findsOneWidget);
@@ -77,6 +83,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(await markedRead, isTrue);
     expect(find.byType(Badge), findsNothing);
+    telemetry.dispose();
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

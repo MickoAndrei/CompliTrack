@@ -1,3 +1,4 @@
+import '../../../core/services/mobile_telemetry.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -20,7 +21,13 @@ class DocumentsRestrictedScreen extends StatefulWidget {
       _DocumentsRestrictedScreenState();
 }
 
-class _DocumentsRestrictedScreenState extends State<DocumentsRestrictedScreen> {
+class _DocumentsRestrictedScreenState extends State<DocumentsRestrictedScreen>
+    with LiveScreen<DocumentsRestrictedScreen> {
+  @override
+  Future<void> refreshVisible() async {
+    if (!_isRefreshing && !_isCheckingIntegrity) await _loadStorageHealth();
+  }
+
   late final SystemHealthRepository _healthRepository;
 
   bool _isRefreshing = false;

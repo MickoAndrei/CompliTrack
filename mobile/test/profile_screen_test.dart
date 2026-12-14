@@ -10,7 +10,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 class _Auth extends AuthRepository {
-  _Auth(this.role);
+  _Auth(this.role, {this.office = 'Quality Assurance', this.department});
+  final String office;
+  final String? department;
   final int role;
   @override
   Future<({String? token, int? roleId, UserModel? user})>
@@ -24,9 +26,13 @@ class _Auth extends AuthRepository {
                 email: 'averylongemailaddress@example.com',
                 roleId: role,
                 roleSlug: RoleHelper.getRoleSlug(role),
-                officeName: 'Quality Assurance',
+                officeName: '',
+                departmentId: department == null ? null : 'unit',
                 isActive: true)
           );
+  @override
+  Future<List<String>> profileAssignment(String userId) async =>
+      [if (department != null) department!, office];
   @override
   Future<Uint8List?> fetchAvatar() async => null;
   @override
@@ -38,6 +44,25 @@ class _Auth extends AuthRepository {
 void main() {
   setUp(() =>
       dotenv.loadFromString(envString: 'COMPLITRACK_API_URL=http://localhost'));
+  testWidgets('omit unassigned units and show a department only once',
+      (tester) async {
+    for (final assigned in [false, true]) {
+      await tester.pumpWidget(ChangeNotifierProvider(
+          key: ValueKey(assigned),
+          create: (_) => AuthProvider(
+              authRepository: _Auth(2,
+                  office:
+                      assigned ? 'Department of Information Technology' : '  ',
+                  department: assigned ? 'Information Technology' : null)),
+          child: const MaterialApp(home: ProfileScreen())));
+      await tester.pumpAndSettle();
+      expect(find.text('Department / office'),
+          assigned ? findsOneWidget : findsNothing);
+      if (assigned)
+        expect(
+            find.text('Department of Information Technology'), findsOneWidget);
+    }
+  });
   for (var role = 0; role <= 3; role++) {
     testWidgets('Profile for ${RoleHelper.getRoleName(role)} at 320px',
         (tester) async {
@@ -52,6 +77,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(RoleHelper.getRoleName(role)), findsOneWidget);
       expect(find.text('Quality Assurance'), findsOneWidget);
+      expect(find.text('Profile'), findsNothing);
+      expect(find.text('Department / office'), findsOneWidget);
       Future<void> tap(Finder f) async {
         await tester.ensureVisible(f);
         await tester.pumpAndSettle();
@@ -85,6 +112,7 @@ void main() {
       await tap(find.byTooltip('Close'));
       await tester.ensureVisible(find.text('Log Out'));
       await tester.pumpAndSettle();
+      expect(find.text('Settings'), role == 0 ? findsNothing : findsOneWidget);
       expect(find.text('System Settings'),
           role == 0 ? findsOneWidget : findsNothing);
       expect(tester.takeException(), isNull);

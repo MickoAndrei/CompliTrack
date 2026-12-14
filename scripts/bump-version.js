@@ -26,11 +26,11 @@ const major = Number(majorText);
 const minor = Number(minorText);
 const patch = Number(patchText);
 const commitMessage = process.env.VERSION_COMMIT_MESSAGE ?? '';
-const bump = /#major\b/i.test(commitMessage)
-  ? 'major'
-  : /#minor\b/i.test(commitMessage)
-    ? 'minor'
-    : 'patch';
+const markers = new Set(commitMessage.toLowerCase().match(/#(?:major|minor|patch)\b/g));
+if (markers.size > 1) {
+  throw new Error(`Conflicting version markers: ${[...markers].join(', ')}. Use only one of #major, #minor or #patch.`);
+}
+const bump = [...markers][0]?.slice(1) ?? 'minor';
 
 let nextVersion;
 if (bump === 'major') {

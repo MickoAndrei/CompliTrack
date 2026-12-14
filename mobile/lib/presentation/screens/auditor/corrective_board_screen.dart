@@ -1,6 +1,10 @@
+import '../../widgets/car_summary.dart';
+import '../../widgets/car_sections.dart';
+import '../../widgets/car_history.dart';
+import '../../../core/services/mobile_telemetry.dart';
 import 'package:go_router/go_router.dart';
 import '../../navigation/auditor_shell.dart';
-import 'audit_file_preview.dart';
+import 'car_evidence.dart';
 import 'audit_forms.dart';
 import 'dart:async';
 import '../../../core/utils/date_formatter.dart';
@@ -41,7 +45,14 @@ class CorrectiveBoardScreen extends StatefulWidget {
   State<CorrectiveBoardScreen> createState() => _CorrectiveBoardScreenState();
 }
 
-class _CorrectiveBoardScreenState extends State<CorrectiveBoardScreen> {
+class _CorrectiveBoardScreenState extends State<CorrectiveBoardScreen>
+    with LiveScreen<CorrectiveBoardScreen> {
+  @override
+  Future<void> refreshVisible() async {
+    if (!_loading && _debounce?.isActive != true && !_sending)
+      await _refresh(quiet: true);
+  }
+
   bool _sending = false;
   Future<void> _act(Map row) async {
     if (_sending) return;
@@ -70,6 +81,7 @@ class _CorrectiveBoardScreenState extends State<CorrectiveBoardScreen> {
               : plan
                   ? 'Submit review'
                   : 'Record verification',
+          useRootNavigator: true,
           summary:
               "${d['auditeeName']} · ${d['departmentName']}\n${d['finding']}",
           details:
@@ -90,21 +102,20 @@ class _CorrectiveBoardScreenState extends State<CorrectiveBoardScreen> {
                 Text([r['method'], r['reference'], r['notes']]
                     .whereType<String>()
                     .join(' · ')),
-              for (final f in d['evidence'] ?? [])
-                ListTile(
-                    title:
-                        Text(f['fileName'] ?? f['title'] ?? 'File restricted'),
-                    onTap: f['canDownload'] == true
-                        ? () => previewFile(context, _repository, f['id'],
-                            f['fileName'] ?? 'Evidence')
-                        : null),
+              if ((d['evidence'] ?? []).isNotEmpty)
+                CarEvidenceFiles(files: d['evidence'], repository: _repository),
             ],
             const SizedBox(height: 16)
           ]),
+          planReview: plan,
+          verification: !release && !plan,
           fields: release
               ? {}
               : plan
-                  ? {'decision': 'Decision', 'remarks': 'Review comments'}
+                  ? {
+                      'decision': 'Decision',
+                      'remarks': 'Comments (required for return)'
+                    }
                   : {
                       'method': 'Verification method',
                       'result': 'Outcome',
@@ -127,6 +138,7 @@ class _CorrectiveBoardScreenState extends State<CorrectiveBoardScreen> {
       if (answer['result'] == 'fail') {
         final further = await auditForm(
             context, 'Further action', 'Return to auditee',
+            useRootNavigator: true,
             fields: const {'additionalAction': 'Further action required'});
         if (further == null || !mounted) return;
         answer.addAll(further);
@@ -206,27 +218,38 @@ class _CorrectiveBoardScreenState extends State<CorrectiveBoardScreen> {
     super.dispose();
   }
 
-  Future<void> _refresh({bool more = false}) async {
+  Future<void> _refresh({bool more = false, bool quiet = false}) async {
     _debounce?.cancel();
     final token = ++_request;
     setState(() {
       _loading = true;
       _failed = false;
-      if (!more) {
+      if (!more && !quiet) {
         _rows.clear();
         _page = 0;
       }
     });
     try {
-      final data = await _repository.getCorrectiveActions(
-          page: _page + 1,
-          search: _search.text.trim(),
-          departmentId: _department,
-          status: _status,
-          sort: _sort);
+      Future<Map<String, dynamic>> fetch(int page) =>
+          _repository.getCorrectiveActions(
+              page: page,
+              search: _search.text.trim(),
+              departmentId: _department,
+              status: _status,
+              sort: _sort);
+      var data = await fetch(more ? _page + 1 : 1);
       if (!mounted || token != _request) return;
+      final rows = [...data['data']];
+      for (var i = 2;
+          quiet && i <= _page && i <= data['meta']['lastPage'];
+          i++) {
+        data = await fetch(i);
+        if (!mounted || token != _request) return;
+        rows.addAll(data['data']);
+      }
       final meta = data['meta'];
       setState(() {
+        if (!more) _rows.clear();
         _summary = data['summary'];
         _total = meta['total'];
         _page = meta['currentPage'];
@@ -237,7 +260,7 @@ class _CorrectiveBoardScreenState extends State<CorrectiveBoardScreen> {
           ..addAll({for (final d in data['departments']) d['id']: d['name']});
         if (chosen != null) _departments.putIfAbsent(_department, () => chosen);
         final ids = _rows.map((r) => r['_id']).toSet();
-        for (final row in data['data']) {
+        for (final row in rows) {
           if (ids.add(row['_id'])) _rows.add(row);
         }
         _loading = false;
@@ -245,7 +268,7 @@ class _CorrectiveBoardScreenState extends State<CorrectiveBoardScreen> {
     } catch (_) {
       if (mounted && token == _request)
         setState(() {
-          _failed = true;
+          _failed = !quiet || _page == 0;
           _loading = false;
         });
     }
@@ -462,8 +485,7 @@ class _CorrectiveBoardScreenState extends State<CorrectiveBoardScreen> {
 
 String? _action(Map row) {
   if (row['releasePending'] == true) return 'Send to auditee';
-  if (row['pendingPlan'] == true && row['canReviewPlan'] != false)
-    return 'Review action plan';
+  if (row['canReviewPlan'] == true) return 'Review action plan';
   if (row['canVerify'] == true) return 'Verify correction';
   return null;
 }
@@ -560,12 +582,17 @@ class _CarDetails extends StatefulWidget {
   State<_CarDetails> createState() => _CarDetailsState();
 }
 
-class _CarDetailsState extends State<_CarDetails> {
+class _CarDetailsState extends State<_CarDetails> with LiveScreen<_CarDetails> {
+  @override
+  Future<void> refreshVisible() => refreshFuture(() => _request,
+      () => widget.repository.carDetails(widget.id), (next) => _request = next);
   late Future<Answers> _request = widget.repository.carDetails(widget.id);
   Widget section(String title, Map source, Map<String, String> labels) {
     final entries = labels.entries
         .where((e) => source[e.key]?.toString().trim().isNotEmpty == true);
-    if (entries.isEmpty) return const SizedBox.shrink();
+    if (entries.isEmpty)
+      return DashboardPanel(
+          title: title, child: const Text('Nothing recorded.'));
     return DashboardPanel(
         title: title,
         child: Column(
@@ -586,8 +613,8 @@ class _CarDetailsState extends State<_CarDetails> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-      appBar:
-          AppBar(title: Text(widget.history ? 'CAR history' : 'CAR details')),
+      appBar: AppBar(
+          title: Text(widget.history ? 'Status history' : 'CAR details')),
       backgroundColor: AppColors.ustpLight,
       body: SafeArea(
           child: FutureBuilder<Answers>(
@@ -604,162 +631,120 @@ class _CarDetailsState extends State<_CarDetails> {
                       child: CircularProgressIndicator.adaptive());
                 final action = _action(d);
                 final timeline = d['timeline'] as List? ?? [];
-                return BackToTopList(
-                    builder: (scroll) => ListView(
-                            controller: scroll,
-                            padding: const EdgeInsets.all(16),
+                final header = d.obj('carSummary');
+                final message = d.str('nextAction');
+                return CarSections(initialHistory: widget.history, summary: [
+                  carSummaryCard(header.isNotEmpty
+                      ? header
+                      : {
+                          ...d,
+                          'statusLabel':
+                              d['statusLabel'] ?? _statuses[d['displayStatus']],
+                          'official': {
+                            'Issue': d['finding'] ?? d['auditItem'],
+                            'Assigned To': d['auditeeName'],
+                            'Target Closed-Out Date':
+                                carTargetDate(d['dueDate'] ?? d['approvedDue'])
+                          }
+                        }),
+                  if (message.isNotEmpty || action != null) ...[
+                    const SizedBox(height: 12),
+                    carNextAction(
+                        message: message,
+                        action: action,
+                        onPressed: () => Navigator.pop(ctx, true))
+                  ],
+                ], sections: {
+                  'CAR log': [
+                    section('Finding details', d, {
+                      'finding': 'Original finding',
+                      'referenceStandard': 'Applicable standard',
+                      'auditorRemarks': 'Auditor remarks',
+                      'auditorName': 'Auditor',
+                      'auditeeName': 'Responsible auditee',
+                      'departmentName': 'Department / office'
+                    }),
+                    if (d['carPart1'] is Map) ...[
+                      section('Part 1 · Audit details', d['carPart1'], {
+                        'auditDate': 'Audit date',
+                        'scope': 'Scope',
+                        'criterion': 'Criterion',
+                        'evidence': 'Objective evidence',
+                        'proposedClassification': 'Proposed classification',
+                        'finalClassification': 'Final classification'
+                      })
+                    ],
+                  ],
+                  'Corrective action plan': [
+                    if (d['planReview'] is Map) ...[
+                      section('Plan review', d['planReview'], {
+                        'decision': 'Decision',
+                        'remarks': 'Review comments'
+                      }),
+                    ],
+                    if (d['part2'] is Map) ...[
+                      section('Part 2 · Action plan', d['part2'], {
+                        'rootCause': 'Root cause',
+                        'correction': 'Correction',
+                        'correctiveAction': 'Corrective action',
+                        'targetDate': 'Target date',
+                        'implementation': 'Implementation'
+                      })
+                    ],
+                  ],
+                  'Verification and closure': [
+                    for (final v in d['verificationHistory'] ?? []) ...[
+                      section('Verification', v, {
+                        'method': 'Method',
+                        'result': 'Outcome',
+                        'remarks': 'Remarks',
+                        'additionalAction': 'Further action'
+                      })
+                    ],
+                    if (d['officialClosure'] is Map) ...[
+                      section('Official closure', d['officialClosure'], {
+                        'closedDate': 'Closed on',
+                        'approvalReference': 'Approval reference',
+                        'recordedByName': 'Recorded by',
+                        'remarks': 'Remarks'
+                      })
+                    ],
+                  ],
+                  'Evidence': [
+                    DashboardPanel(
+                        title: 'Evidence and responses',
+                        action: (d['evidence'] ?? []).isEmpty
+                            ? null
+                            : EvidenceCount(d['evidence'].length),
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            spacing: 8,
                             children: [
-                              DashboardPanel(
-                                  title: d['checkCode'] ?? 'CAR',
-                                  child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      spacing: 10,
-                                      children: [
-                                        _statusPill(d),
-                                        Text(
-                                            d['auditItem'] ??
-                                                'Corrective action',
-                                            style: Theme.of(ctx)
-                                                .textTheme
-                                                .titleMedium),
-                                        if (!widget.history) ...[
-                                          Text(_due(d)),
-                                          if (d['nextAction'] != null)
-                                            Text(d['nextAction']),
-                                          if (action != null)
-                                            FilledButton(
-                                                style: FilledButton.styleFrom(
-                                                    minimumSize:
-                                                        const Size(0, 48)),
-                                                onPressed: () =>
-                                                    Navigator.pop(ctx, true),
-                                                child: Text(action))
-                                        ]
-                                      ])),
-                              if (!widget.history) ...[
-                                const SizedBox(height: 12),
-                                section('Finding details', d, {
-                                  'finding': 'Original finding',
-                                  'referenceStandard': 'Applicable standard',
-                                  'auditorRemarks': 'Auditor remarks',
-                                  'auditorName': 'Auditor',
-                                  'auditeeName': 'Responsible auditee',
-                                  'departmentName': 'Department / office'
-                                }),
-                                if (d['carPart1'] is Map) ...[
-                                  const SizedBox(height: 12),
-                                  section(
-                                      'Part 1 · Audit details', d['carPart1'], {
-                                    'auditDate': 'Audit date',
-                                    'scope': 'Scope',
-                                    'criterion': 'Criterion',
-                                    'evidence': 'Objective evidence',
-                                    'proposedClassification':
-                                        'Proposed classification',
-                                    'finalClassification':
-                                        'Final classification'
-                                  })
-                                ],
-                                if (d['part2'] is Map) ...[
-                                  const SizedBox(height: 12),
-                                  section('Part 2 · Action plan', d['part2'], {
-                                    'rootCause': 'Root cause',
-                                    'correction': 'Correction',
-                                    'correctiveAction': 'Corrective action',
-                                    'targetDate': 'Target date',
-                                    'implementation': 'Implementation'
-                                  })
-                                ],
-                                const SizedBox(height: 12),
-                                DashboardPanel(
-                                    title: 'Evidence and responses',
-                                    child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        spacing: 8,
-                                        children: [
-                                          if ((d['responses'] ?? []).isEmpty &&
-                                              (d['evidence'] ?? []).isEmpty)
-                                            const Text(
-                                                'No evidence submitted yet.'),
-                                          for (final r in d['responses'] ?? [])
-                                            Text([
-                                              r['actor'],
-                                              r['method'],
-                                              r['reference'],
-                                              r['notes'],
-                                              r['review']?['feedback']
-                                            ].whereType<String>().join(' · ')),
-                                          for (final f in d['evidence'] ?? [])
-                                            ListTile(
-                                                contentPadding: EdgeInsets.zero,
-                                                title: Text(f['fileName'] ??
-                                                    f['title'] ??
-                                                    'Evidence'),
-                                                trailing: Icon(
-                                                    f['canDownload'] == true
-                                                        ? Icons
-                                                            .visibility_outlined
-                                                        : Icons.lock_outline),
-                                                onTap: f['canDownload'] == true
-                                                    ? () => previewFile(
-                                                        ctx,
-                                                        widget.repository,
-                                                        f['id'],
-                                                        f['fileName'] ??
-                                                            'Evidence')
-                                                    : null)
-                                        ])),
-                                for (final v
-                                    in d['verificationHistory'] ?? []) ...[
-                                  const SizedBox(height: 12),
-                                  section('Verification', v, {
-                                    'method': 'Method',
-                                    'result': 'Outcome',
-                                    'remarks': 'Remarks',
-                                    'additionalAction': 'Further action'
-                                  })
-                                ],
-                                if (d['officialClosure'] is Map) ...[
-                                  const SizedBox(height: 12),
-                                  section('Official closure',
-                                      d['officialClosure'], {
-                                    'closedDate': 'Closed on',
-                                    'approvalReference': 'Approval reference',
-                                    'recordedByName': 'Recorded by',
-                                    'remarks': 'Remarks'
-                                  })
-                                ],
-                              ],
-                              const SizedBox(height: 12),
-                              DashboardPanel(
-                                  title: 'Status history',
-                                  child: Column(children: [
-                                    if (timeline.isEmpty)
-                                      const Text(
-                                          'No status history available.'),
-                                    for (final event in timeline)
-                                      ListTile(
-                                          contentPadding: EdgeInsets.zero,
-                                          leading: Icon(
-                                              event['returned'] == true
-                                                  ? Icons.undo_rounded
-                                                  : event['kind'] == 'upcoming'
-                                                      ? Icons.schedule_rounded
-                                                      : Icons
-                                                          .check_circle_outline,
-                                              color: AppColors.ustpNavy),
-                                          title:
-                                              Text(event['label'] ?? 'Update'),
-                                          subtitle: Text([
-                                            if (event['at'] != null)
-                                              _formatDate(event['at']),
-                                            event['actor'] ?? event['role'],
-                                            event['remarks']
-                                          ].whereType<String>().join(' · ')))
-                                  ]))
-                            ]));
+                              if ((d['responses'] ?? []).isEmpty &&
+                                  (d['evidence'] ?? []).isEmpty)
+                                const Text('No evidence submitted yet.'),
+                              for (final r in d['responses'] ?? [])
+                                Text([
+                                  r['actor'],
+                                  r['method'],
+                                  r['reference'],
+                                  r['notes'],
+                                  r['review']?['feedback']
+                                ].whereType<String>().join(' · ')),
+                              if ((d['evidence'] ?? []).isNotEmpty)
+                                CarEvidenceFiles(
+                                    files: d['evidence'],
+                                    repository: widget.repository)
+                            ])),
+                  ],
+                  'History': [
+                    CarTimeline(title: 'Status history', events: [
+                      for (final event in timeline.whereType<Map>())
+                        CarHistoryEvent.fromPortal(event,
+                            carStatus: d['correctiveStatus']),
+                    ])
+                  ]
+                });
               })));
 }
 

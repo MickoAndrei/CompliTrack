@@ -1,13 +1,12 @@
-import 'dart:io';
-
-import 'package:cunning_document_scanner/cunning_document_scanner.dart';
-import 'package:cross_file/cross_file.dart';
+import '../../widgets/blurred_dialog.dart';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+import '../scanned_document.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../core/constants/app_colors.dart';
-import '../../../core/constants/app_icons.dart';
 import '../../../core/utils/file_validator.dart';
 import '../../../data/models/compliance_check_model.dart';
 import '../../../data/repositories/archive_repository.dart';
@@ -16,11 +15,15 @@ import '../../../data/repositories/compliance_repository.dart';
 class UploadEvidenceScreen extends StatefulWidget {
   const UploadEvidenceScreen({
     super.key,
+    this.scanner,
+    this.repository,
     this.checkId,
     this.checkCode,
     this.referenceStandard,
   });
 
+  final Stream<Uint8List> Function(BuildContext)? scanner;
+  final ArchiveRepository? repository;
   final String? checkId;
   final String? checkCode;
   final String? referenceStandard;
@@ -31,11 +34,11 @@ class UploadEvidenceScreen extends StatefulWidget {
     required String checkCode,
     required String referenceStandard,
   }) {
-    return showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => Dialog(
+    return showBlurredDialog<void>(
+      context,
+      (context) => Dialog(
         insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+        constraints: const BoxConstraints(maxWidth: 460),
         backgroundColor: Colors.transparent,
         child: UploadEvidenceScreen(
           checkId: checkId,
@@ -43,18 +46,20 @@ class UploadEvidenceScreen extends StatefulWidget {
           referenceStandard: referenceStandard,
         ),
       ),
+      barrierDismissible: false,
     );
   }
 
   static Future<void> showQuick(BuildContext context) {
-    return showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => const Dialog(
+    return showBlurredDialog<void>(
+      context,
+      (context) => const Dialog(
         insetPadding: EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+        constraints: const BoxConstraints(maxWidth: 460),
         backgroundColor: Colors.transparent,
         child: UploadEvidenceScreen(),
       ),
+      barrierDismissible: false,
     );
   }
 
@@ -71,18 +76,114 @@ class _UploadEvidenceScreenState extends State<UploadEvidenceScreen> {
   double? _uploadProgress;
   String? _selectedCheckId;
   late Future<List<ComplianceCheckModel>> _eligibleChecks;
-  final _archiveRepository = ArchiveRepository();
+  int _fileBytes = 0;
+  late final _archiveRepository = widget.repository ?? ArchiveRepository();
+  final _pages = <Uint8List>[];
+  final _batch = DateTime.now().millisecondsSinceEpoch;
+  final _name = TextEditingController();
+
+  bool get _asPdf => _pages.length > 1;
+  String get _extension => _selectedFile?.extension ?? (_asPdf ? 'pdf' : 'png');
+
+  String get _stem {
+    final text = _name.text.trim();
+    if (_selectedFile == null)
+      return text
+          .replaceFirst(RegExp(r'\.(png|pdf)$', caseSensitive: false), '')
+          .trim();
+    final suffix = '.$_extension';
+    return text.toLowerCase().endsWith(suffix.toLowerCase())
+        ? text.substring(0, text.length - suffix.length).trim()
+        : text;
+  }
+
+  String? get _nameError {
+    if (_name.text.trim().isEmpty) return null;
+    if (_stem.isEmpty ||
+        _stem.startsWith('.') ||
+        _stem.endsWith('.') ||
+        RegExp(r'[<>:"/\\|?*\x00-\x1f]').hasMatch(_stem)) {
+      return 'Use a file name without paths or special characters.';
+    }
+    return null;
+  }
+
+  String get _uploadName {
+    if (_stem.isEmpty && _selectedFile != null) return _selectedFile!.name;
+    final base = _stem.isEmpty ? 'scan-$_batch' : _stem;
+    return '$base.$_extension';
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  bool _rotating = false;
+  Future<void> _rotate(int index) async {
+    setState(() => _rotating = true);
+    try {
+      final codec = await ui.instantiateImageCodec(_pages[index]);
+      try {
+        final source = (await codec.getNextFrame()).image;
+        try {
+          final recorder = ui.PictureRecorder();
+          ui.Canvas(recorder)
+            ..translate(source.height.toDouble(), 0)
+            ..rotate(math.pi / 2)
+            ..drawImage(source, Offset.zero, Paint());
+          final picture = recorder.endRecording();
+          try {
+            final rotated = await picture.toImage(source.height, source.width);
+            try {
+              final data =
+                  await rotated.toByteData(format: ui.ImageByteFormat.png);
+              if (data == null ||
+                  data.lengthInBytes > FileValidator.maxFileSizeBytes)
+                throw const FormatException();
+              if (mounted)
+                setState(() => _pages[index] = Uint8List.sublistView(data));
+            } finally {
+              rotated.dispose();
+            }
+          } finally {
+            picture.dispose();
+          }
+        } finally {
+          source.dispose();
+        }
+      } finally {
+        codec.dispose();
+      }
+    } catch (_) {
+      if (mounted)
+        setState(() => _errorMessage =
+            'Could not rotate this page. The original is still attached.');
+    } finally {
+      if (mounted) setState(() => _rotating = false);
+    }
+  }
+
+  Future<void> _previewPage(int index) => showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog.fullscreen(
+          child: Scaffold(
+              appBar:
+                  AppBar(title: Text('Page ${index + 1} of ${_pages.length}')),
+              body: Center(
+                  child: InteractiveViewer(
+                      maxScale: 5,
+                      child:
+                          Image.memory(_pages[index], fit: BoxFit.contain))))));
 
   @override
   void initState() {
     super.initState();
     _selectedCheckId = widget.checkId;
-    _eligibleChecks = ComplianceRepository()
-        .getChecks()
-        .then((checks) => checks
-            .where((check) => check.result == 'non_compliant')
-            .toList());
+    if (widget.checkId == null) _eligibleChecks = _loadChecks();
   }
+
   Future<void> _pickFile() async {
     setState(() {
       _isPickingFile = true;
@@ -100,13 +201,15 @@ class _UploadEvidenceScreenState extends State<UploadEvidenceScreen> {
       }
 
       final file = result.single;
-      final fileSize = file.lengthSync() ?? 0;
+      final fileSize = await file.length() ?? 0;
+      if (!mounted) return;
       final validationError = FileValidator.validate(
         extension: file.extension,
         sizeInBytes: fileSize,
       );
       setState(() {
         _isPickingFile = false;
+        _fileBytes = fileSize;
         _selectedFile = validationError == null ? file : null;
         _errorMessage = validationError;
       });
@@ -116,79 +219,42 @@ class _UploadEvidenceScreenState extends State<UploadEvidenceScreen> {
         _isPickingFile = false;
         _errorMessage = error.message ?? 'Unable to open the file picker.';
       });
+    } catch (_) {
+      if (mounted)
+        setState(() {
+          _isPickingFile = false;
+          _errorMessage = 'Could not read this file. Choose another file.';
+        });
     }
   }
 
   Future<void> _scanDocument() async {
+    if (_busy) return;
     setState(() {
       _isScanningDocument = true;
       _errorMessage = null;
     });
     try {
-      final result = await CunningDocumentScanner.scanDocuments(
-        noOfPages: 100,
-        output: ScanOutput.pdf,
-      );
-      if (result == null || !mounted) return;
-      final pdfPath = result.pdf;
-      if (pdfPath == null) {
-        setState(() => _errorMessage = 'The scanner did not return a PDF.');
-        return;
+      await for (final bytes in (widget.scanner ?? scanPages)(context)) {
+        if (!mounted) return;
+        final error =
+            FileValidator.validate(extension: 'png', sizeInBytes: bytes.length);
+        if (error != null) throw FormatException(error);
+        setState(() => _pages.add(bytes));
       }
-
-      final scannedFile = File(pdfPath);
-      final fileSize = await scannedFile.length();
-      final validationError = FileValidator.validate(
-        extension: 'pdf',
-        sizeInBytes: fileSize,
-      );
-      if (validationError != null) {
-        if (mounted) setState(() => _errorMessage = validationError);
-        return;
-      }
-
-      final bytes = await scannedFile.readAsBytes();
-      if (!mounted) return;
-      setState(() {
-        _selectedFile = _ScannedPlatformFile(
-          name: scannedFile.uri.pathSegments.last,
-          bytes: bytes,
-        );
-        _errorMessage = result.discardedPages > 0
-            ? '${result.discardedPages} page(s) were not included; the scanner limit is 100 pages.'
-            : null;
-      });
-    } on CunningDocumentScannerException catch (error) {
-      if (mounted) {
-        setState(() {
-          _errorMessage = error.code == 'permission_denied'
-              ? 'Allow camera access to scan a document.'
-              : 'Could not scan document: ${error.message}';
-        });
-      }
-    } on FileSystemException catch (error) {
-      if (mounted) {
-        setState(
-          () => _errorMessage = 'Could not read scanned document: ${error.message}',
-        );
-      }
+    } on FormatException catch (error) {
+      if (mounted) setState(() => _errorMessage = error.message);
+    } catch (_) {
+      if (mounted)
+        setState(() => _errorMessage =
+            'Could not scan this page. Try again or choose a file.');
     } finally {
-      try {
-        await CunningDocumentScanner.cleanCache();
-      } on CunningDocumentScannerException catch (error) {
-        if (mounted && _errorMessage == null) {
-          setState(
-            () => _errorMessage =
-                'Could not clear temporary scan files: ${error.message}',
-          );
-        }
-      }
       if (mounted) setState(() => _isScanningDocument = false);
     }
   }
 
   Future<void> _startUpload() async {
-    if (_selectedFile == null) {
+    if (_selectedFile == null && _pages.isEmpty) {
       setState(() => _errorMessage = 'Choose a valid evidence file first.');
       return;
     }
@@ -208,390 +274,471 @@ class _UploadEvidenceScreenState extends State<UploadEvidenceScreen> {
         return;
       }
     }
+    if (!mounted || _busy) return;
     final matches = checks.where((check) => check.id == _selectedCheckId);
     final selected = matches.isEmpty ? null : matches.first;
     final checkCode = selected?.checkCode ?? widget.checkCode;
-    final referenceStandard = selected?.referenceStandard ?? widget.referenceStandard;
-    if (_selectedCheckId == null || checkCode == null || referenceStandard == null) {
-      setState(() => _errorMessage = 'Select a non-compliant check before uploading evidence.');
+    final referenceStandard =
+        selected?.referenceStandard ?? widget.referenceStandard;
+    if (_selectedCheckId == null ||
+        checkCode == null ||
+        referenceStandard == null) {
+      setState(() => _errorMessage =
+          'Select a non-compliant check before uploading evidence.');
       return;
     }
 
     setState(() {
       _isUploading = true;
       _errorMessage = null;
-      _uploadProgress = 0;
+      _uploadProgress = _asPdf ? null : 0;
     });
     try {
+      final file =
+          _selectedFile ?? await buildScannedDocument(_pages, _uploadName);
+      if (!mounted) return;
       await _archiveRepository.uploadEvidence(
         checkId: _selectedCheckId!,
         referenceStandard: referenceStandard,
-        file: _selectedFile!,
+        file: file,
+        uploadName: _uploadName,
         onSendProgress: (sent, total) {
-          if (mounted && total > 0) {
+          if (mounted && total > 0)
             setState(() => _uploadProgress = sent / total);
-          }
         },
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Evidence uploaded and encrypted successfully.')),
+        const SnackBar(
+            content: Text('Evidence uploaded and encrypted successfully.')),
       );
       Navigator.pop(context);
     } on DioException catch (error) {
       final body = error.response?.data;
-      final message = body is Map && body['message'] is String
-          ? body['message'] as String
-          : 'The evidence upload failed. Please try again.';
+      final message = switch (error.response?.statusCode) {
+        413 => _pages.isNotEmpty
+            ? 'The server rejected the file size. Your scans are still here. Try fewer pages or a smaller file.'
+            : 'The server rejected the file size. Choose a smaller file.',
+        401 => 'Your session expired. Sign in again before uploading.',
+        403 => 'You do not have permission to upload evidence for this check.',
+        422 when body is Map && body['message'] is String =>
+          body['message'] as String,
+        _ => switch (error.type) {
+            DioExceptionType.connectionTimeout ||
+            DioExceptionType.receiveTimeout ||
+            DioExceptionType.sendTimeout =>
+              'The upload timed out. Check whether the file was saved before retrying.',
+            DioExceptionType.connectionError =>
+              'Connection lost. Check your connection and retry.',
+            _ => 'The evidence upload failed. Please try again.',
+          }
+      };
       if (mounted) setState(() => _errorMessage = message);
     } on FormatException catch (error) {
       if (mounted) setState(() => _errorMessage = error.message);
+    } catch (_) {
+      if (mounted)
+        setState(() =>
+            _errorMessage = 'Could not upload this file. Please try again.');
     } finally {
       if (mounted) setState(() => _isUploading = false);
     }
   }
 
+  bool get _busy =>
+      _rotating || _isPickingFile || _isScanningDocument || _isUploading;
+
+  Future<List<ComplianceCheckModel>> _loadChecks() async {
+    final checks = await ComplianceRepository().getChecks();
+    return checks.where((c) => c.canUploadEvidence).toList();
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.ustpWhite,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: AppColors.ustpMuted.withValues(alpha: 0.2),
-        ),
-      ),
+    final file = _selectedFile;
+    final ready = _nameError == null &&
+        !_busy &&
+        (file != null || _pages.isNotEmpty) &&
+        _selectedCheckId != null;
+    final progress = ((_uploadProgress ?? 0) * 100).round().clamp(0, 100);
+    final panel = Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(22),
+      clipBehavior: Clip.antiAlias,
       child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'New Evidence Submission',
-              style: TextStyle(
-                fontFamily: 'Poppins',
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-                color: AppColors.ustpNavy,
-              ),
-            ),
-            const SizedBox(height: 2),
-            const Text(
-              'Documentary proof to resolve open actions',
-              style: TextStyle(fontSize: 9, color: AppColors.ustpMuted),
-            ),
-            const SizedBox(height: 12),
-            const _FieldTitle('Related Check (non-compliant only)'),
-            const SizedBox(height: 4),
-            if (widget.checkId == null)
-              FutureBuilder<List<ComplianceCheckModel>>(
-                future: _eligibleChecks,
-                builder: (context, snapshot) {
-                  if (snapshot.hasError) {
-                    return Text('Could not load checks: ${snapshot.error}');
-                  }
-                  if (!snapshot.hasData) {
-                    return const LinearProgressIndicator();
-                  }
-                  final checks = snapshot.data!;
-                  return DropdownButtonFormField<String>(
-                    initialValue: _selectedCheckId,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      hintText: 'Select a non-compliant check',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: checks
-                        .map(
-                          (check) => DropdownMenuItem(
-                            value: check.id,
-                            child: Text(
-                              '${check.checkCode} — ${check.referenceStandard}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(children: [
+                const Expanded(
+                    child: Text('Upload evidence',
+                        style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.ustpNavy))),
+                IconButton(
+                    tooltip: 'Cancel',
+                    onPressed: _busy ? null : () => Navigator.maybePop(context),
+                    icon: const Icon(Icons.close_rounded,
+                        size: 22, color: _muted)),
+              ]),
+              const SizedBox(height: 6),
+              if (widget.checkId != null)
+                _CheckSummary(
+                    code: widget.checkCode ?? 'Selected check',
+                    standard: widget.referenceStandard ?? '')
+              else
+                FutureBuilder<List<ComplianceCheckModel>>(
+                    future: _eligibleChecks,
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) {
+                        return Column(children: [
+                          const Text('Could not load related checks.'),
+                          TextButton(
+                              onPressed: () => setState(
+                                  () => _eligibleChecks = _loadChecks()),
+                              child: const Text('Try again')),
+                        ]);
+                      }
+                      final checks = snapshot.data;
+                      if (checks == null)
+                        return const LinearProgressIndicator();
+                      if (checks.isEmpty)
+                        return const Text(
+                            'No non-compliant checks are available for evidence upload.');
+                      final selected = checks
+                          .where((c) => c.id == _selectedCheckId)
+                          .firstOrNull;
+                      return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            DropdownButtonFormField<String>(
+                              initialValue: _selectedCheckId,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                  labelText: 'Related check',
+                                  hintText: 'Select a non-compliant check'),
+                              items: [
+                                for (final c in checks)
+                                  DropdownMenuItem(
+                                      value: c.id,
+                                      child: Text(
+                                          '${c.checkCode} · ${c.referenceStandard}',
+                                          overflow: TextOverflow.ellipsis))
+                              ],
+                              onChanged: _busy
+                                  ? null
+                                  : (value) =>
+                                      setState(() => _selectedCheckId = value),
                             ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: _isUploading
-                        ? null
-                        : (value) => setState(() => _selectedCheckId = value),
-                  );
-                },
-              )
-            else
-              _ReadOnlyValue(
-                value: '${widget.checkCode} — ${widget.referenceStandard}',
-              ),
-            const SizedBox(height: 10),
-            const _FieldTitle('Reference Standard (auto-filled)'),
-            const SizedBox(height: 4),
-            FutureBuilder<List<ComplianceCheckModel>>(
-              future: _eligibleChecks,
-              builder: (context, snapshot) {
-                final checks = snapshot.data;
-                final matches = checks?.where((check) => check.id == _selectedCheckId);
-                final selected = matches == null || matches.isEmpty ? null : matches.first;
-                return _ReadOnlyValue(
-                  value: selected?.referenceStandard ?? widget.referenceStandard ?? '',
-                  muted: true,
-                );
-              },
-            ),
-            const SizedBox(height: 10),
-            InkWell(
-              onTap: _isPickingFile || _isScanningDocument || _isUploading
-                  ? null
-                  : _pickFile,
-              borderRadius: BorderRadius.circular(8),
-              child: Container(
-                height: 76,
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  color: AppColors.ustpLight,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: AppColors.ustpMuted,
-                    style: BorderStyle.solid,
-                  ),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (_isPickingFile)
-                      const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: AppColors.ustpNavy,
-                        ),
-                      )
-                    else
-                      const Icon(
-                        AppIcons.upload,
-                        color: AppColors.ustpNavy,
-                        size: 20,
-                      ),
-                    const SizedBox(height: 5),
-                    Text(
-                      _selectedFile?.name ?? 'Drag & drop files or click browse',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.ustpDark,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _selectedFile == null
-                          ? 'PDF, DOCX, JPG, PNG · Max 20MB'
-                          : '${(((_selectedFile?.lengthSync() ?? 0) / (1024 * 1024))).toStringAsFixed(2)} MB · Tap to replace',
-                      style: const TextStyle(
-                        fontSize: 8,
-                        color: AppColors.ustpMuted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: _isPickingFile || _isScanningDocument || _isUploading
-                    ? null
-                    : _scanDocument,
-                icon: _isScanningDocument
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.document_scanner_outlined, size: 18),
-                label: Text(
-                  _isScanningDocument ? 'Opening scanner...' : 'Scan document',
-                ),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.ustpNavy,
-                  minimumSize: const Size.fromHeight(40),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-              ),
-            ),
-            if (_errorMessage != null) ...[
-              const SizedBox(height: 7),
-              Text(
-                _errorMessage!,
-                style: const TextStyle(
-                  fontSize: 9,
-                  color: AppColors.error,
-                ),
-              ),
-            ],
-            if (_isUploading && _uploadProgress != null) ...[
-              const SizedBox(height: 8),
-              LinearProgressIndicator(value: _uploadProgress),
-            ],
-            const SizedBox(height: 9),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              decoration: BoxDecoration(
-                color: AppColors.info.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(5),
-                border: Border.all(
-                  color: AppColors.info.withValues(alpha: 0.25),
-                ),
-              ),
-              child: const Row(
-                children: [
-                  Icon(AppIcons.lock, size: 13, color: AppColors.ustpNavy),
-                  SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      'File will be encrypted with AES-256-GCM',
-                      style: TextStyle(
-                        fontSize: 8,
-                        color: AppColors.ustpNavy,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.ustpMuted,
-                    minimumSize: const Size(60, 34),
+                            if (selected != null)
+                              Padding(
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: Text(
+                                      'Reference standard · ${selected.referenceStandard}',
+                                      style: _caption)),
+                          ]);
+                    }),
+              const SizedBox(height: 20),
+              const Text('Evidence file',
+                  style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.ustpDark)),
+              const SizedBox(height: 9),
+              if (file == null && _pages.isEmpty)
+                Material(
+                    color: const Color(0xfff3f7ff),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(7),
-                      side: BorderSide(
-                        color: AppColors.ustpMuted.withValues(alpha: 0.2),
-                      ),
-                    ),
-                  ),
-                  child: const Text('Cancel', style: TextStyle(fontSize: 10)),
-                ),
-                const SizedBox(width: 7),
-                ElevatedButton(
-                  onPressed: _isUploading ||
-                          _isScanningDocument ||
-                          _isPickingFile
-                      ? null
-                      : _startUpload,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.ustpGold,
-                    foregroundColor: AppColors.ustpDark,
-                    elevation: 0,
-                    minimumSize: const Size(90, 34),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(7),
-                    ),
-                  ),
-                  child: Text(
-                    _isUploading ? 'Uploading…' : 'Start Upload',
-                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
-                  ),
+                        side: const BorderSide(color: Color(0xffb8cbea)),
+                        borderRadius: BorderRadius.circular(14)),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                        onTap: _busy ? null : () => _pickFile(),
+                        child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                vertical: 18, horizontal: 10),
+                            child: Column(children: [
+                              const CircleAvatar(
+                                  radius: 22,
+                                  backgroundColor: Color(0xffdfeafe),
+                                  child: Icon(Icons.cloud_upload_outlined,
+                                      color: AppColors.ustpNavy, size: 26)),
+                              const SizedBox(height: 9),
+                              Text(
+                                  _isPickingFile
+                                      ? 'Opening files…'
+                                      : 'Choose a file',
+                                  style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.ustpNavy)),
+                              const SizedBox(height: 4),
+                              const Text('PDF, DOCX, JPG, JPEG or PNG',
+                                  textAlign: TextAlign.center, style: _caption),
+                              const Text('Up to 20 MB', style: _caption),
+                            ])))),
+              if (_pages.isNotEmpty) ...[
+                Text(
+                    _pages.length == 1
+                        ? '1 PNG page'
+                        : '${_pages.length} pages · One PDF',
+                    style: _caption),
+                const SizedBox(height: 8),
+                ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 280),
+                    child: ListView.separated(
+                      primary: false,
+                      shrinkWrap: true,
+                      itemCount: _pages.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      itemBuilder: (context, i) => Material(
+                          color: const Color(0xfff1f5fb),
+                          borderRadius: BorderRadius.circular(14),
+                          clipBehavior: Clip.antiAlias,
+                          child: Padding(
+                              padding: const EdgeInsets.all(10),
+                              child: Row(children: [
+                                Expanded(
+                                    child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                      Padding(
+                                          padding:
+                                              const EdgeInsets.only(left: 6),
+                                          child: Text('Page ${i + 1}',
+                                              style: const TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                  fontSize: 15,
+                                                  color: AppColors.ustpNavy))),
+                                      Padding(
+                                          padding: const EdgeInsets.only(
+                                              left: 6, top: 4),
+                                          child: Text(
+                                              '${(_pages[i].length / 1024).ceil()} KB',
+                                              style: _caption)),
+                                      Wrap(children: [
+                                        IconButton(
+                                            tooltip: 'Rotate page ${i + 1}',
+                                            onPressed:
+                                                _busy ? null : () => _rotate(i),
+                                            icon: const Icon(
+                                                Icons.rotate_right_rounded,
+                                                color: AppColors.ustpNavy)),
+                                        IconButton(
+                                            tooltip: 'Remove page ${i + 1}',
+                                            onPressed: _busy
+                                                ? null
+                                                : () => setState(() {
+                                                      _pages.removeAt(i);
+                                                      if (_pages.isEmpty)
+                                                        _name.clear();
+                                                      _errorMessage = null;
+                                                    }),
+                                            icon: const Icon(
+                                                Icons.delete_outline_rounded,
+                                                color: Color(0xffb42318),
+                                                size: 21)),
+                                      ]),
+                                    ])),
+                                const SizedBox(width: 6),
+                                InkWell(
+                                    onTap: _busy ? null : () => _previewPage(i),
+                                    child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(6),
+                                        child: ColoredBox(
+                                            color: Colors.white,
+                                            child: Image.memory(_pages[i],
+                                                width: 78,
+                                                height: 110,
+                                                cacheWidth: 240,
+                                                fit: BoxFit.contain,
+                                                semanticLabel:
+                                                    'Preview page ${i + 1}')))),
+                              ]))),
+                    )),
+              ],
+              if (file != null)
+                DecoratedBox(
+                    decoration: BoxDecoration(
+                        color: const Color(0xffeef8f4),
+                        borderRadius: BorderRadius.circular(12)),
+                    child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 12, 2, 12),
+                        child: Row(children: [
+                          const Icon(Icons.check_circle_rounded,
+                              color: Color(0xff137657)),
+                          const SizedBox(width: 10),
+                          Expanded(
+                              child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                Text(file.name,
+                                    maxLines: 3,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 14)),
+                                Text(
+                                    _fileBytes < 1048576
+                                        ? '${(_fileBytes / 1024).ceil()} KB'
+                                        : '${(_fileBytes / 1048576).toStringAsFixed(1)} MB',
+                                    style: _caption),
+                              ])),
+                          IconButton(
+                              tooltip: 'Remove file',
+                              onPressed: _busy
+                                  ? null
+                                  : () => setState(() {
+                                        _selectedFile = null;
+                                        _name.clear();
+                                        _errorMessage = null;
+                                      }),
+                              icon: const Icon(Icons.close_rounded)),
+                        ]))),
+              if (file == null) ...[
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 48),
+                      foregroundColor: AppColors.ustpNavy,
+                      side: const BorderSide(color: Color(0xffc4cfe2)),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12))),
+                  onPressed: _busy ? null : _scanDocument,
+                  icon: const Icon(Icons.document_scanner_outlined, size: 21),
+                  label: Text(
+                      _isScanningDocument
+                          ? 'Scanning…'
+                          : _pages.isEmpty
+                              ? 'Scan document'
+                              : 'Add page',
+                      textAlign: TextAlign.center),
                 ),
               ],
-            ),
-          ],
-        ),
+              if (file != null || _pages.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _name,
+                  enabled: !_busy,
+                  maxLength: 56,
+                  textInputAction: TextInputAction.done,
+                  decoration: InputDecoration(
+                    labelText: 'File name (optional)',
+                    hintText: 'e.g. Inspection report',
+                    floatingLabelBehavior: FloatingLabelBehavior.always,
+                    border: const OutlineInputBorder(),
+                    counterText: '',
+                    helperText: 'Saved as $_uploadName',
+                    helperMaxLines: 3,
+                    errorText: _nameError,
+                    errorMaxLines: 3,
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ],
+              if (_errorMessage != null)
+                Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Semantics(
+                        liveRegion: true,
+                        child: Text(_errorMessage!,
+                            style: const TextStyle(
+                                fontSize: 13, color: Color(0xffb42318))))),
+              if (_isUploading)
+                Padding(
+                    padding: const EdgeInsets.only(top: 16),
+                    child: LinearProgressIndicator(value: _uploadProgress)),
+              const SizedBox(height: 18),
+              const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(Icons.lock_outline_rounded, size: 16, color: _muted),
+                SizedBox(width: 6),
+                Flexible(
+                    child: Text('Protected with AES-256-GCM encryption',
+                        style: _caption, textAlign: TextAlign.center)),
+              ]),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 52),
+                    foregroundColor: AppColors.ustpNavy,
+                    backgroundColor: AppColors.ustpGold,
+                    disabledBackgroundColor: const Color(0xffe7ecf4),
+                    disabledForegroundColor: _muted,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(13))),
+                onPressed: ready ? _startUpload : null,
+                icon: const Icon(Icons.file_upload_outlined, size: 21),
+                label: Text(
+                    _isUploading
+                        ? _uploadProgress == null
+                            ? 'Preparing PDF…'
+                            : (progress == 100
+                                ? 'Finishing upload…'
+                                : 'Uploading $progress%')
+                        : _asPdf
+                            ? 'Upload PDF'
+                            : 'Upload evidence',
+                    style: const TextStyle(
+                        fontSize: 15, fontWeight: FontWeight.w700),
+                    textAlign: TextAlign.center),
+              ),
+            ]),
       ),
     );
+    return PopScope(
+        canPop: !_busy,
+        child: widget.checkId == null && ModalRoute.of(context) is PageRoute
+            ? Scaffold(
+                body: SafeArea(
+                    child: Center(
+                        child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 460),
+                            child: panel))))
+            : panel);
   }
 }
 
-class _FieldTitle extends StatelessWidget {
-  const _FieldTitle(this.text);
+const _muted = Color(0xff52647e);
+const _caption = TextStyle(fontSize: 12.5, height: 1.4, color: _muted);
 
-  final String text;
-
+class _CheckSummary extends StatelessWidget {
+  const _CheckSummary({required this.code, required this.standard});
+  final String code, standard;
   @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: const TextStyle(
-        fontSize: 9,
-        fontWeight: FontWeight.w600,
-        color: AppColors.ustpDark,
-      ),
-    );
-  }
-}
-
-class _ReadOnlyValue extends StatelessWidget {
-  const _ReadOnlyValue({required this.value, this.muted = false});
-
-  final String value;
-  final bool muted;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
-      decoration: BoxDecoration(
-        color: muted ? AppColors.ustpLight : AppColors.ustpWhite,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(
-          color: AppColors.ustpMuted.withValues(alpha: 0.2),
-        ),
-      ),
-      child: Text(
-        value,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: 9,
-          color: muted ? AppColors.ustpMuted : AppColors.ustpDark,
-        ),
-      ),
-    );
-  }
-}
-
-base class _ScannedPlatformFile extends PlatformFile {
-  _ScannedPlatformFile({required String name, required Uint8List bytes})
-      : name = name,
-        _bytes = bytes,
-        uri = Uri.parse('memory://scanned/${Uri.encodeComponent(name)}');
-
-  @override
-  final String name;
-
-  final Uint8List _bytes;
-
-  @override
-  final Uri uri;
-
-  @override
-  XFile get xFile => XFile.fromData(
-        _bytes,
-        name: name,
-        mimeType: 'application/pdf',
+  Widget build(BuildContext context) => DecoratedBox(
+        decoration: BoxDecoration(
+            color: const Color(0xfff5f7fb),
+            borderRadius: BorderRadius.circular(12)),
+        child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Icon(Icons.assignment_outlined,
+                  color: AppColors.ustpNavy, size: 21),
+              const SizedBox(width: 10),
+              Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                    const Text('Related check', style: _caption),
+                    Text(code,
+                        style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.ustpNavy)),
+                    if (standard.trim().isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      const Text('Reference standard', style: _caption),
+                      Text(standard,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w500,
+                              fontSize: 14,
+                              color: AppColors.ustpDark)),
+                    ],
+                  ])),
+            ])),
       );
-
-  @override
-  int? lengthSync() => _bytes.length;
-
-  @override
-  Future<int?> length() async => _bytes.length;
-
-  @override
-  Future<Uint8List> readAsBytes() async => _bytes;
-
-  @override
-  Stream<Uint8List> readAsByteStream() => Stream<Uint8List>.value(_bytes);
 }

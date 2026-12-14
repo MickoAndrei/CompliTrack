@@ -29,6 +29,8 @@ class AuthProvider extends ChangeNotifier {
   int get roleId => _roleId;
   UserModel? get currentUser => _currentUser;
   bool get isInitializing => _isInitializing;
+  Future<List<String>> profileAssignment(String userId) =>
+      _authRepository.profileAssignment(userId);
   int get avatarVersion => _avatarVersion;
 
   void refreshAvatar() {

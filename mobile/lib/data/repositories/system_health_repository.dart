@@ -120,7 +120,7 @@ class DatabaseHealthDetails {
 
 class SystemHealthRepository {
   final Dio _dio;
-  SystemHealthRepository({Dio? dio}) : _dio = dio ?? ApiClient().dio;
+  SystemHealthRepository({Dio? dio}) : _dio = dio ?? ApiClient.shared.dio;
 
   Future<SystemHealthStatus> check() async {
     try {
@@ -128,16 +128,41 @@ class SystemHealthRepository {
         '/api/v1/system/dashboard/health',
         options: Options(
           receiveTimeout: const Duration(seconds: 10),
-          sendTimeout: const Duration(seconds: 10),
         ),
       );
       return SystemHealthStatus.fromJson(ApiResponse.object(response.data));
-    } catch (_) {
+    } catch (error) {
       return SystemHealthStatus(
         components: {
           for (final name in SystemHealthStatus.serviceNames) name: 'Unknown'
         },
-        error: 'Unable to check system health. Try again.',
+        error: switch (error) {
+          DioException(
+            response: Response(
+              statusCode: 403,
+              data: {'message': String message}
+            )
+          )
+              when message.contains('roleId mismatch') =>
+            'Another role is signed in. Sign in as Super Admin in this tab.',
+          DioException(response: Response(statusCode: 403)) =>
+            'System health requires an active Super Admin session.',
+          DioException(response: Response(statusCode: 401)) =>
+            'Your session expired. Sign in again.',
+          DioException(response: Response(statusCode: 429)) =>
+            'Too many health checks. Try again in a minute.',
+          DioException(response: Response(:final statusCode)) =>
+            'Health check failed (HTTP $statusCode). Try again.',
+          DioException(
+            type: DioExceptionType.receiveTimeout ||
+                DioExceptionType.connectionTimeout
+          ) =>
+            'The health check timed out. Try again.',
+          DioException() => 'Could not reach the health service.',
+          FormatException() =>
+            'The health service returned an invalid response.',
+          _ => 'Unable to check system health. Try again.',
+        },
       );
     }
   }

@@ -143,8 +143,31 @@ class CorrectiveActionWorkflow
                     ]]),
                 ]);
             abort_unless($updated === 1, 409, 'The CAR changed. Reload before acknowledging Part 1.');
+            app(NotificationDispatchService::class)->persist($check->auditorId, 'car:'.$check->getKey().':acknowledged',
+                'car_acknowledged', 'CAR Part 1 acknowledged',
+                $actor->fullName.' acknowledged receipt of '.$check->checkCode.'.', $actor->getKey(), $check->getKey(), '/auditor/corrective-actions');
             $this->logs->record($request, 'Acknowledged CAR Part 1', 'compliance_check', $check->getKey());
         });
+    }
+
+    public static function auditeeStage(User $actor, ComplianceCheck $check): string
+    {
+        if (!$actor->isActive || (int) $actor->roleId !== 3 || !$check->auditeeId || !$check->departmentId
+            || (string) $actor->getKey() !== (string) $check->auditeeId
+            || (string) $actor->departmentId !== (string) $check->departmentId
+            || $check->result !== 'non_compliant' || !in_array($check->correctiveStatus, self::ACTIVE, true)
+            || ((int) $check->workflowVersion >= 2 && blank($check->issuedAt))) {
+            return 'read_only';
+        }
+        if (self::awaitsAcknowledgment($check)) { return 'acknowledge'; }
+        if (!self::requiresPlanReview($check)) { return 'legacy'; }
+
+        return match ($check->planReview['decision'] ?? null) {
+            'approved' => self::acceptsEvidence($check) ? 'approved' : 'read_only',
+            'pending' => 'pending',
+            'returned', null => 'plan',
+            default => 'read_only',
+        };
     }
 
     public static function acceptsEvidence(ComplianceCheck $check, bool $immediateCorrection = false): bool

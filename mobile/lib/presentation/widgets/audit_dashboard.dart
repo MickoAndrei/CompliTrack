@@ -1,3 +1,4 @@
+import '../../core/services/mobile_telemetry.dart';
 import 'package:dio/dio.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
@@ -25,7 +26,13 @@ class AuditDashboard<T extends Object> extends StatefulWidget {
   State<AuditDashboard<T>> createState() => _AuditDashboardState<T>();
 }
 
-class _AuditDashboardState<T extends Object> extends State<AuditDashboard<T>> {
+class _AuditDashboardState<T extends Object> extends State<AuditDashboard<T>>
+    with LiveScreen<AuditDashboard<T>> {
+  @override
+  Future<void> refreshVisible() async {
+    if (!_loading) await _reload(null, true);
+  }
+
   T? _data;
   String _cycle = 'latest';
   int _request = 0;
@@ -38,17 +45,20 @@ class _AuditDashboardState<T extends Object> extends State<AuditDashboard<T>> {
     _reload();
   }
 
-  Future<void> _reload([String? cycle]) async {
+  Future<void> _reload([String? cycle, bool automatic = false]) async {
     final request = ++_request;
-    setState(() {
-      _cycle = cycle ?? _cycle;
-      _loading = true;
-      _loadError = null;
-    });
+    final quiet = automatic && _data != null && _loadError == null;
+    if (!quiet)
+      setState(() {
+        _cycle = cycle ?? _cycle;
+        _loading = true;
+        _loadError = null;
+      });
 
     try {
       final data = await widget.load(_cycle);
       if (!mounted || request != _request) return;
+      if (quiet && identical(data, _data)) return;
       setState(() {
         _data = data;
         _loading = false;

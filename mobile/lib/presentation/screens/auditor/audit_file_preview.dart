@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'package:dio/dio.dart' show DioException, DioExceptionType;
+import 'package:file_picker/file_picker.dart';
 import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
@@ -32,22 +34,48 @@ class DpmHeading extends StatelessWidget {
 }
 
 Future<bool?> previewFile(BuildContext context, ComplianceRepository repo,
-        String id, String title, {bool review = false}) =>
+        String id, String title,
+        {bool review = false}) =>
+    previewBytes(context, () => repo.auditFile(id), id, title, review: review);
+
+Future<bool?> previewBytes(BuildContext context,
+        Future<Uint8List> Function() load, String id, String title,
+        {bool review = false, bool allowSave = false}) =>
     Navigator.of(context, rootNavigator: true).push<bool>(MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => _Preview(repo, id, title, review)));
+        builder: (_) => _Preview(load, id, title, review, allowSave)));
 
 class _Preview extends StatefulWidget {
-  const _Preview(this.repo, this.id, this.title, this.review);
-  final ComplianceRepository repo;
+  const _Preview(this.load, this.id, this.title, this.review, this.allowSave);
+  final Future<Uint8List> Function() load;
   final String id, title;
-  final bool review;
+  final bool review, allowSave;
   @override
   State<_Preview> createState() => _PreviewState();
 }
 
 class _PreviewState extends State<_Preview> {
-  late final file = widget.repo.auditFile(widget.id).then(_render);
+  late Future<Uint8List> bytes = widget.load();
+  late Future<Widget> file = bytes.then(_render);
+  bool saving = false;
+  Future<void> _save() async {
+    if (saving) return;
+    setState(() => saving = true);
+    try {
+      final data = await bytes;
+      if (mounted)
+        await FilePicker.saveFile(
+            fileName: widget.title.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_'),
+            bytes: data);
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Could not save this evidence file.')));
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
   bool ready = false;
   void loaded() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -85,22 +113,87 @@ class _PreviewState extends State<_Preview> {
                   if (frame != null && !ready) loaded();
                   return child;
                 },
-                errorBuilder: (_, __, ___) => failure)));
+                errorBuilder: (_, error, ___) => failure(error))));
   }
 
-  static const failure = Center(
-      child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text(
-              'Preview unavailable. Check file access and format. No review was recorded.')));
+  void retry() {
+    setState(() {
+      ready = false;
+      bytes = widget.load();
+      file = bytes.then(_render);
+    });
+  }
+
+  Widget failure(Object? error) {
+    final message = switch (error) {
+      DioException(response: final response) when response?.statusCode == 401 =>
+        'Sign in again to open this file.',
+      DioException(response: final response)
+          when response?.statusCode == 403 || response?.statusCode == 404 =>
+        'This file was removed or your account does not have access.',
+      DioException(
+        type: DioExceptionType.receiveTimeout ||
+            DioExceptionType.connectionTimeout
+      ) =>
+        'The download timed out. Check your connection and try again.',
+      DioException() =>
+        'Could not download the file. Check your connection and try again.',
+      _ =>
+        'This file could not be displayed. Check that the original opens correctly.',
+    };
+    return Center(
+        child: SingleChildScrollView(
+            padding: const EdgeInsets.all(28),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.description_outlined,
+                  size: 44, color: AppColors.ustpMuted),
+              const SizedBox(height: 14),
+              const Text('Unable to open file',
+                  style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 19,
+                      color: AppColors.ustpNavy)),
+              const SizedBox(height: 8),
+              Text(message,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AppColors.ustpMuted)),
+              if (widget.review)
+                const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text('No review was recorded.')),
+              const SizedBox(height: 16),
+              FilledButton.tonalIcon(
+                  onPressed: retry,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Try again'),
+                  style:
+                      FilledButton.styleFrom(minimumSize: const Size(150, 46))),
+            ])));
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
+      appBar: AppBar(
+          backgroundColor: AppColors.ustpNavy,
+          foregroundColor: Colors.white,
+          actions: [
+            if (widget.allowSave)
+              IconButton(
+                  tooltip: 'Save evidence',
+                  onPressed: saving ? null : _save,
+                  icon: const Icon(Icons.download_outlined))
+          ],
+          title: Text(widget.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style:
+                  const TextStyle(fontSize: 18, fontWeight: FontWeight.w600))),
       body: SafeArea(
           child: FutureBuilder<Widget>(
+              key: ObjectKey(file),
               future: file,
               builder: (_, s) => s.hasError
-                  ? failure
+                  ? failure(s.error)
                   : s.data ??
                       const Center(child: CircularProgressIndicator()))),
       bottomNavigationBar: widget.review

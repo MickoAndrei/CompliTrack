@@ -1,3 +1,6 @@
+import '../../widgets/blurred_dialog.dart';
+import '../../widgets/review_confirmation.dart';
+import '../../../core/services/mobile_telemetry.dart';
 import '../../widgets/audit_badge.dart';
 import 'audit_file_preview.dart';
 import 'evidence_review.dart';
@@ -25,7 +28,23 @@ class AuditWorkspace extends StatefulWidget {
   State<AuditWorkspace> createState() => _AuditWorkspaceState();
 }
 
-class _AuditWorkspaceState extends State<AuditWorkspace> {
+class _AuditWorkspaceState extends State<AuditWorkspace>
+    with LiveScreen<AuditWorkspace> {
+  @override
+  Future<void> refreshVisible() async {
+    if (_busy) return;
+    final previous = _data;
+    final next = await widget.repository.workspace(widget.id);
+    if (!mounted ||
+        _busy ||
+        !identical(previous, _data) ||
+        ModalRoute.of(context)?.isCurrent != true) return;
+    setState(() {
+      _data = next;
+      _error = null;
+    });
+  }
+
   Map<String, dynamic>? _data;
   bool _busy = false;
   String? _error;
@@ -101,20 +120,41 @@ class _AuditWorkspaceState extends State<AuditWorkspace> {
 
   Future<void> _confirm() async {
     const label = 'Submit for review';
-    final yes = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-                title: Text('$label?'),
-                content: const Text(
-                    'Your results will go to the Audit Team Leader. Editing will be locked until the audit is returned.'),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: const Text('Cancel')),
-                  FilledButton(
-                      onPressed: () => Navigator.pop(ctx, true),
-                      child: Text(label))
-                ]));
+    final yes = await showBlurredDialog<bool>(
+        context,
+        (_) => const ReviewConfirmation(
+            title: label,
+            action: label,
+            icon: Icons.send_rounded,
+            content: Column(children: [
+              Text('Your checklist results will go to the Audit Team Leader.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      color: Color(0xff516480), fontSize: 15, height: 1.4)),
+              SizedBox(height: 16),
+              DecoratedBox(
+                  decoration: BoxDecoration(
+                      color: Color(0xffeff4fd),
+                      borderRadius: BorderRadius.all(Radius.circular(14))),
+                  child: Padding(
+                      padding: EdgeInsets.all(14),
+                      child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(Icons.lock_outline_rounded,
+                                size: 20, color: AppColors.ustpNavy),
+                            SizedBox(width: 10),
+                            Expanded(
+                                child: Text(
+                                    'Editing will be locked until the audit is returned.',
+                                    style: TextStyle(
+                                        fontSize: 14,
+                                        height: 1.4,
+                                        color: AppColors.ustpNavy,
+                                        fontWeight: FontWeight.w500)))
+                          ])))
+            ])));
+
     if (yes == true && mounted) await _save({'action': 'submit'});
   }
 
@@ -181,6 +221,14 @@ class _AuditWorkspaceState extends State<AuditWorkspace> {
     final progress = AuditProgressModel.fromJson(data['progress']);
     final items = data['items'] as List;
 
+    final pendingCar = data['hasPendingCar'] == true ||
+        items.any((item) {
+          final car = item['car'];
+          return car != null &&
+              car['resolved'] != true &&
+              !const {'closed', 'officially_closed', 'cancelled', 'voided'}
+                  .contains(car['status']);
+        });
     final submitted = DateTime.tryParse(data['submittedAt']?.toString() ?? '');
     const gap = SizedBox(height: 12);
     return [
@@ -236,19 +284,66 @@ class _AuditWorkspaceState extends State<AuditWorkspace> {
                 children: [
                   if (data['hasReviewer'] != true)
                     const Text('No reviewer assigned.'),
-                  if (data['pendingRequests'] > 0)
-                    Text(
-                        '${data['pendingRequests']} evidence requests still need review.'),
-                  if (data['canSubmit'] != true)
+                  if (pendingCar)
                     const Text(
-                        'Review the evidence and record a decision and remarks for each item. Non-conformances also require a finding.'),
+                        'Close all pending CARs for this audit before submitting for review.'),
+                  ..._readiness(items, data['pendingRequests']),
                   FilledButton(
-                      onPressed:
-                          data['canSubmit'] == true ? () => _confirm() : null,
+                      onPressed: !pendingCar && data['canSubmit'] == true
+                          ? () => _confirm()
+                          : null,
                       child: const Text('Submit for review')),
                 ]))
       ]
     ];
+  }
+
+  Iterable<Widget> _readiness(List items, int pending) sync* {
+    if (items.isEmpty) {
+      yield const Text('Add a checklist item to get started.');
+    }
+    for (final (index, item) in items.indexed) {
+      final label = 'Item ${index + 1}';
+      final requests = (item['requests'] as List? ?? const []).whereType<Map>();
+      final waiting = requests
+          .where((r) =>
+              r['status'] == 'requested' || r['status'] == 'needs_information')
+          .length;
+      final submitted =
+          requests.where((r) => r['status'] == 'response_submitted').length;
+      pending -= waiting + submitted;
+      if (waiting > 0) {
+        yield Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Icon(Icons.schedule_rounded,
+              size: 20, color: AppColors.ustpMuted),
+          const SizedBox(width: 8),
+          Expanded(
+              child: Text(
+                  '$label · Waiting for $waiting auditee ${waiting == 1 ? "response" : "responses"}')),
+        ]);
+      }
+      final missing = [
+        if (!decisions.containsKey(item['result'])) 'decision',
+        if ((item['remarks'] ?? '').toString().trim().isEmpty) 'remarks',
+        if (item['result'] == 'N' &&
+            (item['finding'] ?? '').toString().trim().isEmpty)
+          'finding',
+      ];
+      if (submitted > 0 || item['reviewed'] != true) {
+        final title = submitted > 0
+            ? '$label · Review $submitted ${submitted == 1 ? "response" : "responses"}'
+            : '$label · Review evidence';
+        final id = item['id'];
+        yield id is String && id.isNotEmpty
+            ? OutlinedButton(onPressed: () => _review(id), child: Text(title))
+            : Text(title);
+      }
+      if (missing.isNotEmpty)
+        yield Text('$label · Missing ${missing.join(", ")}');
+    }
+    if (pending > 0)
+      yield const Text(
+          'Some evidence requests are unresolved. Refresh the checklist to check their status.');
   }
 
   Widget _actions() {
@@ -279,7 +374,22 @@ class _AuditWorkspaceState extends State<AuditWorkspace> {
 
   Widget _item(int i, Map<String, dynamic> item, bool editable) {
     final evidence =
-        (item['evidence'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+        List<Map<String, dynamic>>.from(item['evidence'] ?? const []);
+    // A submitted attachment can be previewed before its formal review.
+    for (final request in item['requests'] ?? const []) {
+      final response = request['response'];
+      if (response is Map &&
+          response['archiveId'] != null &&
+          !evidence
+              .any((entry) => entry['archiveId'] == response['archiveId'])) {
+        evidence.add({
+          'method': 'Auditee attachment',
+          'archiveId': response['archiveId'],
+          'reference': response['reference'],
+          'requestId': request['id']
+        });
+      }
+    }
     final car = item['car'];
     final result = decisions[item['result']];
     return DashboardPanel(
@@ -317,7 +427,8 @@ class _AuditWorkspaceState extends State<AuditWorkspace> {
                             ? 'Pending'
                             : "${item['result']} · $result")
                   ]),
-              if (evidence.isNotEmpty) _EvidenceSection(evidence),
+              if (evidence.isNotEmpty)
+                _EvidenceSection(evidence, widget.repository),
               if (car?["resolved"] == true)
                 auditBadge("C",
                     "C · Compliant now · ${car['code']} closed (original N)")
@@ -359,7 +470,8 @@ class _AuditWorkspaceState extends State<AuditWorkspace> {
 }
 
 class _EvidenceSection extends StatelessWidget {
-  const _EvidenceSection(this.entries);
+  const _EvidenceSection(this.entries, this.repository);
+  final ComplianceRepository repository;
 
   final List<Map<String, dynamic>> entries;
 
@@ -412,6 +524,25 @@ class _EvidenceSection extends StatelessWidget {
                                 ?.copyWith(color: const Color(0xff516480))),
                       if (entry['notes']?.toString().trim().isNotEmpty == true)
                         Text(entry['notes']),
+                      if (entry['archiveId']?.toString().trim().isNotEmpty ==
+                          true)
+                        TextButton.icon(
+                            onPressed: () => previewFile(
+                                context,
+                                repository,
+                                entry['archiveId'].toString(),
+                                entry['reference']
+                                            ?.toString()
+                                            .trim()
+                                            .isNotEmpty ==
+                                        true
+                                    ? entry['reference'].toString()
+                                    : 'Attached evidence'),
+                            icon:
+                                const Icon(Icons.visibility_outlined, size: 18),
+                            label: Text(entry['requestId'] != null
+                                ? 'Preview auditee file'
+                                : 'Preview attached file')),
                     ]),
               ]
             ]));

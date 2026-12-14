@@ -13,28 +13,31 @@ class SocketService {
   final _notifications = StreamController<Map<String, dynamic>>.broadcast();
   final _serverVersions = StreamController<String>.broadcast();
   IO.Socket? _socket;
+  int _generation = 0;
   final Set<String> _receivedNotificationIds = {};
 
   Stream<Map<String, dynamic>> get notifications => _notifications.stream;
   Stream<String> get serverVersions => _serverVersions.stream;
 
   Future<void> connect() async {
+    final generation = ++_generation;
     final token = await _storage.getToken();
-    if (token == null || token.isEmpty) return;
+    if (generation != _generation || token == null || token.isEmpty) return;
     if (_socket?.connected == true) return;
 
     _socket?.dispose();
     final socket = IO.io(
-      ApiConstants.realtimeUrl,
+      ApiConstants.socketEndpoint,
       IO.OptionBuilder()
           .setTransports(['websocket'])
           .setAuth({'token': token})
+          .enableForceNew()
           .disableAutoConnect()
           .enableReconnection()
           .build(),
     );
     socket.onConnectError((error) {
-      debugPrint('Realtime connection failed: $error');
+      debugPrint('Realtime unavailable. Using periodic refresh.');
     });
     socket.on('notification', (dynamic payload) {
       if (payload is Map) {
@@ -56,6 +59,7 @@ class SocketService {
   }
 
   void disconnect() {
+    ++_generation;
     _socket?.disconnect();
     _socket?.dispose();
     _socket = null;

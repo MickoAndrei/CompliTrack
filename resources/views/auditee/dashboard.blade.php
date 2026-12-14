@@ -8,29 +8,7 @@
 @section('body-class', 'auditee-dashboard-page')
 @section('content')
 @php
-    $cars = $checks->where('result', 'non_compliant');
-    $actionableCars = $cars->whereIn('correctiveStatus', ['open', 'in_progress', 'returned_for_revision']);
-    $openCars = $cars->whereIn('correctiveStatus', ['open', 'in_progress', 'returned_for_revision',
-        'awaiting_verification', 'closure_recommended', 'atl_endorsed', 'pending_official_closure']);
-    $closedCars = $cars->whereIn('correctiveStatus', ['closed', 'officially_closed']);
-    $pendingRequests = $requests->whereIn('status', ['requested', 'needs_information', 'response_submitted']);
-    $readyRequests = $pendingRequests->whereIn('status', ['requested', 'needs_information'])->whereIn('auditStatus', ['draft', 'ready', 'returned']);
-    $publishedKeys = $published->pluck('resultKey')->filter()->flip();
-    $legacyResults = $checks->reject(fn ($check) => $check->result === 'non_compliant'
-        && $publishedKeys->has((string) $check->sourceAuditId.':'.(string) $check->sourceItemId));
-    $compliant = $published->where('result', 'C')->count() + $legacyResults->where('result', 'compliant')->count();
-    $nonConforming = $published->where('result', 'N')->count() + $legacyResults->where('result', 'non_compliant')->count();
-    $observations = $published->where('result', 'O')->count();
-    $decisionTotal = $compliant + $nonConforming + $observations;
-    $compliantPercent = $decisionTotal ? $compliant / $decisionTotal * 100 : 0;
-    $classifiedPercent = $decisionTotal ? ($compliant + $nonConforming) / $decisionTotal * 100 : 0;
-    $actions = $actionableCars->map(fn ($check) => ['title' => 'Corrective evidence required', 'description' => 'Review the finding and provide authorized supporting evidence.', 'code' => $check->checkCode, 'status' => $check->correctiveStatus, 'url' => '/auditee/finding-details/'.$check->getKey()])
-        ->values()->concat($readyRequests->map(fn ($entry) => ['title' => $entry['status'] === 'needs_information' ? 'Provide more information' : 'Respond to evidence request', 'description' => $entry['description'], 'code' => $entry['auditCode'], 'status' => $entry['status'], 'url' => '/auditee/evidence-requests#request-'.$entry['id']]));
-    // Notifications already describe result and CAR updates; omit matching result rows.
-    $notifiedChecks = $notifications->pluck('relatedCheckId')->filter()->map(fn ($id) => (string) $id);
-    $activity = $notifications->map(fn ($note) => ['title' => $note->title, 'detail' => $note->message, 'at' => $note->createdAt, 'url' => '/auditee/notifications'])
-        ->values()->concat($checks->reject(fn ($check) => $notifiedChecks->contains((string) $check->getKey()))->map(fn ($check) => ['title' => $check->checkCode, 'detail' => $check->result === 'compliant' ? 'Legacy check: compliant' : 'Legacy check: non-conformance', 'at' => $check->createdAt, 'url' => '/auditee/finding-details/'.$check->getKey()]))
-        ->sortByDesc('at')->take(5);
+    extract(\App\Support\AuditeeDashboard::summary($checks, $published, $requests, $notifications), EXTR_SKIP);
 @endphp
 <div class="workflow-page auditee-dashboard">
     <div class="auditor-summary-grid">

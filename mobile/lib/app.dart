@@ -1,9 +1,11 @@
+import 'presentation/widgets/blurred_dialog.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import 'core/services/mobile_telemetry.dart';
 import 'core/services/push_notifications.dart';
 import 'core/theme/ustp_theme.dart';
 import 'core/utils/role_helper.dart';
@@ -19,8 +21,14 @@ class CompliTrackApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final auth = context.watch<AuthProvider>();
-    if (auth.isInitializing) {
+    final (initializing, loggedIn, role, id) =
+        context.select<AuthProvider, (bool, bool, int, String?)>((auth) => (
+              auth.isInitializing,
+              auth.isLoggedIn,
+              auth.roleId,
+              auth.currentUser?.id
+            ));
+    if (initializing) {
       return MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: UstpTheme.lightTheme,
@@ -31,9 +39,9 @@ class CompliTrackApp extends StatelessWidget {
     }
 
     return _SessionApp(
-      key: ValueKey((auth.isLoggedIn, auth.roleId, auth.currentUser?.id)),
-      roleId: auth.roleId,
-      isLoggedIn: auth.isLoggedIn,
+      key: ValueKey((loggedIn, role, id)),
+      roleId: role,
+      isLoggedIn: loggedIn,
       push: push,
     );
   }
@@ -56,6 +64,7 @@ class _SessionApp extends StatefulWidget {
 }
 
 class _SessionAppState extends State<_SessionApp> {
+  MobileTelemetry? _telemetry;
   late final GoRouter _router = AppRouter.buildRouter(
     currentRoleId: widget.roleId,
     isLoggedIn: widget.isLoggedIn,
@@ -65,6 +74,7 @@ class _SessionAppState extends State<_SessionApp> {
   void initState() {
     super.initState();
     if (widget.isLoggedIn) {
+      _telemetry = MobileTelemetry()..start();
       widget.push?.openedNotification.addListener(_openPush);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _openPush();
@@ -100,9 +110,9 @@ class _SessionAppState extends State<_SessionApp> {
           showNotificationDetail(context, notification);
           return;
         }
-        showDialog<void>(
-          context: context,
-          builder: (context) => AlertDialog(
+        showBlurredDialog<void>(
+          context,
+          (context) => AlertDialog(
             title: Text(notification.title),
             content: SingleChildScrollView(child: Text(notification.message)),
             actions: [
@@ -122,15 +132,18 @@ class _SessionAppState extends State<_SessionApp> {
   @override
   void dispose() {
     widget.push?.openedNotification.removeListener(_openPush);
+    _telemetry?.dispose();
     _router.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => MaterialApp.router(
+  Widget build(BuildContext context) => Provider<MobileTelemetry?>.value(
+      value: _telemetry,
+      child: MaterialApp.router(
         title: 'CompliTrack V8',
         debugShowCheckedModeBanner: false,
         theme: UstpTheme.lightTheme,
         routerConfig: _router,
-      );
+      ));
 }
