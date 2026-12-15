@@ -308,7 +308,7 @@ class ArchiveController extends Controller
         $plaintext = $this->decryptAndVerify($archive);
         $this->auditLogs->record($request, 'Accessed authorized archive file', 'archive_document', $archive->getKey());
 
-        return response($plaintext, 200, [
+        return \App\Http\Middleware\MobileSync::verifiedFile($request, $plaintext, $archive->checksum, [
             'Content-Type' => $archive->mimeType,
             'Content-Disposition' => 'attachment; filename="'.addslashes($archive->originalName).'"',
             'Cache-Control' => 'private, no-store',
@@ -329,7 +329,7 @@ class ArchiveController extends Controller
         $fallback = preg_replace('/[^A-Za-z0-9._-]/', '_', $filename) ?: 'evidence';
         $this->auditLogs->record($request, 'Previewed authorized archive file', 'archive_document', $archive->getKey());
 
-        return response($plaintext, 200, [
+        return \App\Http\Middleware\MobileSync::verifiedFile($request, $plaintext, $archive->checksum, [
             'Content-Type' => $archive->mimeType,
             'Content-Disposition' => 'inline; filename="'.$fallback.'"; filename*=UTF-8\'\''.rawurlencode($filename),
             'Cache-Control' => 'private, no-store',

@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:collection';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
@@ -31,7 +32,14 @@ class MobileSync {
   int _bytes = 0, _generation = 0;
   String? _identity;
 
+  // Retain only the last PDF, scoped to this token and the exact authorized URI.
+  static final _pdfRoute = RegExp(
+      r'^/api/v1/(documents/[^/]+/(download|preview)|audit-plans/[^/]+/attachment/preview)$');
+  final _fileRequests = Expando<(String, Uint8List?, int)>();
+  ({String key, String tag, Uint8List bytes})? _pdf;
+
   void clear() {
+    _pdf = null;
     _pages.clear();
     _identity = null;
     _bytes = 0;
@@ -43,16 +51,26 @@ class MobileSync {
   }
 
   void prepare(RequestOptions request, String token) {
-    if (request.method != 'GET' ||
-        request.responseType != ResponseType.json ||
-        !_eligible.hasMatch(request.uri.path) ||
-        request.queryParameters['countOnly'] != null) return;
+    if (request.method != 'GET') return;
+    final file = request.responseType == ResponseType.bytes &&
+        _pdfRoute.hasMatch(request.uri.path);
+    if (!file &&
+        (request.responseType != ResponseType.json ||
+            !_eligible.hasMatch(request.uri.path) ||
+            request.queryParameters['countOnly'] != null)) return;
     final identity = sha256.convert(utf8.encode(token)).toString();
     if (_identity != identity) {
       clear();
       _identity = identity;
     }
     final key = request.uri.toString();
+    if (file) {
+      final tag = _pdf?.key == key ? _pdf?.tag : null;
+      request.headers['X-CT-Pdf'] = tag ?? 'v1';
+      _fileRequests[request] =
+          (key, tag == null ? null : _pdf?.bytes, _generation);
+      return;
+    }
     final previous = _pages[key];
     if (previous != null &&
         DateTime.now().difference(previous.created) >
@@ -66,6 +84,10 @@ class MobileSync {
   }
 
   void forget(RequestOptions request) {
+    final file = _fileRequests[request];
+    _fileRequests[request] = null;
+    if (file != null && file.$3 == _generation && _pdf?.key == file.$1)
+      _pdf = null;
     final pending = _pending[request];
     if (pending != null && pending.$3 == _generation) _remove(pending.$1);
     _pending[request] = null;
@@ -83,6 +105,42 @@ class MobileSync {
   }
 
   void restore(Response response) {
+    final file = _fileRequests[response.requestOptions];
+    if (file != null) {
+      _fileRequests[response.requestOptions] = null;
+      final (key, previous, generation) = file;
+      if (generation != _generation)
+        throw const FormatException('Session changed.');
+      final tag = response.headers.value('X-CT-Pdf');
+      final cached = _pdf;
+      if (response.statusCode == 204) {
+        if (previous == null ||
+            tag == null ||
+            response.requestOptions.headers['X-CT-Pdf'] != tag) {
+          throw const FormatException('PDF cache changed. Reopen the file.');
+        }
+        response.data = Uint8List.fromList(previous);
+        response.statusCode = 200;
+        return;
+      }
+      final bytes = response.data;
+      if (response.statusCode == 200 &&
+          tag != null &&
+          tag.length == 64 &&
+          bytes is Uint8List &&
+          bytes.length <= 20 * 1024 * 1024 &&
+          bytes.length >= 4 &&
+          bytes[0] == 37 &&
+          bytes[1] == 80 &&
+          bytes[2] == 68 &&
+          bytes[3] == 70) {
+        _pdf = (key: key, tag: tag, bytes: bytes);
+        response.data = Uint8List.fromList(bytes);
+      } else if (cached?.key == key) {
+        _pdf = null;
+      }
+      return;
+    }
     final pending = _pending[response.requestOptions];
     if (pending == null) return;
     _pending[response.requestOptions] = null;

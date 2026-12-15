@@ -171,7 +171,7 @@ class AuditPlanController extends Controller
         $bytes = app(\App\Services\ArchiveEncryptionService::class)->decrypt($encrypted, $file->encryptionIv, $file->encryptionTag, $file->encryptionKeyId);
         abort_unless(hash_equals($link['checksum'], hash('sha256', $bytes)), 409, 'Attachment integrity check failed.');
         app(\App\Services\AuditLogService::class)->record($request, 'Previewed supporting audit plan copy', 'archive_document', $file->getKey());
-        return response($bytes)->withHeaders(['Content-Type' => $file->mimeType, 'Cache-Control' => 'private, no-store',
+        return \App\Http\Middleware\MobileSync::verifiedFile($request, $bytes, $link['checksum'], ['Content-Type' => $file->mimeType, 'Cache-Control' => 'private, no-store',
             'Content-Disposition' => (in_array($file->mimeType, ['application/pdf', 'image/png', 'image/jpeg'], true) ? 'inline' : 'attachment').'; filename="supporting-copy.'.pathinfo($file->originalName, PATHINFO_EXTENSION).'"',
             'X-Content-Type-Options' => 'nosniff', 'Content-Security-Policy' => "sandbox; default-src 'none'"]);
     }

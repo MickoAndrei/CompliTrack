@@ -1,3 +1,4 @@
+import 'package:pdfrx/pdfrx.dart';
 import 'presentation/widgets/blurred_dialog.dart';
 import 'dart:async';
 
@@ -77,7 +78,12 @@ class _SessionAppState extends State<_SessionApp> {
       _telemetry = MobileTelemetry()..start();
       widget.push?.openedNotification.addListener(_openPush);
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _openPush();
+        if (!mounted) return;
+        _openPush();
+        // Load PDFium after the dashboard's first frame, without opening any files.
+        unawaited(pdfrxFlutterInitialize().catchError((Object _) {
+          // The viewer retries initialization when a PDF is opened.
+        }));
       });
     }
   }
