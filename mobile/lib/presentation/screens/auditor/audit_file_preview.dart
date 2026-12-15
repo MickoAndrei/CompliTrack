@@ -89,7 +89,18 @@ class _PreviewState extends State<_Preview> {
     if (ascii.decode(bytes.take(4).toList(), allowInvalid: true) == '%PDF') {
       return PdfViewer.data(bytes,
           sourceName: widget.id,
-          params: PdfViewerParams(onViewerReady: (_, __) => loaded()));
+          params: PdfViewerParams(
+              // Prioritize visible pages. Zoomed regions still render at full detail.
+              horizontalCacheExtent: 0,
+              verticalCacheExtent: 0.25,
+              maxImageBytesCachedOnMemory: 48 * 1024 * 1024,
+              getPageRenderingScale: (_, page, __, scale) => scale
+                  .clamp(
+                      0.0,
+                      1280 /
+                          (page.width > page.height ? page.width : page.height))
+                  .toDouble(),
+              onViewerReady: (_, __) => loaded()));
     }
     if (bytes[0] == 80 && bytes[1] == 75) {
       final rows = officeRows(bytes);

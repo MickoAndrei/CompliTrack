@@ -12,6 +12,20 @@ use Symfony\Component\HttpFoundation\JsonResponse;
  */
 final class MobileSync
 {
+    /** Called only after authorization, integrity verification and access logging. */
+    public static function verifiedFile(Request $request, string $bytes, string $checksum, array $headers): \Illuminate\Http\Response
+    {
+        $known = $request->header('X-CT-Pdf');
+        if ($known && str_starts_with($bytes, '%PDF')) {
+            $headers['X-CT-Pdf'] = $checksum;
+            if (hash_equals($checksum, $known)) {
+                return response('', 204, ['X-CT-Pdf' => $checksum, 'Cache-Control' => 'private, no-store']);
+            }
+        }
+
+        return response($bytes, 200, $headers);
+    }
+
     public function handle(Request $request, Closure $next)
     {
         $response = $next($request);

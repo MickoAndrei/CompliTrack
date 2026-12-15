@@ -45,6 +45,44 @@ class _Transport implements HttpClientAdapter {
 }
 
 void main() {
+  test('PDF reuse requires matching server confirmation and signed-in session',
+      () {
+    final sync = MobileSync();
+    final tag = 'a' * 64;
+    RequestOptions prepare([String token = 'A']) {
+      final request = RequestOptions(
+          path: '/api/v1/documents/id/download',
+          responseType: ResponseType.bytes);
+      sync.prepare(request, token);
+      return request;
+    }
+
+    Response reply(RequestOptions request, int status, [String body = '']) {
+      final response = Response<List<int>>(
+          requestOptions: request,
+          statusCode: status,
+          headers: Headers.fromMap({
+            'x-ct-pdf': [tag]
+          }),
+          data: Uint8List.fromList(utf8.encode(body)));
+      sync.restore(response);
+      return response;
+    }
+
+    final first = prepare();
+    expect(first.headers['X-CT-Pdf'], 'v1');
+    reply(first, 200, '%PDF-test').data[0] = 0;
+    final next = prepare();
+    expect(next.headers['X-CT-Pdf'], tag);
+    expect(reply(next, 204).data, utf8.encode('%PDF-test'));
+    sync.forget(prepare());
+    expect(prepare().headers['X-CT-Pdf'], 'v1');
+    reply(prepare(), 200, '%PDF-test');
+    final old = prepare();
+    expect(prepare('B').headers['X-CT-Pdf'], 'v1');
+    expect(() => reply(old, 204), throwsFormatException);
+    expect(() => reply(prepare('B'), 204), throwsFormatException);
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
       'Dio revalidates and reuses the signed-in dashboard only after an authorized reply',
