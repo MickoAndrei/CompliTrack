@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:convert';
 import 'package:complitrack/presentation/screens/auditee/scan_native.dart';
 import 'package:complitrack/data/repositories/evidence_repository.dart';
@@ -200,12 +201,38 @@ void main() {
     });
   }
 
+  testWidgets('Scan shortcut respects upload permission and cancellation',
+      (t) async {
+    for (final enabled in [false, true]) {
+      final detail = fixture(true);
+      detail['record']['allowUpload'] = enabled;
+      detail['entry']['draft']['method'] = 'interview-process';
+      await t.pumpWidget(MaterialApp(
+          home: Scaffold(
+              body: SingleChildScrollView(
+                  child: EvidenceResponseForm(
+                      key: ValueKey(enabled),
+                      detail: detail,
+                      repository: repo,
+                      scanner: (_) => const Stream<Uint8List>.empty())))));
+      expect(
+          find.text('Scan document'), enabled ? findsOneWidget : findsNothing);
+      if (enabled) {
+        await t.tap(find.text('Scan document'));
+        await t.pumpAndSettle();
+        expect(find.text('Interview / process demonstration'), findsOneWidget);
+        expect(find.text('Preview file'), findsNothing);
+      }
+      expect(calls, isEmpty);
+    }
+  });
+
   testWidgets(
       'Scanned evidence needs permission and submits a multi-page PDF only after confirmation',
       (t) async {
     final detail = fixture(true);
     detail['record']['allowUpload'] = true;
-    detail['entry']['draft']['method'] = 'file';
+    detail['entry']['draft']['method'] = 'interview-process';
     final png = (await t.runAsync(() => encodeScanPng(
         base64Decode('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='))))!;
     t.view.physicalSize = const Size(320, 720);
@@ -230,6 +257,7 @@ void main() {
     }
 
     await tap(find.text('Scan document'));
+    expect(find.text('Authorized digital file'), findsOneWidget);
     expect(find.text('Preview file'), findsOneWidget);
     await tap(find.text('Submit evidence'));
     expect(calls, isEmpty);

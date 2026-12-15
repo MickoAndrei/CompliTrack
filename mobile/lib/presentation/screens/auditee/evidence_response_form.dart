@@ -122,7 +122,7 @@ class _EvidenceResponseFormState extends State<EvidenceResponseForm> {
   static const maxBytes = 20 * 1024 * 1024;
   bool get savedFile => draft['method'] == 'file' && draft['archiveId'] != null;
   Future<void> pick({bool scan = false}) async {
-    if (busy) return;
+    if (busy || record['allowUpload'] != true) return;
     FocusScope.of(context).unfocus();
     setState(() {
       busy = true;
@@ -155,8 +155,10 @@ class _EvidenceResponseFormState extends State<EvidenceResponseForm> {
       if (!mounted) return;
       if (size == null || size <= 0 || size > maxBytes)
         throw const FormatException('Choose a nonempty file up to 20 MB.');
+      // Preserve the existing method if the user cancels the camera.
+      method = 'file';
+      _issues.removeWhere((key, _) => key != 'notes' && key != 'reference');
       file = selected;
-      _issues.remove('copyAuthorized');
       allowed = false;
     } on FormatException catch (e) {
       if (mounted) showIssues({..._issues, 'file': e.message});
@@ -375,6 +377,20 @@ class _EvidenceResponseFormState extends State<EvidenceResponseForm> {
                               }),
                           decoration: const InputDecoration(
                               labelText: 'Evidence method'))),
+                  if (record['allowUpload'] == true)
+                    checked(
+                        'file',
+                        method == 'file'
+                            ? attachment()
+                            : FilledButton.tonalIcon(
+                                style: FilledButton.styleFrom(
+                                    minimumSize: const Size.fromHeight(48),
+                                    backgroundColor: const Color(0xffedf3fc),
+                                    foregroundColor: AppColors.ustpNavy),
+                                onPressed: () => pick(scan: true),
+                                icon:
+                                    const Icon(Icons.document_scanner_outlined),
+                                label: const Text('Scan document'))),
                   if (selected == null &&
                       method == 'digital-reference' &&
                       requiresRevision &&
@@ -444,7 +460,6 @@ class _EvidenceResponseFormState extends State<EvidenceResponseForm> {
                               labelText: 'What can be inspected?',
                               alignLabelWithHint: true))),
                   if (method == 'file' && record['allowUpload'] == true) ...[
-                    checked('file', attachment()),
                     const Text('PDF, DOCX, PNG or JPG · Up to 20 MB',
                         style:
                             TextStyle(fontSize: 13, color: Color(0xff52647e))),
