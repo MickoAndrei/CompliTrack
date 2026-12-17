@@ -1,3 +1,7 @@
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.time.Instant
+
 plugins {
     id("com.android.application")
     // START: FlutterFire Configuration
@@ -6,6 +10,11 @@ plugins {
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+val signingDir = file(System.getProperty("user.home")).resolve(".complitrack")
+val releaseStore = signingDir.resolve("release.p12")
+val passwordFile = signingDir.resolve("release.password")
+val releasePassword = if (passwordFile.isFile) passwordFile.readText().trim() else null
 
 android {
     namespace = "ph.edu.ustp.complitrack"
@@ -32,14 +41,49 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("release") {
+            storeFile = releaseStore
+            storeType = "PKCS12"
+            storePassword = releasePassword
+            keyAlias = "complitrack"
+            keyPassword = releasePassword
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 }
+
+// Use one UTC clock across developer machines and CI, independent of workflow counters.
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        val code = Instant.now().epochSecond - Instant.parse("2025-01-01T00:00:00Z").epochSecond
+        require(code in 116L..2100000000L) { "Check the build machine clock" }
+        variant.outputs.forEach { it.versionCode.set(code.toInt()) }
+    }
+}
+
+val verifyReleaseKey = tasks.register("verifyReleaseKey") {
+    doLast {
+        check(releaseStore.isFile && !releasePassword.isNullOrBlank()) {
+            "Missing CompliTrack release credentials. See mobile/ANDROID_SIGNING.md"
+        }
+        val keyStore = KeyStore.getInstance("PKCS12")
+        releaseStore.inputStream().use { keyStore.load(it, releasePassword!!.toCharArray()) }
+        val certificate = requireNotNull(keyStore.getCertificate("complitrack"))
+        val fingerprint = MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
+            .joinToString("") { "%02x".format(it) }
+        check(fingerprint == "591309f8f34af8be2ed239cf1f9ed0e5afde3fb53af7f1ea5e5a3acf54cf2479") {
+            "Unexpected CompliTrack signing certificate"
+        }
+    }
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(verifyReleaseKey) }
 
 kotlin {
     compilerOptions {

@@ -3,7 +3,7 @@ name: Build Flutter APK
 on:
   push:
     # Deploy Backend dispatches this workflow after committing the release bump.
-    branches: ['*', '!CompliTrack']
+    branches: ['Development']
   workflow_dispatch:
 
 permissions:
@@ -11,7 +11,9 @@ permissions:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/CompliTrack' || github.ref == 'refs/heads/Development'
     runs-on: ubuntu-latest
+    environment: android-release
     steps:
       - uses: actions/checkout@v6
 
@@ -43,20 +45,34 @@ jobs:
 
       - name: Build APK
         id: apk
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SIGNING_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
         working-directory: ./mobile
         run: |
+          set -euo pipefail
+          : "${KEYSTORE_BASE64:?Missing Android signing keystore}"
+          : "${SIGNING_PASSWORD:?Missing Android signing password}"
+          umask 077
+          mkdir -p "$HOME/.complitrack"
+          trap 'rm -f "$HOME/.complitrack/release.p12" "$HOME/.complitrack/release.password"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$HOME/.complitrack/release.p12"
+          printf '%s' "$SIGNING_PASSWORD" > "$HOME/.complitrack/release.password"
+          unset KEYSTORE_BASE64 SIGNING_PASSWORD
           version=$(awk '/^version:/ {split($2, v, /[+]/); print v[1]; exit}' pubspec.yaml)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           if [[ "$GITHUB_REF" == "refs/heads/Development" ]]; then
             version="$version-dev.$GITHUB_RUN_NUMBER"
           fi
-          flutter build apk --release --no-tree-shake-icons --build-name="$version" --build-number="$GITHUB_RUN_NUMBER"
+          flutter build apk --release --no-tree-shake-icons --build-name="$version"
+          code=$(jq -er '.elements[0].versionCode' build/app/outputs/apk/release/output-metadata.json)
+          echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "CompliTrack $version (Build $GITHUB_RUN_NUMBER)" >> "$GITHUB_STEP_SUMMARY"
+          echo "CompliTrack $version (Build $code)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK
         uses: actions/upload-artifact@v6
         with:
-          name: CompliTrack-${{ steps.apk.outputs.version }}-build-${{ github.run_number }}
+          name: CompliTrack-${{ steps.apk.outputs.version }}-build-${{ steps.apk.outputs.code }}
           path: mobile/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
